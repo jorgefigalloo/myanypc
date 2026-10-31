@@ -1,0 +1,603 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { WebSocketServer } = require('ws');
+
+// -------------------------------------------------------------
+// Core Modules
+// -------------------------------------------------------------
+const configModule = require('./core/config');
+const security = require('./core/security');
+const autostart = require('./core/autostart');
+const lanDiscovery = require('./core/lan-discovery');
+const peerRegistry = require('./core/peer-registry');
+const AgentManager = require('./core/agent-manager');
+
+const PORT = process.env.PORT || 5050;
+let config = configModule.loadConfig();
+
+// -------------------------------------------------------------
+// Network Interfaces
+// -------------------------------------------------------------
+function getLocalIps() {
+  const interfaces = os.networkInterfaces();
+  const ips = [];
+  for (const name of Object.keys(interfaces)) {
+    for (const iface of interfaces[name]) {
+      if (iface.family === 'IPv4' && !iface.internal) {
+        ips.push({ name, address: iface.address });
+      }
+    }
+  }
+  return ips;
+}
+
+// -------------------------------------------------------------
+// Native Screen Agent Management
+// -------------------------------------------------------------
+let isCapturing = false;
+let currentQuality = 60;
+let targetFps = 30;
+let captureTimer = null;
+
+const agent = new AgentManager({
+  onFrame: (wsFrame) => {
+    broadcastFrame(wsFrame);
+    isCapturing = false;
+  }
+});
+agent.start();
+
+function requestFrame() {
+  if (!agent.isReady || isCapturing) return;
+  const activeClients = Array.from(wss.clients).filter((c) => c.isAuthenticated);
+  if (activeClients.length === 0) return;
+  agent.requestFrame(currentQuality);
+}
+
+function startCaptureLoop() {
+  if (captureTimer) clearInterval(captureTimer);
+  captureTimer = setInterval(requestFrame, 1000 / targetFps);
+}
+startCaptureLoop();
+
+// Start UDP LAN Discovery on Port 5055
+lanDiscovery.startLanDiscovery(config.deviceId, config.deviceName, PORT, () => agent.getScreenDim());
+
+// -------------------------------------------------------------
+// HTTP Router & Static Files
+// -------------------------------------------------------------
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.zip': 'application/zip'
+};
+
+
+// -------------------------------------------------------------
+// Host-Only Guard: true only when the request is made from this
+// same physical PC (loopback) and NOT relayed by Cloudflare/proxy.
+// -------------------------------------------------------------
+function isLocalRequest(req) {
+  const ip = (req.socket.remoteAddress || '').replace('::ffff:', '');
+  const isLoopback = ip === '127.0.0.1' || ip === '::1';
+  const viaProxy = Boolean(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['cf-ray']);
+  return isLoopback && !viaProxy;
+}
+
+function readBody(req, callback) {
+  let body = '';
+  req.on('data', (chunk) => (body += chunk));
+  req.on('end', () => {
+    try {
+      const data = body ? JSON.parse(body) : {};
+      callback(null, data);
+    } catch (e) {
+      callback(e, null);
+    }
+  });
+}
+
+const server = http.createServer((req, res) => {
+  const urlPath = req.url.split('?')[0];
+  const clientIp = req.socket.remoteAddress;
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  // API Info
+  if (urlPath === '/api/info' && req.method === 'GET') {
+    const dim = agent.getScreenDim();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        deviceId: config.deviceId,
+        deviceName: config.deviceName,
+        platform: os.platform(),
+        release: os.release(),
+        screen: dim,
+        isLocalHost: isLocalRequest(req),
+        temporaryPin: isLocalRequest(req) ? config.temporaryPin : null,
+        hasMasterPassword: Boolean(config.passwordHash),
+        defaultPasswordDisplay: isLocalRequest(req) ? (config.defaultPasswordDisplay || null) : null,
+        autostart: autostart.isAutostartEnabled(),
+        publicTunnelUrl: configModule.getPublicTunnelUrl(),
+        lanIps: getLocalIps(),
+        port: PORT
+      })
+    );
+    return;
+  }
+
+
+  // Host-only settings (password, PIN, autostart) cannot be changed remotely
+  if (urlPath.startsWith('/api/settings/') && !isLocalRequest(req)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Esta acción solo puede realizarse desde la PC anfitriona.' }));
+    return;
+  }
+
+  // API Change Password
+  if (urlPath === '/api/settings/password' && req.method === 'POST') {
+    readBody(req, (err, data) => {
+      const rate = security.checkRateLimit(clientIp);
+      if (!rate.allowed) {
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: rate.message }));
+        return;
+      }
+
+      const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
+      const isPinValid = data.currentKey === config.temporaryPin;
+
+      if (!isMasterValid && !isPinValid) {
+        security.recordAttempt(clientIp, false);
+        security.logAudit('PASSWORD_CHANGE_FAILED', clientIp, { reason: 'Credencial actual inválida' });
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'La clave actual o PIN ingresado es incorrecto.' }));
+        return;
+      }
+
+      if (!data.newPassword || data.newPassword.length < 6) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'La nueva contraseña debe tener al menos 6 caracteres.' }));
+        return;
+      }
+
+      const newSalt = require('crypto').randomBytes(16).toString('hex');
+      config.passwordSalt = newSalt;
+      config.passwordHash = configModule.hashPassword(data.newPassword, newSalt);
+      delete config.defaultPasswordDisplay;
+      configModule.saveConfig(config);
+      security.recordAttempt(clientIp, true);
+      security.logAudit('PASSWORD_CHANGED', clientIp, { deviceId: config.deviceId });
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, message: 'Contraseña actualizada exitosamente.' }));
+    });
+    return;
+  }
+
+  // API Regenerate Temporary PIN
+  if (urlPath === '/api/settings/regenerate-pin' && req.method === 'POST') {
+    readBody(req, (err, data) => {
+      const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
+      const isPinValid = data.currentKey === config.temporaryPin;
+
+      if (!isMasterValid && !isPinValid) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Autenticación requerida para regenerar el PIN.' }));
+        return;
+      }
+
+      config.temporaryPin = configModule.generatePin();
+      configModule.saveConfig(config);
+      security.logAudit('PIN_REGENERATED', clientIp, { newPin: config.temporaryPin });
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, newPin: config.temporaryPin }));
+    });
+    return;
+  }
+
+  // API Autostart Settings (GET & POST)
+  if (urlPath === '/api/settings/autostart' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ enabled: autostart.isAutostartEnabled() }));
+    return;
+  }
+
+  if (urlPath === '/api/settings/autostart' && req.method === 'POST') {
+    readBody(req, (err, data) => {
+      const result = autostart.setAutostart(data.enabled);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    });
+    return;
+  }
+
+  // API LAN Peers
+  if (urlPath === '/api/lan_peers' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ peers: lanDiscovery.getLanPeers() }));
+    return;
+  }
+
+  // API Global Peer Registry
+  if (urlPath === '/api/peers/register' && req.method === 'POST') {
+    readBody(req, (err, data) => {
+      const success = peerRegistry.registerPeer(data);
+      res.writeHead(success ? 200 : 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success }));
+    });
+    return;
+  }
+
+  if (urlPath === '/api/peers/lookup' && req.method === 'GET') {
+    const urlObj = new URL(req.url, 'http://localhost');
+    const qId = (urlObj.searchParams.get('id') || '').trim();
+
+    // Check LAN first
+    const lan = lanDiscovery.getLanPeer(qId);
+    if (lan) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ found: true, type: 'lan', peer: lan, url: `ws://${lan.ip}:${lan.port}` }));
+      return;
+    }
+
+    // Check Peer Registry
+    const peer = peerRegistry.lookupPeer(qId);
+    if (peer) {
+      const cleanUrl = peer.tunnelUrl ? peer.tunnelUrl.replace(/^http/, 'ws') : '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ found: true, type: 'wan', peer, url: cleanUrl }));
+      return;
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ found: false }));
+    return;
+  }
+
+  // Static files in ./public
+  let filePath = path.join(__dirname, 'public', urlPath === '/' ? 'index.html' : urlPath);
+  const ext = path.extname(filePath).toLowerCase();
+
+  fs.readFile(filePath, (err, content) => {
+    if (err) {
+      res.writeHead(err.code === 'ENOENT' ? 404 : 500, { 'Content-Type': 'text/plain' });
+      res.end(err.code === 'ENOENT' ? '404 Not Found' : 'Server Error');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+    res.end(content);
+  });
+});
+
+// -------------------------------------------------------------
+// WebSocket Realtime Stream & Control Server
+// -------------------------------------------------------------
+const wss = new WebSocketServer({ server });
+
+function broadcastFrame(frameBuffer) {
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && client.isAuthenticated) {
+      if (client.bufferedAmount < 500000) {
+        client.send(frameBuffer, { binary: true });
+      }
+    }
+  }
+}
+
+function broadcastToHostMonitors(messageObj, excludeWs = null) {
+  const jsonStr = JSON.stringify(messageObj);
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && client.isHostMonitor && client !== excludeWs) {
+      client.send(jsonStr);
+    }
+  }
+}
+
+const pendingConsentRequests = new Map();
+
+wss.on('connection', (ws, req) => {
+  const clientIp = req.socket.remoteAddress;
+  ws.isAuthenticated = false;
+  ws.permissionProfile = 'full';
+  ws.isHostMonitor = false;
+  ws.isLocal = isLocalRequest(req);
+
+  ws.on('message', (message, isBinary) => {
+    if (isBinary) return;
+
+    try {
+      const data = JSON.parse(message.toString('utf8'));
+
+      // 1. Host Monitor Registration
+      if (data.type === 'register_host_monitor') {
+        if (!ws.isLocal) {
+          ws.send(JSON.stringify({ type: 'host_monitor_denied' }));
+          return;
+        }
+        ws.isHostMonitor = true;
+        ws.send(JSON.stringify({ type: 'host_monitor_registered' }));
+        return;
+      }
+
+      // 2. Direct Auth with Master Password or PIN
+      if (data.type === 'auth') {
+        const rate = security.checkRateLimit(clientIp);
+        if (!rate.allowed) {
+          ws.send(JSON.stringify({ type: 'auth_fail', error: rate.message }));
+          ws.close();
+          return;
+        }
+
+        const isMasterValid = security.verifyPassword(data.key, config.passwordHash, config.passwordSalt);
+        const isPinValid = data.key === config.temporaryPin;
+
+        if (isMasterValid || isPinValid) {
+          security.recordAttempt(clientIp, true);
+          ws.isAuthenticated = true;
+          ws.permissionProfile = data.profile || 'full';
+          ws.clientName = data.clientName || 'Cliente Remoto';
+          ws.clientDeviceId = data.clientDeviceId || 'UNKNOWN';
+
+          security.logAudit('AUTH_SUCCESS_DIRECT', clientIp, {
+            method: isMasterValid ? 'MASTER_PASSWORD' : 'SUPPORT_PIN',
+            profile: ws.permissionProfile,
+            clientName: ws.clientName
+          });
+
+          const dim = agent.getScreenDim();
+          ws.send(
+            JSON.stringify({
+              type: 'auth_ok',
+              deviceId: config.deviceId,
+              deviceName: config.deviceName,
+              screen: dim,
+              profile: ws.permissionProfile,
+              token: security.generateSessionToken()
+            })
+          );
+
+          broadcastToHostMonitors({
+            type: 'active_session_started',
+            clientName: ws.clientName,
+            clientDeviceId: ws.clientDeviceId,
+            clientIp,
+            profile: ws.permissionProfile
+          });
+
+          agent.requestFrame(currentQuality);
+        } else {
+          security.recordAttempt(clientIp, false);
+          security.logAudit('AUTH_FAILED', clientIp, { attemptedKey: 'REDACTED' });
+          ws.send(JSON.stringify({ type: 'auth_fail', error: 'Contraseña o PIN incorrecto.' }));
+          ws.close();
+        }
+        return;
+      }
+
+      // 3. Consent Request
+      if (data.type === 'request_consent') {
+        const requestId = 'req_' + Math.random().toString(36).substring(2, 9);
+        ws.requestId = requestId;
+        ws.clientName = data.clientName || 'Laptop Remota';
+        ws.clientDeviceId = data.clientDeviceId || 'UNKNOWN';
+        ws.requestedProfile = data.profile || 'full';
+
+        pendingConsentRequests.set(requestId, {
+          ws,
+          clientName: ws.clientName,
+          clientDeviceId: ws.clientDeviceId,
+          clientIp,
+          profile: ws.requestedProfile,
+          timer: setTimeout(() => {
+            if (pendingConsentRequests.has(requestId)) {
+              pendingConsentRequests.delete(requestId);
+              ws.send(JSON.stringify({ type: 'consent_timeout', error: 'El anfitrión no respondió a la solicitud.' }));
+              ws.close();
+            }
+          }, 35000)
+        });
+
+        console.log(`\n🔔 [SOLICITUD ENTRANTE] ${ws.clientName} (${clientIp}) solicita conectarse. Esperando que el anfitrión acepte...`);
+
+        broadcastToHostMonitors({
+          type: 'incoming_request',
+          requestId,
+          clientName: ws.clientName,
+          clientDeviceId: ws.clientDeviceId,
+          clientIp,
+          profile: ws.requestedProfile,
+          timeoutSec: 35
+        }, ws);
+
+        ws.send(JSON.stringify({ type: 'waiting_for_host', requestId }));
+        return;
+      }
+
+      // 4. Host Response to Consent
+      if (data.type === 'respond_consent') {
+        if (!ws.isLocal || !ws.isHostMonitor) {
+          security.logAudit('CONSENT_RESPONSE_BLOCKED', clientIp, { reason: 'Remote socket tried to accept' });
+          return;
+        }
+        const reqItem = pendingConsentRequests.get(data.requestId);
+        if (!reqItem) return;
+
+        clearTimeout(reqItem.timer);
+        pendingConsentRequests.delete(data.requestId);
+
+        const isAccepted = data.action === 'accept' || data.accept === true;
+        if (isAccepted) {
+          const clientSocket = reqItem.ws;
+          clientSocket.isAuthenticated = true;
+          clientSocket.permissionProfile = data.profile || reqItem.profile || 'full';
+
+          console.log(`✅ [CONEXIÓN ACEPTADA] El anfitrión aprobó la sesión de ${reqItem.clientIp}`);
+          security.logAudit('CONSENT_ACCEPTED', reqItem.clientIp, {
+            clientName: reqItem.clientName,
+            profile: clientSocket.permissionProfile
+          });
+
+          const dim = agent.getScreenDim();
+          clientSocket.send(
+            JSON.stringify({
+              type: 'auth_ok',
+              deviceId: config.deviceId,
+              deviceName: config.deviceName,
+              screen: dim,
+              profile: clientSocket.permissionProfile,
+              token: security.generateSessionToken()
+            })
+          );
+
+          broadcastToHostMonitors({
+            type: 'active_session_started',
+            clientName: reqItem.clientName,
+            clientDeviceId: reqItem.clientDeviceId,
+            clientIp: reqItem.clientIp,
+            profile: clientSocket.permissionProfile
+          });
+
+          agent.requestFrame(currentQuality);
+        } else {
+          console.log(`❌ [CONEXIÓN RECHAZADA] El anfitrión rechazó la conexión de ${reqItem.clientIp}`);
+          security.logAudit('CONSENT_REJECTED', reqItem.clientIp, { clientName: reqItem.clientName });
+          reqItem.ws.send(JSON.stringify({ type: 'auth_fail', error: 'El anfitrión rechazó tu solicitud de conexión.' }));
+          reqItem.ws.close();
+        }
+        return;
+      }
+
+      // 5. Host Terminate Sessions
+      if (data.type === 'terminate_sessions') {
+        if (!ws.isLocal) return;
+        console.log(`🛑 [ANFITRIÓN] Sesiones remotas terminadas por el dueño de la PC.`);
+        security.logAudit('SESSIONS_TERMINATED_BY_HOST', clientIp);
+        for (const c of wss.clients) {
+          if (c !== ws && c.isAuthenticated) {
+            c.send(JSON.stringify({ type: 'session_terminated', error: 'El anfitrión ha cerrado la sesión remota.' }));
+            c.close();
+          }
+        }
+        return;
+      }
+
+      // 6. Ping / Latency
+      if (data.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', clientTime: data.clientTime, serverTime: Date.now() }));
+        return;
+      }
+
+      // 7. Remote Input Handling
+      if (!ws.isAuthenticated) return;
+      if (ws.permissionProfile === 'view_only') return;
+
+      // Mouse Move
+      if (data.type === 'move' || data.type === 'mouse_move') {
+        agent.sendInput(`MOVE ${data.x} ${data.y}`);
+      }
+      // Mouse Click / Press
+      else if (data.type === 'mouse') {
+        if (data.x !== undefined && data.y !== undefined) {
+          agent.sendInput(`MOVE ${data.x} ${data.y}`);
+        }
+        if (data.action === 'down') {
+          agent.sendInput(`MDOWN ${data.btn || 0}`);
+        } else if (data.action === 'up') {
+          agent.sendInput(`MUP ${data.btn || 0}`);
+        } else if (data.action === 'click') {
+          agent.sendInput(`CLICK ${data.btn || 0} ${data.x || 0} ${data.y || 0}`);
+        } else if (data.action === 'dblclick') {
+          agent.sendInput(`DBLCLICK ${data.x || 0} ${data.y || 0}`);
+        }
+      } else if (data.type === 'mouse_down') {
+        if (data.x !== undefined && data.y !== undefined) agent.sendInput(`MOVE ${data.x} ${data.y}`);
+        agent.sendInput(`MDOWN ${data.btn || 0}`);
+      } else if (data.type === 'mouse_up') {
+        if (data.x !== undefined && data.y !== undefined) agent.sendInput(`MOVE ${data.x} ${data.y}`);
+        agent.sendInput(`MUP ${data.btn || 0}`);
+      }
+      // Mouse Wheel
+      else if (data.type === 'wheel') {
+        const rawDelta = data.delta !== undefined ? data.delta : (data.deltaY || 0);
+        const winDelta = rawDelta > 0 ? -120 : (rawDelta < 0 ? 120 : 0);
+        if (winDelta !== 0) agent.sendInput(`WHEEL ${winDelta}`);
+      }
+      // Keyboard
+      else if (data.type === 'key') {
+        if (data.action === 'down') {
+          agent.sendInput(`KDOWN ${data.vk}`);
+        } else if (data.action === 'up') {
+          agent.sendInput(`KUP ${data.vk}`);
+        }
+      } else if (data.type === 'key_down') {
+        agent.sendInput(`KDOWN ${data.vk}`);
+      } else if (data.type === 'key_up') {
+        agent.sendInput(`KUP ${data.vk}`);
+      }
+      // Text
+      else if (data.type === 'text') {
+        const b64 = Buffer.from(data.text || '', 'utf8').toString('base64');
+        agent.sendInput(`TEXT ${b64}`);
+      }
+      // Shortcut
+      else if (data.type === 'shortcut') {
+        agent.sendInput(`SHORTCUT ${data.name}`);
+      } else if (data.type === 'set_quality') {
+        currentQuality = Math.max(10, Math.min(100, parseInt(data.quality, 10) || 60));
+      } else if (data.type === 'set_fps') {
+        targetFps = Math.max(5, Math.min(60, parseInt(data.fps, 10) || 30));
+        startCaptureLoop();
+      }
+    } catch (e) {
+      console.error('[WS Error]', e);
+    }
+  });
+
+  ws.on('close', () => {
+    if (ws.isAuthenticated) {
+      console.log(`[AnyPC] Sesión remota finalizada: ${clientIp}`);
+      broadcastToHostMonitors({ type: 'active_session_ended', clientName: ws.clientName });
+    }
+    if (ws.requestId && pendingConsentRequests.has(ws.requestId)) {
+      clearTimeout(pendingConsentRequests.get(ws.requestId).timer);
+      pendingConsentRequests.delete(ws.requestId);
+      broadcastToHostMonitors({ type: 'incoming_request_cancelled', requestId: ws.requestId });
+    }
+  });
+});
+
+// -------------------------------------------------------------
+// Server Boot & Console Display
+// -------------------------------------------------------------
+server.listen(PORT, '0.0.0.0', () => {
+  const localIps = getLocalIps();
+  console.log('=============================================================');
+  console.log('       ANYPC - Enterprise Web Remote Desktop');
+  console.log('=============================================================');
+  console.log(` ID de Dispositivo:  ${config.deviceId} (${config.deviceName})`);
+  console.log(` PIN Temporal:       ${config.temporaryPin}`);
+  console.log(` Contraseña Maestra: ${config.defaultPasswordDisplay || 'Protegida (PBKDF2)'}`);
+  console.log(` Inicio con Windows: ${autostart.isAutostartEnabled() ? 'ACTIVO' : 'DESACTIVADO'}`);
+  console.log('-------------------------------------------------------------');
+  console.log(` Acceso Local:       http://localhost:${PORT}`);
+  localIps.forEach((ip) => {
+    console.log(` Acceso en Red:      http://${ip.address}:${PORT} (${ip.name})`);
+  });
+  console.log('=============================================================\n');
+});

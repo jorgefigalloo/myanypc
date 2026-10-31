@@ -1,0 +1,13 @@
+{
+  "deviceId": "ANYPC-508-376",
+  "deviceName": "DESKTOP-37BDKT7",
+  "passwordSalt": "1bfa5ce5ae80294be811a3a87f367917",
+  "passwordHash": "48ec25d62858fcc91bd757f0bbf8265c1099237c80f70ed815116e48b7520ad25bb7971ec54028031dcd414a76efa88893809ad0ce21be4569bce1088a81b0f2",
+  "temporaryPin": "275984",
+  "defaultPasswordDisplay": "admin6182",
+  "allowUnattendedAccess": true,
+  "requireConsentForScreen": false,
+  "defaultPermissionProfile": "full",
+  "createdAt": "2026-10-30T16:10:13.113Z",
+  "autostart": false
+}

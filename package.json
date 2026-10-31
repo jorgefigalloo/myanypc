@@ -1,0 +1,15 @@
+﻿{
+  "name": "anypc",
+  "version": "1.0.0",
+  "description": "AnyPC - Control Remoto Web de Ultra Baja Latencia (Alternativa a AnyDesk)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": ["remote-desktop", "anydesk", "webrtc", "anypc"],
+  "author": "Jorge Figallo",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.22.0"
+  }
+}

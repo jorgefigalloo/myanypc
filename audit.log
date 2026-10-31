@@ -1,0 +1,48 @@
+{"timestamp":"2026-10-30T16:10:13.115Z","event":"SYSTEM_INIT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","note":"First-time setup initialized"}}
+{"timestamp":"2026-10-30T16:12:25.073Z","event":"CLIENT_AUTH_SUCCESS","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","authMethod":"temporary_pin","profile":"full"}}
+{"timestamp":"2026-10-30T16:14:28.938Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T16:35:51.662Z","event":"CLIENT_AUTH_SUCCESS","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","authMethod":"master_password","profile":"full"}}
+{"timestamp":"2026-10-30T16:37:06.032Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T17:12:16.185Z","event":"CLIENT_AUTH_SUCCESS","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","authMethod":"temporary_pin","profile":"full"}}
+{"timestamp":"2026-10-30T17:39:08.906Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T17:49:44.089Z","event":"CLIENT_AUTH_SUCCESS","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","authMethod":"temporary_pin","profile":"full"}}
+{"timestamp":"2026-10-30T17:49:47.364Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T19:46:06.248Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T19:46:45.800Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T19:50:09.835Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T19:50:31.539Z","event":"HOST_TERMINATED_ALL_SESSIONS","ip":"127.0.0.1","details":{}}
+{"timestamp":"2026-10-30T19:50:31.576Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T20:21:10.336Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T20:22:48.669Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T20:23:19.645Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T21:29:43.033Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T21:36:42.277Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"view_only"}}
+{"timestamp":"2026-10-30T21:36:57.556Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T21:37:15.480Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T21:37:20.405Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T22:06:01.569Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T22:13:12.777Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T22:19:27.493Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T22:19:53.573Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T22:19:59.867Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T22:20:12.485Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T22:20:35.624Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T22:29:05.140Z","event":"HOST_TERMINATED_ALL_SESSIONS","ip":"127.0.0.1","details":{}}
+{"timestamp":"2026-10-30T22:29:05.304Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T22:34:06.603Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T22:34:11.237Z","event":"HOST_TERMINATED_ALL_SESSIONS","ip":"127.0.0.1","details":{}}
+{"timestamp":"2026-10-30T22:34:11.420Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-30T22:35:51.481Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-30T22:42:32.479Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-31T00:31:36.354Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-31T00:31:43.129Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-31T00:31:49.943Z","event":"CONSENT_ACCEPTED_BY_HOST","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376","visitorIp":"127.0.0.1","profile":"full"}}
+{"timestamp":"2026-10-31T00:45:41.010Z","event":"HOST_TERMINATED_ALL_SESSIONS","ip":"127.0.0.1","details":{}}
+{"timestamp":"2026-10-31T00:45:41.082Z","event":"CLIENT_DISCONNECT","ip":"127.0.0.1","details":{"deviceId":"ANYPC-508-376"}}
+{"timestamp":"2026-10-31T14:21:41.299Z","action":"CONSENT_REJECTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-199-135)"}}
+{"timestamp":"2026-10-31T14:21:50.444Z","action":"CONSENT_REJECTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-199-135)"}}
+{"timestamp":"2026-10-31T14:25:14.829Z","action":"CONSENT_REJECTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-799-703)"}}
+{"timestamp":"2026-10-31T15:59:34.258Z","action":"CONSENT_ACCEPTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-600-677)","profile":"full"}}
+{"timestamp":"2026-10-31T16:00:42.967Z","action":"CONSENT_ACCEPTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-600-677)","profile":"full"}}
+{"timestamp":"2026-10-31T17:01:11.701Z","action":"CONSENT_ACCEPTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-600-677)","profile":"full"}}
+{"timestamp":"2026-10-31T17:01:56.900Z","action":"CONSENT_ACCEPTED","ip":"127.0.0.1","details":{"clientName":"Laptop Windows (ANYPC-600-677)","profile":"full"}}
