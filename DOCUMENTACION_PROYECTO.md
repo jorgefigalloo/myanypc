@@ -185,3 +185,14 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
   Usar la IP fija local: `http://192.168.1.48:5050`. Este enlace nunca cambia, no depende de Cloudflare ni de internet y ofrece latencia ultra baja (0-2 ms).
 - **Solución 2 (Túnel Nombrado Permanente Cloudflare Zero Trust):**  
   Se puede configurar un túnel con nombre de dominio fijo propio (ej. `anypc.miempresa.com`) para que nunca cambie, incluso si la PC se apaga y se vuelve a encender.
+
+
+### G. Portal de Descargas y Despliegue en Vercel (landing/)
+- **Propósito:** Proporcionar una Landing Page profesional y portal de distribución oficial para que los compañeros o clientes descarguen **AnyPC Enterprise v2.9.4** con un solo clic.
+- **Estructura en `landing/`:**
+  - `index.html`: Landing Page con diseño Obsidian Glass, presentación del producto, comparativa AnyDesk vs TeamViewer, verificación SHA-256 y preguntas frecuentes.
+  - `style.css`: Sistema de diseño responsivo con micro-animaciones y efectos de cristal sin dependencias externas.
+  - `app.js`: Lógica interactiva de cambio de pestañas (modo cliente vs modo servidor) y copia de hash SHA-256.
+  - `downloads/`: Aloja el archivo portable `anypc-laptop.zip` (684 KB) y `AnyPC.exe`.
+  - `vercel.json`: Configuración de cabeceras de descarga automática (`Content-Disposition: attachment`) y URLs limpias.
+  - `README.md`: Manual de 3 pasos para conectar el repositorio a Vercel con SSL gratuito permanente.

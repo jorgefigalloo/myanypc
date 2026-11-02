@@ -4,7 +4,12 @@ const { spawn } = require('child_process');
 
 class AgentManager {
   constructor(options = {}) {
-    this.agentPath = options.agentPath || path.join(__dirname, '..', 'NovaDeskAgent.exe');
+    let p = options.agentPath || path.join(__dirname, '..', 'NovaDeskAgent.exe');
+    if (!fs.existsSync(p)) {
+      const alt = path.join(__dirname, '..', 'agent', 'NovaDeskAgent.exe');
+      if (fs.existsSync(alt)) p = alt;
+    }
+    this.agentPath = p;
     this.onFrameCallback = options.onFrame || (() => {});
     this.agentProcess = null;
     this.isReady = false;

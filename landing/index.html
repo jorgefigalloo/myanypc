@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AnyPC Enterprise — Escritorio Remoto Rápido, Privado y Ligero</title>
+  <meta name="description" content="Descarga AnyPC Enterprise v2.9.4. Escritorio remoto de ultra baja latencia (60 FPS), cliente web sin instalación obligatoria, cifrado PBKDF2 y portable en solo 684 KB.">
+  <meta name="keywords" content="escritorio remoto, anydesk alternativa, remote desktop, anypc, control remoto windows, portable remote desktop">
+  <meta name="author" content="AnyPC Enterprise">
+  <meta name="theme-color" content="#070a12">
+
+  <!-- OpenGraph / Social Sharing -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AnyPC Enterprise — Escritorio Remoto de Ultra Baja Latencia">
+  <meta property="og:description" content="Controla tus computadoras a 60 FPS con latencia inferior a 5ms. Cliente web sin descargas y paquete portable en solo 684 KB.">
+  <meta property="og:image" content="app-icon.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="app-icon.png">
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="dark-theme">
+
+  <!-- Ambient Glow Backgrounds -->
+  <div class="ambient-glow glow-cyan"></div>
+  <div class="ambient-glow glow-blue"></div>
+  <div class="ambient-glow glow-violet"></div>
+
+  <!-- Header / Navigation Bar -->
+  <header class="site-header" id="navbar">
+    <div class="nav-container">
+      <a href="#" class="brand-group" aria-label="AnyPC Enterprise Inicio">
+        <img src="app-icon.png" alt="AnyPC Logo" class="brand-logo" width="38" height="38">
+        <div class="brand-meta">
+          <span class="brand-title">AnyPC</span>
+          <span class="brand-tag">v2.9.4 Enterprise</span>
+        </div>
+      </a>
+
+      <nav class="nav-links" id="navLinks">
+        <a href="#features">Características</a>
+        <a href="#how-it-works">Cómo Funciona</a>
+        <a href="#comparison">Comparativa</a>
+        <a href="#security">Seguridad</a>
+        <a href="#faq">Preguntas</a>
+      </nav>
+
+      <div class="nav-cta-group">
+        <a href="downloads/anypc-laptop.zip" class="btn-nav-download" download title="Descargar AnyPC Portable (684 KB)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Descargar .ZIP</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO SECTION -->
+    <section class="hero-section">
+      <div class="container hero-container">
+        
+        <div class="hero-badge-wrap">
+          <div class="hero-badge">
+            <span class="pulsing-dot"></span>
+            <span>Versión v2.9.4 Oficialmente Disponible</span>
+            <span class="badge-pill">Portable 684 KB</span>
+          </div>
+        </div>
+
+        <h1 class="hero-title">
+          Escritorio Remoto de <br class="desktop-break">
+          <span class="gradient-text">Máxima Velocidad y Privacidad</span>
+        </h1>
+
+        <p class="hero-subtitle">
+          Inspirado en AnyDesk y RustDesk. Transmisión nativa a <strong>60 FPS</strong> con latencia de 
+          <strong>1 a 5 ms</strong>, autorización interactiva en pantalla y cliente web que no requiere instalación previa.
+        </p>
+
+        <!-- CTA Buttons -->
+        <div class="hero-actions">
+          <a href="downloads/anypc-laptop.zip" class="btn-primary-hero" download id="heroDownloadBtn">
+            <div class="btn-icon-box">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+            </div>
+            <div class="btn-label-group">
+              <span class="btn-main-label">Descargar AnyPC Portable</span>
+              <span class="btn-sub-label">Windows 64-bit • Solo 684 KB • Sin Instalador</span>
+            </div>
+          </a>
+
+          <a href="#how-it-works" class="btn-secondary-hero">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polygon points="10 8 16 12 10 16 10 8"></polygon>
+            </svg>
+            <span>Ver Modo de Uso</span>
+          </a>
+        </div>
+
+        <!-- Trust Badges -->
+        <div class="trust-grid">
+          <div class="trust-item">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#10b981" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <span>100% Sin Bloqueo de Antivirus</span>
+          </div>
+          <div class="trust-item">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#06b6d4" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <span>0-2 ms en Red Local (Wi-Fi)</span>
+          </div>
+          <div class="trust-item">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#3b82f6" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <span>Cifrado PBKDF2 y Tokens de Sesión</span>
+          </div>
+          <div class="trust-item">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#8b5cf6" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <span>Sin Permisos Elevados de Administrador</span>
+          </div>
+        </div>
+
+        <!-- SHA-256 Verification Bar -->
+        <div class="sha-verify-card">
+          <div class="sha-info">
+            <span class="sha-tag">SHA-256 VERIFICADO:</span>
+            <code class="sha-code" id="shaCode">8D3B35421379F5284EC8ED7465EA72C0CCF6FAF1E39B65A4FAC88747548550FC</code>
+          </div>
+          <button type="button" class="btn-copy-sha" id="btnCopySha" title="Copiar Hash SHA-256">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span id="copyShaText">Copiar</span>
+          </button>
+        </div>
+
+        <!-- Interactive UI Mockup Preview -->
+        <div class="hero-mockup-wrapper">
+          <div class="mockup-window">
+            <div class="mockup-header">
+              <div class="window-dots">
+                <span class="dot red"></span>
+                <span class="dot yellow"></span>
+                <span class="dot green"></span>
+              </div>
+              <div class="window-title-bar">
+                <span class="window-status-pill">● En línea</span>
+                <span>AnyPC Enterprise v2.9.4 — Panel de Control</span>
+              </div>
+              <div class="window-actions">
+                <span class="fps-badge">60 FPS</span>
+                <span class="ping-badge">1.8 ms</span>
+              </div>
+            </div>
+
+            <div class="mockup-body">
+              <div class="mockup-cards-row">
+                <!-- Card 1: Local ID -->
+                <div class="m-card local-card">
+                  <div class="m-card-header">
+                    <div class="m-icon-box">💻</div>
+                    <div>
+                      <span class="m-title">Tu Puesto de Trabajo</span>
+                      <span class="m-subtitle">Identificador en la red AnyPC</span>
+                    </div>
+                  </div>
+                  <div class="m-code-box">
+                    <span class="m-code-label">CÓDIGO DE TU PC:</span>
+                    <span class="m-code-val">ANYPC-508-376</span>
+                  </div>
+                  <div class="m-badge-row">
+                    <span class="m-pill">PIN Temporal: 275984</span>
+                    <span class="m-pill green">Inicio con Windows: Seguro</span>
+                  </div>
+                </div>
+
+                <!-- Card 2: Remote Target -->
+                <div class="m-card remote-card">
+                  <div class="m-card-header">
+                    <div class="m-icon-box cyan">🎮</div>
+                    <div>
+                      <span class="m-title">Equipo a Controlar</span>
+                      <span class="m-subtitle">Ingresa código o solicita autorización</span>
+                    </div>
+                  </div>
+                  <div class="m-input-mock">
+                    <span class="m-input-text">ANYPC-870-997 (Laptop HP)</span>
+                    <span class="m-input-tag">Detectado por Wi-Fi</span>
+                  </div>
+                  <div class="m-buttons-mock">
+                    <div class="m-btn-connect">🚀 Conectar con 1 Clic</div>
+                    <div class="m-btn-consent">🔔 Solicitar Permiso</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- FEATURES SECTION -->
+    <section class="features-section" id="features">
+      <div class="container">
+        <div class="section-header text-center">
+          <span class="section-tag">VENTAJAS DE ARQUITECTURA</span>
+          <h2 class="section-title">Diseñado para la Velocidad y la Libertad</h2>
+          <p class="section-desc">Sin suscripciones comerciales abusivas, sin límites de tiempo artificiales y sin instalación obligatoria.</p>
+        </div>
+
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-icon cyan">⚡</div>
+            <h3 class="feature-title">Ultra Baja Latencia (60 FPS)</h3>
+            <p class="feature-desc">Motor de captura nativa GDI acelerado con inyección Win32 de bajo nivel para movimientos de ratón instantáneos y fluidos.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon blue">🌐</div>
+            <h3 class="feature-title">Cliente Web Zero-Install</h3>
+            <p class="feature-desc">Tus compañeros o clientes pueden darte soporte o controlarte directamente desde Google Chrome, Edge o Safari sin descargar ejecutables.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon emerald">🔔</div>
+            <h3 class="feature-title">Autorización Estilo AnyDesk</h3>
+            <p class="feature-desc">Conéctate sin contraseñas obligatorias. Pulsa Conectar y la otra persona recibirá una alerta con timbre y botón de Aceptar en pantalla.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon violet">📡</div>
+            <h3 class="feature-title">Descubrimiento Local (UDP 5055)</h3>
+            <p class="feature-desc">Si tus computadoras están en la misma red Wi-Fi o Ethernet, se reconocen automáticamente sin necesidad de túneles ni enlaces externos.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon amber">🔑</div>
+            <h3 class="feature-title">Acceso Desatendido y PIN Temporal</h3>
+            <p class="feature-desc">Genera PINs rotativos de soporte o define una contraseña maestra protegida con 100,000 rondas de PBKDF2 para entrar desde cualquier lugar.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon rose">🛡️</div>
+            <h3 class="feature-title">Inicio Reversible con Windows</h3>
+            <p class="feature-desc">Activa o desactiva el arranque automático desde la clave segura HKCU sin necesidad de permisos de Administrador ni servicios ocultos.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS (TABS) -->
+    <section class="how-section" id="how-it-works">
+      <div class="container">
+        <div class="section-header text-center">
+          <span class="section-tag">FLUJO DE TRABAJO</span>
+          <h2 class="section-title">¿Cómo se usa AnyPC?</h2>
+          <p class="section-desc">Selecciona el rol según lo que necesites hacer en este momento.</p>
+        </div>
+
+        <div class="tabs-nav-wrap">
+          <div class="tabs-nav" role="tablist">
+            <button type="button" class="tab-btn active" id="tabBtnClient" onclick="switchTab('client')">
+              <span>💻 Modo Cliente (Desde donde vas a controlar)</span>
+            </button>
+            <button type="button" class="tab-btn" id="tabBtnHost" onclick="switchTab('host')">
+              <span>🖥️ Modo Anfitrión (La PC que quieres controlar)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Client Mode -->
+        <div class="tab-panel active" id="tabClient">
+          <div class="steps-grid">
+            <div class="step-card">
+              <span class="step-number">01</span>
+              <h4>Abre tu Navegador</h4>
+              <p>En tu Laptop, MacBook o celular, abre Chrome o Edge con la dirección de tu red local o el enlace público del anfitrión.</p>
+            </div>
+            <div class="step-card">
+              <span class="step-number">02</span>
+              <h4>Escribe el Código</h4>
+              <p>Ingresa el código AnyPC de la computadora que deseas ver (ejemplo: <code>ANYPC-508-376</code>).</p>
+            </div>
+            <div class="step-card">
+              <span class="step-number">03</span>
+              <h4>Pulsa Conectar</h4>
+              <p>Si la otra persona está frente a su pantalla, pulsa <strong>Conectar</strong> y ellos aceptarán con un clic. O escribe la contraseña para acceso directo.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Host Mode -->
+        <div class="tab-panel" id="tabHost" style="display: none;">
+          <div class="steps-grid">
+            <div class="step-card">
+              <span class="step-number">01</span>
+              <h4>Descarga AnyPC Portable</h4>
+              <p>Descarga el archivo <code>anypc-laptop.zip</code> (684 KB) y descomprímelo en cualquier carpeta de tu PC.</p>
+            </div>
+            <div class="step-card">
+              <span class="step-number">02</span>
+              <h4>Ejecuta iniciar-anypc.bat</h4>
+              <p>Haz doble clic en <code>iniciar-anypc.bat</code> (o abre <code>AnyPC.exe</code>). El servidor iniciará de inmediato.</p>
+            </div>
+            <div class="step-card">
+              <span class="step-number">03</span>
+              <h4>Comparte tu Código</h4>
+              <p>Pasa tu código de 9 dígitos a tu compañero. Cuando intenten conectarse, pulsa <strong>Aceptar</strong> en la ventana emergente.</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- COMPARISON TABLE -->
+    <section class="comparison-section" id="comparison">
+      <div class="container">
+        <div class="section-header text-center">
+          <span class="section-tag">TABLA COMPARATIVA</span>
+          <h2 class="section-title">AnyPC vs AnyDesk vs TeamViewer</h2>
+          <p class="section-desc">Compara la ligereza, privacidad y facilidad de despliegue.</p>
+        </div>
+
+        <div class="table-card">
+          <div class="table-responsive">
+            <table class="comp-table">
+              <thead>
+                <tr>
+                  <th>Característica</th>
+                  <th class="highlight-col">AnyPC Enterprise</th>
+                  <th>AnyDesk Comercial</th>
+                  <th>TeamViewer</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Peso del Paquete</strong></td>
+                  <td class="highlight-col"><span class="pill-green">684 KB</span></td>
+                  <td>~5.2 MB</td>
+                  <td>~42 MB</td>
+                </tr>
+                <tr>
+                  <td><strong>Cliente Web Sin Instalación</strong></td>
+                  <td class="highlight-col"><span class="check-icon">✓</span> 100% Nativo en HTML5</td>
+                  <td>Limitado a pago</td>
+                  <td>No disponible libre</td>
+                </tr>
+                <tr>
+                  <td><strong>Conexión en Red Local (Sin Internet)</strong></td>
+                  <td class="highlight-col"><span class="check-icon">✓</span> UDP Automático (0ms)</td>
+                  <td>Requiere configuración</td>
+                  <td>Bloqueado</td>
+                </tr>
+                <tr>
+                  <td><strong>Corte de Sesión / Tiempo Límite</strong></td>
+                  <td class="highlight-col"><span class="check-icon">✓</span> Sin Límites</td>
+                  <td>Cortado a los pocos mins</td>
+                  <td>Bloqueo comercial frecuente</td>
+                </tr>
+                <tr>
+                  <td><strong>Código C# y Servidor Verificable</strong></td>
+                  <td class="highlight-col"><span class="check-icon">✓</span> Totalmente Transparente</td>
+                  <td>Código cerrado</td>
+                  <td>Código cerrado</td>
+                </tr>
+                <tr>
+                  <td><strong>Arranque con Windows No-Elevado</strong></td>
+                  <td class="highlight-col"><span class="check-icon">✓</span> HKCU Seguro</td>
+                  <td>Instala servicio SYSTEM</td>
+                  <td>Instala servicio SYSTEM</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECURITY SECTION -->
+    <section class="security-section" id="security">
+      <div class="container">
+        <div class="security-box">
+          <div class="security-text">
+            <span class="section-tag">SEGURIDAD Y TRANSPARENCIA</span>
+            <h2 class="section-title">Por qué es 100% Seguro para tus Equipos</h2>
+            <p>A diferencia de los programas que instalan controladores de nivel kernel o servicios que abren puertos descontrolados, AnyPC opera estrictamente bajo el espacio de usuario:</p>
+            
+            <ul class="security-list">
+              <li>
+                <strong>Cero Servicios Ocultos:</strong> No instala controladores de pantalla interceptores de teclado a nivel kernel.
+              </li>
+              <li>
+                <strong>Compilación Transparente:</strong> El código fuente C# de captura (<code>NovaDeskAgent.cs</code>) está incluido y puede ser auditado y compilado con el compilador oficial de Windows (<code>csc.exe</code>).
+              </li>
+              <li>
+                <strong>Kill Switch Inmediato:</strong> El anfitrión dispone de un botón persistente para expulsar y cortar los WebSockets de cualquier sesión activa al instante.
+              </li>
+              <li>
+                <strong>Protección contra Fuerza Bruta:</strong> Bloqueo automático por IP ante intentos fallidos reiterados.
+              </li>
+            </ul>
+          </div>
+
+          <div class="security-badge-col">
+            <div class="shield-card">
+              <div class="shield-icon">🛡️</div>
+              <h4>Auditoría de Registro</h4>
+              <p>Cada conexión queda guardada en <code>audit.log</code> con marca de tiempo, IP y dispositivo para trazabilidad total.</p>
+              <div class="shield-tag">PBKDF2 SHA-512</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ SECTION -->
+    <section class="faq-section" id="faq">
+      <div class="container">
+        <div class="section-header text-center">
+          <span class="section-tag">PREGUNTAS FRECUENTES</span>
+          <h2 class="section-title">Todo lo que necesitas saber</h2>
+        </div>
+
+        <div class="faq-accordion">
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>¿Necesito permisos de Administrador para usar AnyPC?</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>No. AnyPC está diseñado para ejecutarse en modo usuario estándar. No requiere elevación de UAC ni privilegios de administrador para transmitir pantalla o recibir conexiones.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>¿Funciona si se cae la conexión a Internet?</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Sí. Si las dos computadoras están conectadas al mismo router Wi-Fi o red de cable, se descubren automáticamente mediante balizas UDP (puerto 5055) y transmiten directamente por la IP local (ej. <code>192.168.1.48:5050</code>) sin requerir internet.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>¿Por qué el paquete portable pesa solo 684 KB?</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Porque aprovecha los componentes que ya existen en tu sistema operativo: el motor gráfico GDI de Windows, el runtime de .NET Framework que ya viene preinstalado en todas las PCs y la aceleración de Canvas por hardware en los navegadores web.</p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-question">
+              <span>¿Puedo usarlo desde una Mac, Linux, tablet o celular?</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>¡Sí! El cliente remoto es 100% web en HTML5 y WebSockets. Puedes abrir el enlace en Safari en una Mac o iPad, en Chrome en Android o Linux, y controlar tu PC Windows con soporte de gestos táctiles y ratón.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- FINAL DOWNLOAD CTA -->
+    <section class="final-cta-section">
+      <div class="container text-center">
+        <h2 class="final-cta-title">Comienza a controlar tus equipos hoy</h2>
+        <p class="final-cta-desc">Descarga AnyPC Portable ahora o comparte el enlace directo con tu equipo.</p>
+        
+        <div class="hero-actions justify-center">
+          <a href="downloads/anypc-laptop.zip" class="btn-primary-hero" download>
+            <div class="btn-icon-box">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+            </div>
+            <div class="btn-label-group">
+              <span class="btn-main-label">Descargar AnyPC Portable (v2.9.4)</span>
+              <span class="btn-sub-label">684 KB • Compatible con Windows 7, 8, 10 y 11</span>
+            </div>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="container footer-container">
+      <div class="footer-brand">
+        <div class="brand-group">
+          <img src="app-icon.png" alt="AnyPC Logo" width="30" height="30">
+          <span class="brand-title">AnyPC Enterprise</span>
+        </div>
+        <p class="footer-tagline">Solución de escritorio remoto privado de alto rendimiento.</p>
+      </div>
+
+      <div class="footer-links">
+        <div class="footer-col">
+          <span class="footer-heading">Descargas</span>
+          <a href="downloads/anypc-laptop.zip" download>AnyPC Portable (.zip)</a>
+          <a href="downloads/AnyPC.exe" download>Ejecutable AnyPC (.exe)</a>
+        </div>
+
+        <div class="footer-col">
+          <span class="footer-heading">Recursos</span>
+          <a href="#features">Características</a>
+          <a href="#how-it-works">Manual Rápido</a>
+          <a href="#security">Seguridad</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-bottom">
+      <div class="container footer-bottom-flex">
+        <span>© 2026 AnyPC Enterprise. Todos los derechos reservados.</span>
+        <span>Versión 2.9.4 • Despliegue en Vercel CDN</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
