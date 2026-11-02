@@ -4,7 +4,7 @@
   "description": "AnyPC Enterprise Official Download & Landing Portal",
   "private": true,
   "scripts": {
-    "start": "npx serve ."
+    "build": "echo 'AnyPC Landing Ready'"
   },
   "keywords": [
     "anypc",

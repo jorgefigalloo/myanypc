@@ -3,7 +3,7 @@
   "version": "2.9.4",
   "description": "AnyPC - Control Remoto Web de Ultra Baja Latencia (Alternativa a AnyDesk)",
   "scripts": {
-    "start": "node server.js",
+    "server": "node server.js",
     "build": "echo 'AnyPC Landing Ready'"
   },
   "keywords": [
