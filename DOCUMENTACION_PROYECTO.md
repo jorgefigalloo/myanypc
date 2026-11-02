@@ -140,9 +140,9 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 ## 9. Enlaces de Acceso y Distribución Activos
 
 - **Acceso Web / Cliente Remoto (Túnel Público Cloudflare):**
-  `https://became-tired-knee-where.trycloudflare.com`
+  `https://tested-medicare-mart-upgrading.trycloudflare.com`
 - **Descarga Directa del Paquete Portable (Sin Google Drive ni alertas AV):**
-  `https://became-tired-knee-where.trycloudflare.com/anypc-laptop.zip`
+  `https://tested-medicare-mart-upgrading.trycloudflare.com/anypc-laptop.zip`
 - **Acceso de Ultra Baja Latencia en Red Local (Wi-Fi):**
   `http://192.168.1.48:5050`
 
@@ -176,3 +176,12 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
   2. Se añadió posicionamiento previo automático del cursor en clics (`SetCursorPos` antes de `MDOWN` y `MUP`) y soporte para doble clic nativo (`DBLCLICK`).
   3. Se homologó la rueda del ratón (`deltaY` a `WHEEL \pm 120` en Windows API).
   4. En `app.js` se garantizó que `activeProfile` adopte el perfil validado por el anfitrión (`msg.profile || 'full'`) y se expandió el soporte de códigos virtuales Win32 para la totalidad del teclado.
+
+
+### F. Explicación de Enlaces Temporales (trycloudflare) vs Enlaces Fijos (Wi-Fi / LAN)
+- **¿Por qué expiran los enlaces `trycloudflare.com`?**  
+  Los enlaces de Cloudflare Quick Tunnel (`trycloudflare.com`) son túneles de prueba efímeros. Al apagar la PC o reiniciar la sesión, la conexión de prueba se cierra y al reconectar, Cloudflare asigna un nuevo subdominio aleatorio.
+- **Solución 1 (Permanente en Red Local / Misma Oficina o Casa):**  
+  Usar la IP fija local: `http://192.168.1.48:5050`. Este enlace nunca cambia, no depende de Cloudflare ni de internet y ofrece latencia ultra baja (0-2 ms).
+- **Solución 2 (Túnel Nombrado Permanente Cloudflare Zero Trust):**  
+  Se puede configurar un túnel con nombre de dominio fijo propio (ej. `anypc.miempresa.com`) para que nunca cambie, incluso si la PC se apaga y se vuelve a encender.
