@@ -1,0 +1,14 @@
+server.js
+core/
+agent/
+launcher/
+NovaDeskAgent.cs
+NovaDeskAgent.exe
+AnyPC.exe
+AnyPCApp.cs
+iniciar-anypc.bat
+package-lock.json
+audit.log
+config.json
+public/
+node_modules/

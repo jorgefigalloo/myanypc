@@ -1,11 +1,10 @@
 {
-  "name": "anypc",
+  "name": "myanypc",
   "version": "2.9.4",
   "description": "AnyPC - Control Remoto Web de Ultra Baja Latencia (Alternativa a AnyDesk)",
-  "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build": "echo 'Deploying AnyPC Landing Portal...'"
+    "build": "echo 'AnyPC Landing Ready'"
   },
   "keywords": [
     "remote-desktop",
