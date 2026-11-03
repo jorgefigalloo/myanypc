@@ -225,21 +225,14 @@
             hostScreenHeight = hostInfo.screen.height;
             hostResVal.textContent = `${hostScreenWidth} x ${hostScreenHeight} px`;
           }
-          const accessSecurityVal = document.getElementById('accessSecurityVal');
-          const unattendedAccessVal = document.getElementById('unattendedAccessVal');
-          if (hostInfo.hasMasterPassword) {
-            if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Confirmación o Clave Privada';
-            if (unattendedAccessVal) {
-              unattendedAccessVal.textContent = '🟢 Activado con Clave Privada';
-              unattendedAccessVal.className = 'meta-val text-green';
-            }
-          } else {
-            if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Requiere Confirmación en Pantalla';
-            if (unattendedAccessVal) {
-              unattendedAccessVal.textContent = '⚪ Sin clave (Desactivado)';
-              unattendedAccessVal.className = 'meta-val text-muted';
-            }
+          updateHostSecurityBadges(Boolean(hostInfo.hasMasterPassword));
+          if (tempPinDisplay && hostInfo.temporaryPin) {
+            tempPinDisplay.textContent = hostInfo.temporaryPin;
           }
+          if (thisDeskPinVal && hostInfo.temporaryPin) {
+            thisDeskPinVal.textContent = hostInfo.temporaryPin;
+          }
+          syncSecurityModalUI();
         } else {
           // You are visiting from ANOTHER LAPTOP or DEVICE!
           const myLaptopId = getOrCreateClientDeviceId();
@@ -899,22 +892,14 @@
   function getSavedDevices() {
     try {
       const list = JSON.parse(localStorage.getItem('anypc_saved_devices') || '[]');
-      const hasLaptop = list.some(d => d.url && d.url.includes('chelsea-actor'));
-      if (!hasLaptop) {
-        list.push({
-          name: 'Mi Laptop (1536x864)',
-          url: 'https://chelsea-actor-copied-qualifying.trycloudflare.com',
-          id: 'ANYPC-870-997'
-        });
-        localStorage.setItem('anypc_saved_devices', JSON.stringify(list));
+      if (!Array.isArray(list)) return [];
+      const cleaned = list.filter(d => !(d && d.url && d.url.includes('chelsea-actor')));
+      if (cleaned.length !== list.length) {
+        localStorage.setItem('anypc_saved_devices', JSON.stringify(cleaned));
       }
-      return list;
+      return cleaned;
     } catch {
-      return [{
-        name: 'Mi Laptop (1536x864)',
-        url: 'https://chelsea-actor-copied-qualifying.trycloudflare.com',
-        id: 'ANYPC-870-997'
-      }];
+      return [];
     }
   }
 
@@ -1114,10 +1099,66 @@
   });
 
   // =============================================================
-  // 7. Security Modal (Change Password & Regenerate PIN)
+  // 7. Security Modal (Create/Change Password & Regenerate PIN)
   // =============================================================
   const toggleAutostart = document.getElementById('toggleAutostart');
   const autostartStatusBadge = document.getElementById('autostartStatusBadge');
+  const secPasswordTitle = document.getElementById('secPasswordTitle');
+  const btnRemovePassword = document.getElementById('btnRemovePassword');
+  const btnInstallAnyPC = document.getElementById('btnInstallAnyPC');
+  const lblInstallAnyPC = document.getElementById('lblInstallAnyPC');
+
+  function updateHostSecurityBadges(hasPassword) {
+    const accessSecurityVal = document.getElementById('accessSecurityVal');
+    const unattendedAccessVal = document.getElementById('unattendedAccessVal');
+    if (hasPassword) {
+      if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Confirmación o Clave Privada';
+      if (unattendedAccessVal) {
+        unattendedAccessVal.textContent = '🟢 Activado con Clave Privada';
+        unattendedAccessVal.className = 'meta-val text-green';
+      }
+      if (btnOpenKeyModalCard) {
+        btnOpenKeyModalCard.textContent = '⚙️ Cambiar o Quitar Clave de Acceso No Presencial';
+      }
+    } else {
+      if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Requiere Confirmación en Pantalla';
+      if (unattendedAccessVal) {
+        unattendedAccessVal.textContent = '⚪ Sin clave (Desactivado)';
+        unattendedAccessVal.className = 'meta-val text-muted';
+      }
+      if (btnOpenKeyModalCard) {
+        btnOpenKeyModalCard.textContent = '⚙️ Configurar Clave de Acceso No Presencial';
+      }
+    }
+  }
+
+  function syncSecurityModalUI() {
+    const hasPwd = Boolean(hostInfo && hostInfo.hasMasterPassword);
+    const currentKeyGroup = document.getElementById('secCurrentKeyGroup') || (secCurrentKey ? secCurrentKey.closest('.form-group') : null);
+    if (currentKeyGroup) {
+      if (hasPwd) {
+        currentKeyGroup.classList.remove('hidden');
+      } else {
+        currentKeyGroup.classList.add('hidden');
+      }
+    }
+    if (secPasswordTitle) {
+      secPasswordTitle.textContent = hasPwd ? 'Cambiar Contraseña de Acceso No Presencial' : 'Crear Contraseña de Acceso No Presencial';
+    }
+    if (btnSaveNewPassword) {
+      btnSaveNewPassword.textContent = hasPwd ? 'Guardar Nueva Contraseña' : 'Activar Contraseña';
+    }
+    if (btnRemovePassword) {
+      if (hasPwd) {
+        btnRemovePassword.classList.remove('hidden');
+      } else {
+        btnRemovePassword.classList.add('hidden');
+      }
+    }
+    if (tempPinDisplay && hostInfo && hostInfo.temporaryPin) {
+      tempPinDisplay.textContent = hostInfo.temporaryPin;
+    }
+  }
 
   function updateAutostartBadge(enabled) {
     if (!autostartStatusBadge) return;
@@ -1134,13 +1175,13 @@
     try {
       const res = await fetch('/api/settings/autostart');
       const data = await res.json();
-      if (toggleAutostart) if (toggleAutostart) toggleAutostart.checked = Boolean(data.enabled);
+      if (toggleAutostart) toggleAutostart.checked = Boolean(data.enabled);
       updateAutostartBadge(Boolean(data.enabled));
     } catch (e) {}
   }
 
   if (toggleAutostart) {
-    if (toggleAutostart) toggleAutostart.addEventListener('change', async () => {
+    toggleAutostart.addEventListener('change', async () => {
       try {
         const res = await fetch('/api/settings/autostart', {
           method: 'POST',
@@ -1155,18 +1196,55 @@
     });
   }
 
+  // Install AnyPC Button (Desktop & Start Menu Shortcut + Autostart like AnyDesk)
+  if (btnInstallAnyPC) {
+    btnInstallAnyPC.addEventListener('click', async () => {
+      if (!isHostMachine) {
+        window.location.href = '/AnyPC.exe';
+        return;
+      }
+      try {
+        if (lblInstallAnyPC) lblInstallAnyPC.textContent = 'Instalando...';
+        const res = await fetch('/api/settings/install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (lblInstallAnyPC) lblInstallAnyPC.textContent = '✅ ¡Instalado en Escritorio!';
+          setTimeout(() => {
+            if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalado en esta PC';
+          }, 4000);
+        } else {
+          if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
+          alert(data.error || 'No se pudo completar la instalación.');
+        }
+      } catch (e) {
+        if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
+      }
+    });
+  }
+
   const openSecModal = () => {
+    syncSecurityModalUI();
     securityModal.classList.remove('hidden');
     secErrorMsg.classList.add('hidden');
     secSuccessMsg.classList.add('hidden');
     secCurrentKey.value = '';
     secNewPassword.value = '';
     loadAutostartState();
+    setTimeout(() => {
+      if (hostInfo && hostInfo.hasMasterPassword) {
+        secCurrentKey.focus();
+      } else {
+        secNewPassword.focus();
+      }
+    }, 50);
   };
 
-  btnNavKeySettings.addEventListener('click', openSecModal);
-  if (btnOpenKeyModalCard) btnOpenKeyModalCard.addEventListener('click', openSecModal);
   if (btnNavKeySettings) btnNavKeySettings.addEventListener('click', openSecModal);
+  if (btnOpenKeyModalCard) btnOpenKeyModalCard.addEventListener('click', openSecModal);
 
   btnCloseSecurityModal.addEventListener('click', () => {
     securityModal.classList.add('hidden');
@@ -1176,11 +1254,18 @@
     secErrorMsg.classList.add('hidden');
     secSuccessMsg.classList.add('hidden');
 
+    const hasExisting = Boolean(hostInfo && hostInfo.hasMasterPassword);
     const currentKey = secCurrentKey.value.trim();
     const newPassword = secNewPassword.value.trim();
 
-    if (!currentKey || !newPassword) {
-      secErrorMsg.textContent = 'Por favor completa todos los campos.';
+    if (hasExisting && !currentKey) {
+      secErrorMsg.textContent = 'Por favor ingresa tu clave o PIN actual.';
+      secErrorMsg.classList.remove('hidden');
+      return;
+    }
+
+    if (!newPassword || newPassword.length < 6) {
+      secErrorMsg.textContent = 'La nueva contraseña debe tener al menos 6 caracteres.';
       secErrorMsg.classList.remove('hidden');
       return;
     }
@@ -1193,12 +1278,16 @@
       });
       const data = await res.json();
       if (res.ok) {
+        if (hostInfo) hostInfo.hasMasterPassword = true;
+        updateHostSecurityBadges(true);
+        syncSecurityModalUI();
         secSuccessMsg.textContent = '✅ ' + data.message;
         secSuccessMsg.classList.remove('hidden');
-        pinInput.value = newPassword;
-        setTimeout(() => securityModal.classList.add('hidden'), 2000);
+        secCurrentKey.value = '';
+        secNewPassword.value = '';
+        setTimeout(() => securityModal.classList.add('hidden'), 1500);
       } else {
-        secErrorMsg.textContent = data.error || 'Error al cambiar contraseña.';
+        secErrorMsg.textContent = data.error || 'Error al guardar contraseña.';
         secErrorMsg.classList.remove('hidden');
       }
     } catch {
@@ -1207,13 +1296,40 @@
     }
   });
 
+  if (btnRemovePassword) {
+    btnRemovePassword.addEventListener('click', async () => {
+      secErrorMsg.classList.add('hidden');
+      secSuccessMsg.classList.add('hidden');
+      const currentKey = secCurrentKey.value.trim();
+
+      try {
+        const res = await fetch('/api/settings/remove-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentKey })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          if (hostInfo) hostInfo.hasMasterPassword = false;
+          updateHostSecurityBadges(false);
+          syncSecurityModalUI();
+          secSuccessMsg.textContent = '✅ Clave desactivada. Ahora solo se permite acceso con confirmación en pantalla.';
+          secSuccessMsg.classList.remove('hidden');
+        } else {
+          secErrorMsg.textContent = data.error || 'No se pudo quitar la contraseña.';
+          secErrorMsg.classList.remove('hidden');
+        }
+      } catch {
+        secErrorMsg.textContent = 'Error de conexión con el servidor.';
+        secErrorMsg.classList.remove('hidden');
+      }
+    });
+  }
+
   btnRegeneratePin.addEventListener('click', async () => {
+    secErrorMsg.classList.add('hidden');
+    secSuccessMsg.classList.add('hidden');
     const currentKey = secCurrentKey.value.trim() || pinInput.value.trim();
-    if (!currentKey) {
-      secErrorMsg.textContent = 'Ingresa tu clave actual para regenerar el PIN.';
-      secErrorMsg.classList.remove('hidden');
-      return;
-    }
 
     try {
       const res = await fetch('/api/settings/regenerate-pin', {
@@ -1223,9 +1339,10 @@
       });
       const data = await res.json();
       if (res.ok) {
+        if (hostInfo) hostInfo.temporaryPin = data.newPin;
         tempPinDisplay.textContent = data.newPin;
         if (thisDeskPinVal) thisDeskPinVal.textContent = data.newPin;
-        secSuccessMsg.textContent = '✅ Nuevo PIN de soporte: ' + data.newPin;
+        secSuccessMsg.textContent = '✅ Nuevo PIN de soporte generado: ' + data.newPin;
         secSuccessMsg.classList.remove('hidden');
       } else {
         secErrorMsg.textContent = data.error || 'Error al regenerar PIN.';
@@ -1453,10 +1570,13 @@
   }
 
   // =============================================================
-  // ANYDESK SESIONES RECIENTES GRID (FOTO 2)
+  // ANYDESK SESIONES RECIENTES GRID (FOTO 2) + DELETE OPTION
   // =============================================================
   let activeRecentTab = 'recent'; // 'recent' | 'favorites' | 'lan'
   const recentTabEls = document.querySelectorAll('.recent-tabs-nav .r-tab');
+  const btnClearRecentSessions = document.getElementById('btnClearRecentSessions');
+  const dismissedLanIds = new Set();
+
   recentTabEls.forEach((tabEl, idx) => {
     tabEl.addEventListener('click', () => {
       recentTabEls.forEach(t => t.classList.remove('active'));
@@ -1466,17 +1586,26 @@
     });
   });
 
+  const DEMO_NAMES = new Set(['Laptop HP (Oficina)', 'PC Principal (Escritorio)', 'PC Casa (Servidor)', 'Laptop Soporte IT']);
+  const DEMO_IDS = new Set(['557384111', '1487868448', '1206717715']);
+
   function getRecentSessions() {
     try {
       const raw = localStorage.getItem('anypc_recent_sessions_v2');
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          // Filter out legacy hardcoded demo items automatically
+          return parsed.filter(item => {
+            const cId = normalizeAnyPcId(item.id);
+            if (DEMO_IDS.has(cId)) return false;
+            if (DEMO_NAMES.has(item.name) && !item.lastSeen) return false;
+            return true;
+          });
+        }
+      }
     } catch (e) {}
-
-    // Default template sessions matching Foto 2
-    return [
-      { id: 'ANYPC-870-997', name: 'Laptop HP (Oficina)', isOnline: true, isFavorite: true },
-      { id: 'ANYPC-508-376', name: 'PC Principal (Escritorio)', isOnline: true, isFavorite: false }
-    ];
+    return [];
   }
 
   function saveRecentSessions(list) {
@@ -1486,10 +1615,26 @@
     } catch (e) {}
   }
 
+  function removeRecentSessionById(idToRemove) {
+    const targetClean = normalizeAnyPcId(idToRemove);
+    dismissedLanIds.add(targetClean);
+    const list = getRecentSessions().filter(item => normalizeAnyPcId(item.id) !== targetClean);
+    saveRecentSessions(list);
+  }
+
+  if (btnClearRecentSessions) {
+    btnClearRecentSessions.addEventListener('click', () => {
+      const current = getRecentSessions();
+      current.forEach(item => dismissedLanIds.add(normalizeAnyPcId(item.id)));
+      saveRecentSessions([]);
+    });
+  }
+
   function addRecentSession(dev) {
     if (!dev || !dev.id) return;
     const list = getRecentSessions();
     const cleanId = normalizeAnyPcId(dev.id);
+    dismissedLanIds.delete(cleanId);
     const idx = list.findIndex(d => normalizeAnyPcId(d.id) === cleanId);
     if (idx >= 0) {
       list[idx].isOnline = dev.isOnline !== undefined ? dev.isOnline : true;
@@ -1522,9 +1667,11 @@
         const list = getRecentSessions();
         let changed = false;
 
-        // Add or update newly discovered Wi-Fi peers automatically
+        // Add or update newly discovered Wi-Fi peers automatically (unless user deleted them)
         activeLan.forEach(peer => {
           const peerClean = normalizeAnyPcId(peer.id);
+          if (dismissedLanIds.has(peerClean)) return;
+
           const existing = list.find(item => normalizeAnyPcId(item.id) === peerClean);
           const peerUrl = `http://${peer.ip}:${peer.port || 5050}`;
           if (existing) {
@@ -1575,7 +1722,7 @@
       grid.innerHTML = `<div style="grid-column: 1 / -1; color: #94a3b8; font-size: 0.88rem; padding: 14px 4px;">${
         activeRecentTab === 'lan'
           ? 'Buscando otras PCs con AnyPC abierto en tu misma red Wi-Fi / Ethernet (Puerto UDP 5055)...'
-          : (activeRecentTab === 'favorites' ? 'Aún no has marcado equipos como favoritos (haz clic en ☆ en una tarjeta).' : 'No hay sesiones recientes registradas.')
+          : (activeRecentTab === 'favorites' ? 'Aún no has marcado equipos como favoritos (haz clic en ☆ en una tarjeta).' : 'No hay equipos recientes guardados. Al conectarte a una PC aparecerá aquí.')
       }</div>`;
       return;
     }
@@ -1603,7 +1750,7 @@
             </svg>
             <span>${escapeHtml(item.id)}</span>
           </div>
-          <span class="rc-more-dots">⋮</span>
+          <button type="button" class="rc-delete-btn" title="Eliminar este equipo de la lista" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:6px; padding:2px 7px; font-size:0.78rem; cursor:pointer; line-height:1.2;">✕</button>
         </div>
         <div class="rc-card-name">${escapeHtml(item.name)}${item.isLan ? ' <small style="color:#22c55e;">(Wi-Fi)</small>' : ''}</div>
       `;
@@ -1618,6 +1765,14 @@
             target.isFavorite = !target.isFavorite;
             saveRecentSessions(full);
           }
+        });
+      }
+
+      const delBtn = card.querySelector('.rc-delete-btn');
+      if (delBtn) {
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeRecentSessionById(item.id);
         });
       }
 

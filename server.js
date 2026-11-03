@@ -27,11 +27,13 @@ function getLocalIps() {
   for (const name of Object.keys(interfaces)) {
     for (const iface of interfaces[name]) {
       if (iface.family === 'IPv4' && !iface.internal) {
-        ips.push({ name, address: iface.address });
+        const isVirtual = /virtual|vbox|vmware|wsl|vethernet|hyper-v|docker/i.test(name) || iface.address.startsWith('192.168.56.');
+        ips.push({ name, address: iface.address, isVirtual });
       }
     }
   }
-  return ips;
+  ips.sort((a, b) => (a.isVirtual === b.isVirtual ? 0 : a.isVirtual ? 1 : -1));
+  return ips.map(({ name, address }) => ({ name, address }));
 }
 
 // -------------------------------------------------------------
@@ -212,19 +214,34 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // API Regenerate Temporary PIN
-  if (urlPath === '/api/settings/regenerate-pin' && req.method === 'POST') {
+  // API Remove Master Password (revert to consent-only mode)
+  if (urlPath === '/api/settings/remove-password' && req.method === 'POST') {
     readBody(req, (err, data) => {
       const hasExisting = Boolean(config.passwordHash);
-      const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
-      const isPinValid = Boolean(config.temporaryPin && data.currentKey === config.temporaryPin);
-
-      if (hasExisting && !isMasterValid && !isPinValid) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Autenticación requerida para regenerar el PIN.' }));
-        return;
+      if (hasExisting && data && data.currentKey) {
+        const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
+        const isPinValid = Boolean(config.temporaryPin && data.currentKey === config.temporaryPin);
+        if (!isMasterValid && !isPinValid) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'La clave o PIN actual es incorrecto.' }));
+          return;
+        }
       }
+      config.passwordSalt = null;
+      config.passwordHash = null;
+      delete config.defaultPasswordDisplay;
+      configModule.saveConfig(config);
+      security.logAudit('PASSWORD_REMOVED', clientIp, { deviceId: config.deviceId });
 
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, message: 'Contraseña desactivada.' }));
+    });
+    return;
+  }
+
+  // API Regenerate Temporary PIN (Local Host allowed directly)
+  if (urlPath === '/api/settings/regenerate-pin' && req.method === 'POST') {
+    readBody(req, () => {
       config.temporaryPin = configModule.generatePin();
       configModule.saveConfig(config);
       security.logAudit('PIN_REGENERATED', clientIp, { newPin: config.temporaryPin });
@@ -232,6 +249,14 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, newPin: config.temporaryPin }));
     });
+    return;
+  }
+
+  // API Install Shortcuts & Autostart (AnyDesk-style 1-click install)
+  if (urlPath === '/api/settings/install' && req.method === 'POST') {
+    const result = autostart.installAnyPC();
+    res.writeHead(result.success ? 200 : 500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(result));
     return;
   }
 
@@ -300,6 +325,24 @@ const server = http.createServer((req, res) => {
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ found: false }));
+    });
+    return;
+  }
+
+  // Direct download of AnyPC.exe
+  if (urlPath === '/AnyPC.exe' && req.method === 'GET') {
+    const exePath = path.join(__dirname, 'AnyPC.exe');
+    fs.readFile(exePath, (err, content) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('404 Not Found');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="AnyPC.exe"'
+      });
+      res.end(content);
     });
     return;
   }
