@@ -147,7 +147,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.1.0',
+        version: '3.2.0',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),

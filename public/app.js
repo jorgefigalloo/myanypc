@@ -1663,8 +1663,10 @@
   const btnHswHistoryToggle = document.getElementById('btnHswHistoryToggle');
   const tabHswChat = document.getElementById('tabHswChat');
   const tabHswTransfer = document.getElementById('tabHswTransfer');
+  const tabHswLog = document.getElementById('tabHswLog');
   const hswChatPane = document.getElementById('hswChatPane');
   const hswTransferPane = document.getElementById('hswTransferPane');
+  const hswLogPane = document.getElementById('hswLogPane');
   const hswChatStream = document.getElementById('hswChatStream');
   const hswChatMsgInput = document.getElementById('hswChatMsgInput');
   const btnHswSendChatMsg = document.getElementById('btnHswSendChatMsg');
@@ -1804,21 +1806,18 @@
     });
   }
 
-  // Host Tabs: Chat vs File Transfer
-  if (tabHswChat && tabHswTransfer && hswChatPane && hswTransferPane) {
-    tabHswChat.addEventListener('click', () => {
-      tabHswChat.classList.add('active');
-      tabHswTransfer.classList.remove('active');
-      hswChatPane.classList.remove('hidden');
-      hswTransferPane.classList.add('hidden');
+  // Host Segmented Tabs: Chat vs File Transfer vs Event Log
+  function switchHostTab(activeTab, activePane) {
+    [tabHswChat, tabHswTransfer, tabHswLog].forEach(t => {
+      if (t) t.classList.toggle('active', t === activeTab);
     });
-    tabHswTransfer.addEventListener('click', () => {
-      tabHswTransfer.classList.add('active');
-      tabHswChat.classList.remove('active');
-      hswTransferPane.classList.remove('hidden');
-      hswChatPane.classList.add('hidden');
+    [hswChatPane, hswTransferPane, hswLogPane].forEach(p => {
+      if (p) p.classList.toggle('hidden', p !== activePane);
     });
   }
+  if (tabHswChat) tabHswChat.addEventListener('click', () => switchHostTab(tabHswChat, hswChatPane));
+  if (tabHswTransfer) tabHswTransfer.addEventListener('click', () => switchHostTab(tabHswTransfer, hswTransferPane));
+  if (tabHswLog) tabHswLog.addEventListener('click', () => switchHostTab(tabHswLog, hswLogPane));
 
   // Client Drawer Tabs: Chat vs File Transfer
   if (btnClientChatDrawer && clientChatDrawer) {
@@ -1880,7 +1879,8 @@
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const cId = session.clientDeviceId || session.visitorId || 'ANYPC-REMOTE';
-    const cName = session.clientName || session.visitorName || 'Laptop Remota';
+    const rawName = session.clientName || session.visitorName || 'Laptop Remota';
+    const cName = rawName.replace(/\s*\(ANYPC-[0-9A-Z-]+\)\s*$/i, '').trim() || rawName;
     const cIp = session.clientIp || session.visitorIp || '';
 
     const isFull = session.profile !== 'view_only';
@@ -1895,7 +1895,7 @@
 
     if (hswHeaderId) hswHeaderId.textContent = cId;
     if (hswClientName) hswClientName.textContent = cName;
-    if (hswClientId) hswClientId.textContent = `(${cId})`;
+    if (hswClientId) hswClientId.textContent = cId;
     if (hswEvReqTime) hswEvReqTime.textContent = timeStr;
     if (hswEvStartTime) hswEvStartTime.textContent = timeStr;
 

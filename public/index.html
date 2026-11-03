@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v3.1.0 - Control Remoto Web</title>
+  <title>AnyPC Enterprise v3.2.0 - Control Remoto Web</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <link rel="stylesheet" href="style.css?v=3.1.0">
+  <link rel="stylesheet" href="style.css?v=3.2.0">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%233b82f6'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8m-4-4v4'/></svg>">
 </head>
 <body class="theme-aurora">
@@ -27,7 +27,7 @@
       </div>
       <div class="brand-text">
         <span class="brand-name">AnyPC</span>
-        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.1.0 Enterprise</span>
+        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.2.0 Enterprise</span>
       </div>
     </div>
 
@@ -78,126 +78,124 @@
   </aside>
 
   
-  <!-- ================= ANYDESK ACTIVE SESSION PANEL (HOST VIEW - FOTO 1) ================= -->
+  <!-- ================= ANYPC CYBER-GLASS HOST COMMAND CENTER ================= -->
   <div id="anydeskHostSessionModal" class="hsw-floating-window hidden">
     <div class="hsw-card animate-pop">
-      <!-- Title bar -->
+      <!-- Top Cyber-Glass Header -->
       <div class="hsw-titlebar">
         <div class="hsw-title-left">
-          <span class="hsw-logo-badge">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="#ef4444">
-              <path d="M12 2L2 12l10 10 10-10L12 2zm0 4.5l5.5 5.5-5.5 5.5-5.5-5.5L12 6.5z"/>
-            </svg>
-            AnyPC
-          </span>
-          <span class="hsw-session-target-id" id="hswHeaderId">557384111</span>
+          <span class="hsw-cyber-dot"></span>
+          <span class="hsw-logo-badge">🛡️ Centro de Control AnyPC</span>
+          <span class="hsw-session-target-id hidden" id="hswHeaderId">ANYPC</span>
         </div>
         <div class="hsw-win-actions">
-          <button type="button" id="btnHswMinimize" class="hsw-win-btn" title="Minimizar panel">_</button>
+          <span class="hsw-clock-pill" title="Duración de la sesión en vivo">⏱️ <span id="hswDurationClock">00:00:00</span></span>
+          <button type="button" id="btnHswMinimize" class="hsw-win-btn" title="Minimizar panel">—</button>
         </div>
       </div>
 
-      <!-- Main split content -->
-      <div class="hsw-columns-wrap">
-        <!-- Col 1: Avatar, Device Info, Profile & Big Finalizar Button -->
-        <div class="hsw-col-left">
-          <div class="hsw-avatar-block">
-            <div class="hsw-red-avatar">
-              <svg viewBox="0 0 24 24" width="46" height="46" fill="#ffffff">
-                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
-              </svg>
-            </div>
-            <div class="hsw-avatar-meta">
-              <div class="hsw-client-title" id="hswClientName">Laptop HP</div>
-              <div class="hsw-client-sub" id="hswClientId">(ANYPC-870-997)</div>
-              <div class="hsw-time-counter">
-                <span class="hsw-lbl">Conectado</span>
-                <span class="hsw-clock" id="hswDurationClock">00:00:00</span>
-              </div>
-            </div>
+      <!-- Visitor Identity & Quick Disconnect Banner -->
+      <div class="hsw-visitor-banner">
+        <div class="hsw-holo-avatar">💻</div>
+        <div class="hsw-avatar-meta">
+          <div class="hsw-client-title" id="hswClientName">Laptop Remota</div>
+          <div class="hsw-client-sub-row">
+            <span class="hsw-client-sub" id="hswClientId">ANYPC-000-000</span>
+            <span class="hsw-tls-tag" title="Sesión cifrada punto a punto">🔒 Cifrado</span>
           </div>
+        </div>
+        <button type="button" id="btnHswFinalizar" class="hsw-btn-finalizar" title="Cerrar inmediatamente la sesión remota">
+          🛑 Desconectar
+        </button>
+      </div>
 
-          <div class="hsw-security-indicators">
-            <span class="hsw-sec-icon" title="Cifrado PBKDF2 / TLS Seguro">🔒</span>
-            <span class="hsw-sec-icon" title="Pantalla compartida">🖥️</span>
-          </div>
-
-          <div class="hsw-field-section">
-            <span class="hsw-subhead">Perfil de Permisos (Clic para cambiar):</span>
-            <select id="hswProfileSelect" class="hsw-profile-select"><option value="full">🎮 Control Total</option><option value="view_only">👁️ Solo Ver (Lectura)</option></select>
-            <div class="hsw-profile-pill hidden" id="hswProfilePill">Control Total</div>
-          </div>
-
-          <!-- Permission action icons (Image 1) -->
-          <span class="hsw-subhead" style="margin-top:4px;">Permisos en vivo (Clic para activar/bloquear):</span>
-          <div class="hsw-perm-icons-row">
-            <button type="button" id="permBtnInput" class="hsw-picon active" title="Permitir Ratón y Teclado (Activo)">⌨️🖱️</button>
-            <button type="button" id="permBtnClipboard" class="hsw-picon active" title="Permitir Portapapeles y Texto (Activo)">📋</button>
-            <button type="button" id="permBtnFiles" class="hsw-picon active" title="Permitir Transferencia de Archivos (Activo)">📁</button>
-            <button type="button" id="permBtnShortcuts" class="hsw-picon active" title="Permitir Atajos de Windows (Activo)">🛡️</button>
-            <button type="button" id="permBtnDisplay" class="hsw-picon active" title="Compartir Pantalla (Clic para Pausar por Privacidad)">🖥️</button>
-          </div>
-          <div id="hswPermStatusHint" style="font-size:0.72rem; color:#34d399; margin-top:2px;">✔ Todos los permisos activos</div>
-
-          <!-- Big Red Finalizar Button (Image 1) -->
-          <button type="button" id="btnHswFinalizar" class="hsw-btn-finalizar">
-            Finalizar
-          </button>
+      <!-- Live Permission Matrix (2-Column Labeled Toggle Switches) -->
+      <div class="hsw-perms-card">
+        <div class="hsw-perms-header">
+          <select id="hswProfileSelect" class="hsw-profile-select">
+            <option value="full">🎮 Modo: Control Total</option>
+            <option value="view_only">👁️ Modo: Solo Lectura</option>
+          </select>
+          <div class="hsw-profile-pill hidden" id="hswProfilePill">Control Total</div>
+          <span id="hswPermStatusHint" class="hsw-perm-status-pill">✔ 5/5 activos</span>
         </div>
 
-        <!-- Col 2: Chat & Event Log Tabs (Image 1) -->
-        <div class="hsw-col-right">
-          <div class="hsw-tabs-bar">
-            <button type="button" class="hsw-tab-item active" id="tabHswChat">Chat</button>
-            <button type="button" class="hsw-tab-item" id="tabHswTransfer">Transferencia de archivos</button>
+        <div class="hsw-perm-grid">
+          <button type="button" id="permBtnInput" class="hsw-picon active" title="Activar o bloquear Ratón y Teclado del visitante">
+            <span class="p-ico">🖱️</span>
+            <span class="p-txt">Ratón y Teclado</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnClipboard" class="hsw-picon active" title="Activar o bloquear Portapapeles y Texto">
+            <span class="p-ico">📋</span>
+            <span class="p-txt">Portapapeles</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnFiles" class="hsw-picon active" title="Activar o bloquear Transferencia de Archivos">
+            <span class="p-ico">📁</span>
+            <span class="p-txt">Archivos</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnShortcuts" class="hsw-picon active" title="Activar o bloquear Atajos de Windows">
+            <span class="p-ico">🛡️</span>
+            <span class="p-txt">Atajos Win</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnDisplay" class="hsw-picon hsw-picon-wide active" title="Pausar o reanudar la transmisión de tu pantalla por privacidad">
+            <span class="p-ico">👁️</span>
+            <span class="p-txt">Compartir Pantalla (Clic para Modo Privacidad)</span>
+            <span class="p-dot"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3-Pill Segmented Navigation Bar -->
+      <div class="hsw-tabs-bar">
+        <button type="button" class="hsw-tab-item active" id="tabHswChat">💬 Chat en Vivo</button>
+        <button type="button" class="hsw-tab-item" id="tabHswTransfer">📂 Archivos</button>
+        <button type="button" class="hsw-tab-item" id="tabHswLog">📜 Bitácora</button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="hsw-tab-body">
+        <!-- Tab 1: Live Chat -->
+        <div id="hswChatPane" class="hsw-chat-pane">
+          <div class="hsw-chat-box" id="hswChatStream">
+            <div class="hsw-chat-empty">Escribe un mensaje para conversar en tiempo real con el equipo conectado...</div>
           </div>
+          <div class="hsw-chat-input-row">
+            <input type="text" id="hswChatMsgInput" placeholder="Escribe un mensaje..." autocomplete="off">
+            <button type="button" id="btnHswSendChatMsg" class="hsw-btn-send" title="Enviar mensaje">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
 
-          <div class="hsw-tab-body">
-            <!-- Event stream log -->
-            <div class="hsw-events-stream">
-              <a href="javascript:void(0)" class="hsw-history-link" id="btnHswHistoryToggle">📋 Ver / ocultar historial de eventos</a>
-              <div id="hswHistoryList">
-              
-              <div class="hsw-ev-entry">
-                <span class="hsw-ev-ico">⌛</span>
-                <span class="hsw-ev-txt">Recibir solicitud de sesión</span>
-                <span class="hsw-ev-stamp" id="hswEvReqTime">18:51</span>
-              </div>
-              <div class="hsw-ev-entry">
-                <span class="hsw-ev-ico green">✔</span>
-                <span class="hsw-ev-txt">Sesión iniciada</span>
-                <span class="hsw-ev-stamp" id="hswEvStartTime">18:54</span>
-              </div>
-              </div>
+        <!-- Tab 2: File Transfer -->
+        <div id="hswTransferPane" class="hsw-transfer-pane hidden">
+          <div class="hsw-transfer-actions">
+            <input type="file" id="hswFileInput" class="hidden">
+            <button type="button" id="btnHswSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem;">📤 Enviar Archivo a la otra PC</button>
+          </div>
+          <div id="hswFileList" class="hsw-file-list">
+            <div class="hsw-chat-empty">Aún no se han transferido archivos en esta sesión.</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Session Event Log -->
+        <div id="hswLogPane" class="hsw-events-stream hidden">
+          <div id="hswHistoryList">
+            <div class="hsw-ev-entry">
+              <span class="hsw-ev-ico">⌛</span>
+              <span class="hsw-ev-txt">Solicitud de acceso recibida</span>
+              <span class="hsw-ev-stamp" id="hswEvReqTime">18:51</span>
             </div>
-
-            <!-- File Transfer Pane (Host) -->
-            <div id="hswTransferPane" class="hsw-transfer-pane hidden">
-              <div class="hsw-transfer-actions">
-                <input type="file" id="hswFileInput" class="hidden">
-                <button type="button" id="btnHswSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem;">📤 Enviar Archivo a la otra PC</button>
-              </div>
-              <div id="hswFileList" class="hsw-file-list">
-                <div class="hsw-chat-empty">Aún no se han transferido archivos en esta sesión.</div>
-              </div>
-            </div>
-
-            <div id="hswChatPane" class="hsw-chat-pane">
-
-            <!-- Messages Stream -->
-            <div class="hsw-chat-box" id="hswChatStream">
-              <div class="hsw-chat-empty">Escribe un mensaje para chatear con la otra PC...</div>
-            </div>
-
-            <!-- Chat message sender -->
-            <div class="hsw-chat-input-row">
-              <input type="text" id="hswChatMsgInput" placeholder="Mensaje..." autocomplete="off">
-              <button type="button" id="btnHswSendChatMsg" class="hsw-btn-send" title="Enviar mensaje">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                  <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
-                </svg>
-              </button>
-            </div>
+            <div class="hsw-ev-entry">
+              <span class="hsw-ev-ico green">✔</span>
+              <span class="hsw-ev-txt">Túnel remoto establecido</span>
+              <span class="hsw-ev-stamp" id="hswEvStartTime">18:54</span>
             </div>
           </div>
         </div>
@@ -699,6 +697,6 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="app.js?v=3.1.0"></script>
+  <script src="app.js?v=3.2.0"></script>
 </body>
 </html>
