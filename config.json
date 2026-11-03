@@ -3,7 +3,7 @@
   "deviceName": "DESKTOP-37BDKT7",
   "passwordSalt": null,
   "passwordHash": null,
-  "temporaryPin": null,
+  "temporaryPin": "536360",
   "allowUnattendedAccess": false,
   "requireConsentForScreen": true,
   "defaultPermissionProfile": "full",

@@ -12,6 +12,7 @@ const security = require('./core/security');
 const autostart = require('./core/autostart');
 const lanDiscovery = require('./core/lan-discovery');
 const peerRegistry = require('./core/peer-registry');
+const tunnelManager = require('./core/tunnel-manager');
 const AgentManager = require('./core/agent-manager');
 
 const PORT = process.env.PORT || 5050;
@@ -65,6 +66,28 @@ startCaptureLoop();
 // Start UDP LAN Discovery on Port 5055
 lanDiscovery.startLanDiscovery(config.deviceId, config.deviceName, PORT, () => agent.getScreenDim());
 
+// Publish this PC to Cloud Peer Registry (LAN + WAN Tunnel)
+function syncSelfInCloudRegistry() {
+  const localIps = getLocalIps().map((i) => i.address);
+  const tunnelUrl = tunnelManager.getTunnelUrl() || '';
+  peerRegistry.publishToCloud({
+    deviceId: config.deviceId,
+    deviceName: config.deviceName,
+    tunnelUrl,
+    localUrl: localIps.length > 0 ? `http://${localIps[0]}:${PORT}` : '',
+    lanIps: localIps,
+    port: PORT
+  });
+}
+
+tunnelManager.onTunnelReady((url) => {
+  syncSelfInCloudRegistry();
+  broadcastToHostMonitors({ type: 'tunnel_ready', publicTunnelUrl: url });
+});
+
+// Refresh cloud registry every 3 minutes
+setInterval(syncSelfInCloudRegistry, 180000);
+
 // -------------------------------------------------------------
 // HTTP Router & Static Files
 // -------------------------------------------------------------
@@ -80,7 +103,6 @@ const mimeTypes = {
   '.json': 'application/json',
   '.zip': 'application/zip'
 };
-
 
 // -------------------------------------------------------------
 // Host-Only Guard: true only when the request is made from this
@@ -140,7 +162,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-
   // Host-only settings (password, PIN, autostart) cannot be changed remotely
   if (urlPath.startsWith('/api/settings/') && !isLocalRequest(req)) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -194,10 +215,11 @@ const server = http.createServer((req, res) => {
   // API Regenerate Temporary PIN
   if (urlPath === '/api/settings/regenerate-pin' && req.method === 'POST') {
     readBody(req, (err, data) => {
+      const hasExisting = Boolean(config.passwordHash);
       const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
-      const isPinValid = data.currentKey === config.temporaryPin;
+      const isPinValid = Boolean(config.temporaryPin && data.currentKey === config.temporaryPin);
 
-      if (!isMasterValid && !isPinValid) {
+      if (hasExisting && !isMasterValid && !isPinValid) {
         res.writeHead(401, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Autenticación requerida para regenerar el PIN.' }));
         return;
@@ -240,6 +262,7 @@ const server = http.createServer((req, res) => {
   if (urlPath === '/api/peers/register' && req.method === 'POST') {
     readBody(req, (err, data) => {
       const success = peerRegistry.registerPeer(data);
+      if (success) peerRegistry.publishToCloud(data);
       res.writeHead(success ? 200 : 400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success }));
     });
@@ -250,7 +273,7 @@ const server = http.createServer((req, res) => {
     const urlObj = new URL(req.url, 'http://localhost');
     const qId = (urlObj.searchParams.get('id') || '').trim();
 
-    // Check LAN first
+    // 1. Check LAN first (0-2ms ultra-low latency on same Wi-Fi/Ethernet)
     const lan = lanDiscovery.getLanPeer(qId);
     if (lan) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -258,17 +281,26 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    // Check Peer Registry
-    const peer = peerRegistry.lookupPeer(qId);
-    if (peer) {
-      const cleanUrl = peer.tunnelUrl ? peer.tunnelUrl.replace(/^http/, 'ws') : '';
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ found: true, type: 'wan', peer, url: cleanUrl }));
-      return;
-    }
+    // 2. Check Cloud & Local Peer Registry (WAN Internet connection by AnyPC ID)
+    peerRegistry.lookupPeerAsync(qId).then((peer) => {
+      if (peer) {
+        if (peer.tunnelUrl) {
+          const cleanUrl = peer.tunnelUrl.replace(/^http/, 'ws');
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ found: true, type: 'wan', peer, url: cleanUrl }));
+          return;
+        }
+        if (peer.lanIps && peer.lanIps.length > 0) {
+          const fallbackUrl = `ws://${peer.lanIps[0]}:${peer.port || 5050}`;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ found: true, type: 'lan_cloud', peer, url: fallbackUrl }));
+          return;
+        }
+      }
 
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ found: false }));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ found: false }));
+    });
     return;
   }
 
@@ -314,7 +346,7 @@ function broadcastToHostMonitors(messageObj, excludeWs = null) {
 const pendingConsentRequests = new Map();
 
 wss.on('connection', (ws, req) => {
-  const clientIp = req.socket.remoteAddress;
+  const clientIp = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').replace('::ffff:', '');
   ws.isAuthenticated = false;
   ws.permissionProfile = 'full';
   ws.isHostMonitor = false;
@@ -347,14 +379,14 @@ wss.on('connection', (ws, req) => {
         }
 
         const isMasterValid = security.verifyPassword(data.key, config.passwordHash, config.passwordSalt);
-        const isPinValid = data.key === config.temporaryPin;
+        const isPinValid = Boolean(config.temporaryPin && data.key === config.temporaryPin);
 
         if (isMasterValid || isPinValid) {
           security.recordAttempt(clientIp, true);
           ws.isAuthenticated = true;
           ws.permissionProfile = data.profile || 'full';
           ws.clientName = data.clientName || 'Cliente Remoto';
-          ws.clientDeviceId = data.clientDeviceId || 'UNKNOWN';
+          ws.clientDeviceId = data.clientDeviceId || 'ANYPC-REMOTE';
 
           security.logAudit('AUTH_SUCCESS_DIRECT', clientIp, {
             method: isMasterValid ? 'MASTER_PASSWORD' : 'SUPPORT_PIN',
@@ -377,8 +409,11 @@ wss.on('connection', (ws, req) => {
           broadcastToHostMonitors({
             type: 'active_session_started',
             clientName: ws.clientName,
+            visitorName: ws.clientName,
             clientDeviceId: ws.clientDeviceId,
+            visitorId: ws.clientDeviceId,
             clientIp,
+            visitorIp: clientIp,
             profile: ws.permissionProfile
           });
 
@@ -397,7 +432,7 @@ wss.on('connection', (ws, req) => {
         const requestId = 'req_' + Math.random().toString(36).substring(2, 9);
         ws.requestId = requestId;
         ws.clientName = data.clientName || 'Laptop Remota';
-        ws.clientDeviceId = data.clientDeviceId || 'UNKNOWN';
+        ws.clientDeviceId = data.clientDeviceId || 'ANYPC-REMOTE';
         ws.requestedProfile = data.profile || 'full';
 
         pendingConsentRequests.set(requestId, {
@@ -411,6 +446,7 @@ wss.on('connection', (ws, req) => {
               pendingConsentRequests.delete(requestId);
               ws.send(JSON.stringify({ type: 'consent_timeout', error: 'El anfitrión no respondió a la solicitud.' }));
               ws.close();
+              broadcastToHostMonitors({ type: 'incoming_request_expired', requestId });
             }
           }, 35000)
         });
@@ -470,8 +506,11 @@ wss.on('connection', (ws, req) => {
           broadcastToHostMonitors({
             type: 'active_session_started',
             clientName: reqItem.clientName,
+            visitorName: reqItem.clientName,
             clientDeviceId: reqItem.clientDeviceId,
+            visitorId: reqItem.clientDeviceId,
             clientIp: reqItem.clientIp,
+            visitorIp: reqItem.clientIp,
             profile: clientSocket.permissionProfile
           });
 
@@ -499,7 +538,6 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-      
       // 5.1 Chat messages between host and remote client
       if (data.type === 'chat_message') {
         const payload = {
@@ -509,7 +547,7 @@ wss.on('connection', (ws, req) => {
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
         for (const c of wss.clients) {
-          if (c.readyState === 1) {
+          if (c.readyState === 1 && c !== ws && (c.isHostMonitor || c.isAuthenticated)) {
             c.send(JSON.stringify(payload));
           }
         }
@@ -576,12 +614,23 @@ wss.on('connection', (ws, req) => {
       }
       // Shortcut
       else if (data.type === 'shortcut') {
-        agent.sendInput(`SHORTCUT ${data.name}`);
-      } else if (data.type === 'set_quality') {
+        const scName = (data.name || data.action || '').toUpperCase();
+        if (scName) agent.sendInput(`SHORTCUT ${scName}`);
+      }
+      // Stream Quality & FPS Settings
+      else if (data.type === 'set_quality') {
         currentQuality = Math.max(10, Math.min(100, parseInt(data.quality, 10) || 60));
       } else if (data.type === 'set_fps') {
         targetFps = Math.max(5, Math.min(60, parseInt(data.fps, 10) || 30));
         startCaptureLoop();
+      } else if (data.type === 'settings') {
+        if (data.quality !== undefined) {
+          currentQuality = Math.max(10, Math.min(100, parseInt(data.quality, 10) || 60));
+        }
+        if (data.fps !== undefined) {
+          targetFps = Math.max(5, Math.min(60, parseInt(data.fps, 10) || 30));
+          startCaptureLoop();
+        }
       }
     } catch (e) {
       console.error('[WS Error]', e);
@@ -611,7 +660,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('=============================================================');
   console.log(` ID de Dispositivo:  ${config.deviceId} (${config.deviceName})`);
   console.log(` PIN Temporal:       ${config.temporaryPin}`);
-  console.log(` Contraseña Maestra: ${config.defaultPasswordDisplay || 'Protegida (PBKDF2)'}`);
+  console.log(` Contraseña Maestra: ${config.passwordHash ? 'Protegida (PBKDF2)' : 'No configurada (Modo Confirmación)'}`);
   console.log(` Inicio con Windows: ${autostart.isAutostartEnabled() ? 'ACTIVO' : 'DESACTIVADO'}`);
   console.log('-------------------------------------------------------------');
   console.log(` Acceso Local:       http://localhost:${PORT}`);
@@ -619,4 +668,8 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log(` Acceso en Red:      http://${ip.address}:${PORT} (${ip.name})`);
   });
   console.log('=============================================================\n');
+
+  // Register on LAN/Cloud immediately & launch automatic WAN tunnel
+  syncSelfInCloudRegistry();
+  tunnelManager.ensureAndStartTunnel(PORT);
 });

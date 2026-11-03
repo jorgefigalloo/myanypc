@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const tunnelManager = require('./tunnel-manager');
 
 const CONFIG_PATH = path.join(__dirname, '..', 'config.json');
 
@@ -20,48 +21,52 @@ function hashPassword(password, salt) {
 }
 
 function getPublicTunnelUrl() {
-  const tasksDir = path.join('C:', 'Users', 'jorge.figallo', '.gemini', 'antigravity-ide', 'brain', 'aab725a5-fe65-4baa-a886-87998e0f0ed3', '.system_generated', 'tasks');
-  if (fs.existsSync(tasksDir)) {
-    try {
-      const files = fs.readdirSync(tasksDir)
-        .filter(f => f.endsWith('.log'))
-        .map(f => ({ name: f, time: fs.statSync(path.join(tasksDir, f)).mtimeMs }))
-        .sort((a, b) => b.time - a.time);
-
-      for (const item of files) {
-        try {
-          const content = fs.readFileSync(path.join(tasksDir, item.name), 'utf8');
-          const match = content.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-          if (match) return match[0];
-        } catch (e) {}
-      }
-    } catch (e) {}
-  }
+  const liveUrl = tunnelManager.getTunnelUrl();
+  if (liveUrl) return liveUrl;
   return null;
 }
 
 function loadConfig() {
+  const currentHostName = os.hostname();
+
   if (fs.existsSync(CONFIG_PATH)) {
     try {
       const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
       const cfg = JSON.parse(raw);
-      if (!cfg.deviceId) cfg.deviceId = generateDeviceId();
-      if (!cfg.temporaryPin) cfg.temporaryPin = generatePin();
-      if (cfg.autostart === undefined) cfg.autostart = false;
+
+      // Si el archivo config.json proviene de otra PC (ej. descomprimido de un ZIP),
+      // regenerar identidad única para esta computadora automáticamente.
+      if (cfg.deviceName && cfg.deviceName !== currentHostName) {
+        console.log(`[Config] Detectado cambio de equipo (${cfg.deviceName} -> ${currentHostName}). Generando nuevo ID único...`);
+        cfg.deviceId = generateDeviceId();
+        cfg.deviceName = currentHostName;
+        cfg.temporaryPin = generatePin();
+        cfg.passwordSalt = null;
+        cfg.passwordHash = null;
+        cfg.autostart = false;
+        cfg.createdAt = new Date().toISOString();
+        saveConfig(cfg);
+        return cfg;
+      }
+
+      let updated = false;
+      if (!cfg.deviceId) { cfg.deviceId = generateDeviceId(); updated = true; }
+      if (!cfg.deviceName) { cfg.deviceName = currentHostName; updated = true; }
+      if (!cfg.temporaryPin) { cfg.temporaryPin = generatePin(); updated = true; }
+      if (cfg.autostart === undefined) { cfg.autostart = false; updated = true; }
+      if (updated) saveConfig(cfg);
       return cfg;
     } catch (e) {
       console.error('[Config] Error reading config.json, recreating defaults:', e);
     }
   }
 
-  const defaultSalt = crypto.randomBytes(16).toString('hex');
   const initialConfig = {
     deviceId: generateDeviceId(),
-    deviceName: os.hostname(),
+    deviceName: currentHostName,
     temporaryPin: generatePin(),
     passwordSalt: null,
     passwordHash: null,
-    temporaryPin: null,
     allowUnattendedAccess: false,
     requireConsentForScreen: true,
     autostart: false,

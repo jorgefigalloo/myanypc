@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ANYPC ENTERPRISE CLIENT ENGINE
  * Ultra-Low Latency Canvas Streaming & Bidirectional Win32 Remote Controller
  * Full AnyDesk Dual-Card Workflow + Realtime Interactive Consent System
@@ -324,6 +324,22 @@
     pinInput.type = pinInput.type === 'password' ? 'text' : 'password';
   });
 
+  // Toggle Unattended Password Section
+  const btnToggleUnattended = document.getElementById('btnToggleUnattended');
+  const unattendedPwdContainer = document.getElementById('unattendedPwdContainer');
+  const toggleArrow = document.getElementById('toggleArrow');
+  if (btnToggleUnattended && unattendedPwdContainer) {
+    btnToggleUnattended.addEventListener('click', () => {
+      const isHidden = unattendedPwdContainer.classList.toggle('hidden');
+      if (toggleArrow) toggleArrow.textContent = isHidden ? '▾' : '▴';
+      if (!isHidden && pinInput) {
+        pinInput.focus();
+      } else if (isHidden && pinInput) {
+        pinInput.value = '';
+      }
+    });
+  }
+
   // =============================================================
   // 2. Background Host Monitor Socket
   // =============================================================
@@ -349,15 +365,18 @@
           // Incoming Connection Request from a remote visitor
           if (msg.type === 'incoming_request') {
             showIncomingRequestModal(msg);
-          } else if (msg.type === 'incoming_request_expired') {
+          } else if (msg.type === 'incoming_request_expired' || msg.type === 'incoming_request_cancelled') {
             hideIncomingRequestModal();
-          } else if (msg.type === 'session_started') {
-            showHostActiveBanner(msg); openAnyDeskHostSession(msg);
-          } else if (msg.type === 'session_ended') {
-            hideHostActiveBanner(); closeAnyDeskHostSession();
+          } else if (msg.type === 'active_session_started' || msg.type === 'session_started') {
+            showHostActiveBanner(msg);
+            openAnyDeskHostSession(msg);
+          } else if (msg.type === 'active_session_ended' || msg.type === 'session_ended') {
+            hideHostActiveBanner();
+            closeAnyDeskHostSession();
           } else if (msg.type === 'chat_message') {
             appendChatMessage(msg);
-            hideHostActiveBanner(); closeAnyDeskHostSession();
+          } else if (msg.type === 'tunnel_ready' && msg.publicTunnelUrl) {
+            if (hostInfo) hostInfo.publicTunnelUrl = msg.publicTunnelUrl;
           }
         } catch (e) {
           // Non-JSON or binary
@@ -462,59 +481,122 @@
   });
 
   // =============================================================
-  // 3. Client Connection Workflow (AnyDesk-style)
+  // 3. Client Connection Workflow (AnyDesk-style LAN + Internet ID)
   // =============================================================
-  function resolveTargetUrl(rawInput) {
+  function normalizeAnyPcId(raw) {
+    if (!raw) return '';
+    // Strip parenthetical hostnames like "ANYPC-508-376 (DESKTOP-XYZ)"
+    const mainPart = String(raw).split('(')[0].trim();
+    return mainPart.toUpperCase().replace(/^ANYPC[-_\s]*/i, '').replace(/[^A-Z0-9]/g, '');
+  }
+
+  async function resolveTargetUrl(rawInput) {
     const input = (rawInput || '').trim();
 
-    // 1. If empty or targeting this host's device ID:
-    if (!input || (hostInfo && input.includes(hostInfo.deviceId))) {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      return { url: `${proto}//${window.location.host}` };
-    }
-
-    // 2. Full URL (e.g. connecting to a different laptop's tunnel):
-    if (input.startsWith('http://') || input.startsWith('https://')) {
-      try {
-        const u = new URL(input);
-        const proto = u.protocol === 'https:' ? 'wss:' : 'ws:';
-        return { url: `${proto}//${u.host}` };
-      } catch (e) {
-        // Fall back to current host
+    // 1. If visiting from a remote browser (!isHostMachine) and targeting this host's ID or empty:
+    if (!isHostMachine) {
+      const hostClean = hostInfo ? normalizeAnyPcId(hostInfo.deviceId) : '';
+      const inputClean = normalizeAnyPcId(input);
+      if (!input || (hostClean && inputClean === hostClean) || (hostInfo && input.includes(hostInfo.deviceId))) {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return { url: `${proto}//${window.location.host}` };
       }
     }
 
-    // 3. IP:PORT (e.g. 192.168.1.55:5050):
-    if ((input.includes('.') || input.includes(':')) && !input.startsWith('ANYPC-')) {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const clean = input.replace(/^https?:\/\//, '');
-      return { url: `${proto}//${clean}` };
+    if (!input) {
+      return { error: 'Por favor escribe el código AnyPC (ej: ANYPC-870-997) o enlace de la otra PC.' };
     }
 
-    // 4. Saved Devices in Address Book
+    // 2. Full URL (http://, https://, ws://, wss://):
+    if (/^(https?|wss?):\/\//i.test(input)) {
+      try {
+        const u = new URL(input);
+        const proto = (u.protocol === 'https:' || u.protocol === 'wss:') ? 'wss:' : 'ws:';
+        return { url: `${proto}//${u.host}` };
+      } catch (e) {
+        return { error: 'El enlace ingresado no tiene un formato válido.' };
+      }
+    }
+
+    // 3. Domain (.trycloudflare.com) or IP:PORT (e.g. 192.168.1.55 or 192.168.1.55:5050):
+    if ((input.includes('.') || input.includes(':')) && !/^ANYPC/i.test(input)) {
+      const clean = input.replace(/^(https?|wss?):\/\//i, '').replace(/\/+$/, '');
+      if (clean.includes('trycloudflare.com')) {
+        return { url: `wss://${clean}` };
+      }
+      const hasPort = clean.includes(':');
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return { url: `${proto}//${hasPort ? clean : clean + ':5050'}` };
+    }
+
+    const inputClean = normalizeAnyPcId(input);
+
+    // 4. Check LAN Peers Cache (Discovered via Wi-Fi / Ethernet UDP 5055)
+    if (lanPeersCache && lanPeersCache.length > 0) {
+      const lanMatch = lanPeersCache.find(p =>
+        normalizeAnyPcId(p.id) === inputClean ||
+        (p.name && p.name.toLowerCase() === input.toLowerCase())
+      );
+      if (lanMatch && lanMatch.ip) {
+        return { url: `ws://${lanMatch.ip}:${lanMatch.port || 5050}` };
+      }
+    }
+
+    // 5. Query Server Lookup API (Checks LAN UDP + Global Cloud Internet Registry)
+    if (inputClean.length >= 4) {
+      try {
+        const res = await fetch(`/api/peers/lookup?id=${encodeURIComponent(inputClean)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.found && data.url) {
+            return { url: data.url, peer: data.peer };
+          }
+        }
+      } catch (e) {}
+    }
+
+    // 6. Check Saved Devices in Address Book & Recent Sessions
     const saved = getSavedDevices();
-    const match = saved.find(d => 
-      (d.name && d.name.toLowerCase() === input.toLowerCase()) || 
-      (d.id && d.id.toLowerCase() === input.toLowerCase()) ||
+    const match = saved.find(d =>
+      (d.name && d.name.toLowerCase() === input.toLowerCase()) ||
+      (d.id && normalizeAnyPcId(d.id) === inputClean) ||
       (d.url && d.url.includes(input))
     );
     if (match && match.url) {
       return resolveTargetUrl(match.url);
     }
 
-    // 5. Default to current host
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return { url: `${proto}//${window.location.host}` };
+    const recent = typeof getRecentSessions === 'function' ? getRecentSessions() : [];
+    const recentMatch = recent.find(r =>
+      (r.id && normalizeAnyPcId(r.id) === inputClean) ||
+      (r.name && r.name.toLowerCase() === input.toLowerCase())
+    );
+    if (recentMatch && recentMatch.url && recentMatch.url.includes('.')) {
+      return resolveTargetUrl(recentMatch.url);
+    }
+
+    // 7. If on remote visitor browser and nothing else matched, fallback to current host
+    if (!isHostMachine) {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return { url: `${proto}//${window.location.host}` };
+    }
+
+    return {
+      error: `No se encontró el equipo "${input}" en línea (ni por Wi-Fi ni en el directorio Cloud). Verifica que AnyPC esté abierto en esa otra PC o pega su enlace público.`
+    };
   }
 
   function isConnectingToSelf(rawInput) {
     const input = (rawInput || '').trim().toLowerCase();
     if (!input) return false;
 
+    const inputClean = normalizeAnyPcId(input);
+
     if (isHostMachine) {
       // Sitting on Host PC: block connecting to self
-      const myId = (hostInfo && hostInfo.deviceId) ? hostInfo.deviceId.toLowerCase() : 'anypc-508-376';
-      if (input === myId || input.includes('508-376') || input === 'localhost' || input === '127.0.0.1') return true;
+      const myIdClean = (hostInfo && hostInfo.deviceId) ? normalizeAnyPcId(hostInfo.deviceId) : '';
+      if (myIdClean && inputClean === myIdClean) return true;
+      if (input === 'localhost' || input === '127.0.0.1' || input.startsWith('localhost:') || input.startsWith('127.0.0.1:')) return true;
       if (input.includes(window.location.host.toLowerCase())) return true;
       if (hostInfo && hostInfo.publicTunnelUrl) {
         try {
@@ -526,24 +608,27 @@
     } else {
       // Remote visitor on Laptop: connecting to hostInfo is DESIRED!
       // Only block if visitor types their own client ID
-      const myClientId = getOrCreateClientDeviceId().toLowerCase();
-      if (input === myClientId) return true;
+      const myClientClean = normalizeAnyPcId(getOrCreateClientDeviceId());
+      if (myClientClean && inputClean === myClientClean) return true;
       return false;
     }
   }
 
-  function startClientSession(authPayload, isConsentMode) {
+  async function startClientSession(authPayload, isConsentMode) {
     hideAuthError();
 
     const rawTarget = (remoteTargetInput.value || '').trim();
     if (isConnectingToSelf(rawTarget)) {
-      showAuthError('⚠️ ¡Atención! Estás intentando conectarte a esta misma PC (' + (hostInfo ? hostInfo.deviceId : 'local') + '). Conectarte a ti mismo generaría una pantalla infinita. Para controlar tu Laptop, escribe el código de la Laptop (ej: ANYPC-870-997) o selecciónala en la lista de equipos.');
+      showAuthError('⚠️ ¡Atención! Estás intentando conectarte a esta misma PC (' + (hostInfo ? hostInfo.deviceId : 'local') + '). Conectarte a ti mismo generaría una pantalla infinita. Para controlar otra PC o Laptop, escribe el código de esa otra PC o selecciónala en la lista.');
       resetClientButtons();
       waitingModal.classList.add('hidden');
       return;
     }
 
-    const target = resolveTargetUrl(remoteTargetInput.value);
+    btnConnect.disabled = true;
+    btnConnect.querySelector('.btn-text').textContent = 'Buscando PC...';
+
+    const target = await resolveTargetUrl(rawTarget);
 
     if (target.error) {
       showAuthError(target.error);
@@ -684,6 +769,9 @@
         } else if (msg.type === 'session_terminated') {
           handleClientDisconnect();
           alert(msg.error || 'El anfitrión ha finalizado la sesión.');
+        } else if (msg.type === 'chat_message') {
+          appendChatMessage(msg);
+          if (anydeskHostSessionModal) anydeskHostSessionModal.classList.remove('hidden');
         } else if (msg.type === 'pong') {
           const now = performance.now();
           const latency = Math.max(1, Math.round(now - (msg.clientTime || msg.time || now)));
@@ -715,6 +803,15 @@
     tbHostName.textContent = msg.deviceName || 'PC Remota';
     tbProfileBadge.textContent = activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL';
     tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : '#06b6d4';
+
+    if (msg.deviceId) {
+      addRecentSession({
+        id: msg.deviceId,
+        name: msg.deviceName || 'PC Remota',
+        url: remoteTargetInput ? remoteTargetInput.value.trim() : '',
+        isOnline: true
+      });
+    }
 
     if (msg.screen) {
       hostScreenWidth = msg.screen.width;
@@ -1215,9 +1312,6 @@
     }
   });
 
-})();
-
-
   // =============================================================
   // ANYDESK HOST SESSION PANEL & DURATION TIMER (FOTO 1)
   // =============================================================
@@ -1241,10 +1335,14 @@
     if (!anydeskHostSessionModal) return;
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    
-    if (hswHeaderId) hswHeaderId.textContent = session.visitorId || (session.visitorName || '557384111');
-    if (hswClientName) hswClientName.textContent = session.visitorName || 'Laptop Remota';
-    if (hswClientId) hswClientId.textContent = `(${session.visitorId || 'ANYPC-REMOTE'})`;
+
+    const cId = session.clientDeviceId || session.visitorId || 'ANYPC-REMOTE';
+    const cName = session.clientName || session.visitorName || 'Laptop Remota';
+    const cIp = session.clientIp || session.visitorIp || '';
+
+    if (hswHeaderId) hswHeaderId.textContent = cId;
+    if (hswClientName) hswClientName.textContent = cName;
+    if (hswClientId) hswClientId.textContent = `(${cId})`;
     if (hswProfilePill) hswProfilePill.textContent = session.profile === 'view_only' ? 'Solo Ver' : 'Control Total';
     if (hswEvReqTime) hswEvReqTime.textContent = timeStr;
     if (hswEvStartTime) hswEvStartTime.textContent = timeStr;
@@ -1264,9 +1362,9 @@
 
     // Also record into Recent Sessions as an active host session
     addRecentSession({
-      id: session.visitorId || 'ANYPC-REMOTE',
-      name: session.visitorName || 'Laptop Remota',
-      url: session.visitorIp || '',
+      id: cId,
+      name: cName,
+      url: cIp && cIp.includes('.') && !cIp.startsWith('127.') ? `http://${cIp}:5050` : '',
       isOnline: true
     });
   }
@@ -1292,7 +1390,6 @@
     });
   }
 
-  
   function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -1310,7 +1407,7 @@
     if (emptyMsg) emptyMsg.remove();
 
     const bubble = document.createElement('div');
-    const isMine = msg.sender === 'Anfitrión' || msg.sender === (hostInfo ? hostInfo.deviceName : '');
+    const isMine = msg.sender === 'Yo' || msg.sender === 'Anfitrión' || msg.sender === (hostInfo ? hostInfo.deviceName : '');
     bubble.className = `hsw-bubble ${isMine ? 'mine' : 'theirs'}`;
     bubble.innerHTML = `
       <div><strong>${escapeHtml(msg.sender)}:</strong> ${escapeHtml(msg.text)}</div>
@@ -1358,7 +1455,16 @@
   // =============================================================
   // ANYDESK SESIONES RECIENTES GRID (FOTO 2)
   // =============================================================
-  const recentCardsGrid = document.getElementById('recentCardsGrid');
+  let activeRecentTab = 'recent'; // 'recent' | 'favorites' | 'lan'
+  const recentTabEls = document.querySelectorAll('.recent-tabs-nav .r-tab');
+  recentTabEls.forEach((tabEl, idx) => {
+    tabEl.addEventListener('click', () => {
+      recentTabEls.forEach(t => t.classList.remove('active'));
+      tabEl.classList.add('active');
+      activeRecentTab = idx === 1 ? 'favorites' : (idx === 2 ? 'lan' : 'recent');
+      renderRecentSessions();
+    });
+  });
 
   function getRecentSessions() {
     try {
@@ -1368,9 +1474,8 @@
 
     // Default template sessions matching Foto 2
     return [
-      { id: '557 384 111', name: 'Laptop HP (Oficina)', isOnline: true },
-      { id: '1 487 868 448', name: 'PC Casa (Servidor)', isOnline: false },
-      { id: '1 206 717 715', name: 'Laptop Soporte IT', isOnline: false }
+      { id: 'ANYPC-870-997', name: 'Laptop HP (Oficina)', isOnline: true, isFavorite: true },
+      { id: 'ANYPC-508-376', name: 'PC Principal (Escritorio)', isOnline: true, isFavorite: false }
     ];
   }
 
@@ -1382,23 +1487,28 @@
   }
 
   function addRecentSession(dev) {
+    if (!dev || !dev.id) return;
     const list = getRecentSessions();
-    const cleanId = (dev.id || '').replace(/\s+/g, '');
-    const idx = list.findIndex(d => (d.id || '').replace(/\s+/g, '') === cleanId);
+    const cleanId = normalizeAnyPcId(dev.id);
+    const idx = list.findIndex(d => normalizeAnyPcId(d.id) === cleanId);
     if (idx >= 0) {
       list[idx].isOnline = dev.isOnline !== undefined ? dev.isOnline : true;
       list[idx].lastSeen = Date.now();
       if (dev.name) list[idx].name = dev.name;
+      if (dev.url) list[idx].url = dev.url;
+      if (dev.isLan !== undefined) list[idx].isLan = dev.isLan;
     } else {
       list.unshift({
         id: dev.id,
         name: dev.name || 'PC Remota',
         url: dev.url || '',
         isOnline: dev.isOnline !== undefined ? dev.isOnline : true,
+        isLan: Boolean(dev.isLan),
+        isFavorite: false,
         lastSeen: Date.now()
       });
     }
-    saveRecentSessions(list.slice(0, 8)); // keep up to 8 cards
+    saveRecentSessions(list.slice(0, 12));
   }
 
   async function checkLanPeersOnlineStatus() {
@@ -1407,19 +1517,43 @@
       if (res.ok) {
         const data = await res.json();
         const activeLan = data.peers || [];
+        lanPeersCache = activeLan;
+
         const list = getRecentSessions();
         let changed = false;
 
-        list.forEach(item => {
-          const match = activeLan.find(p => p.id === item.id || p.name === item.name);
-          if (match) {
-            item.isOnline = true;
-            item.url = `http://${match.ip}:${match.port}`;
+        // Add or update newly discovered Wi-Fi peers automatically
+        activeLan.forEach(peer => {
+          const peerClean = normalizeAnyPcId(peer.id);
+          const existing = list.find(item => normalizeAnyPcId(item.id) === peerClean);
+          const peerUrl = `http://${peer.ip}:${peer.port || 5050}`;
+          if (existing) {
+            if (!existing.isOnline || existing.url !== peerUrl || !existing.isLan) {
+              existing.isOnline = true;
+              existing.isLan = true;
+              existing.url = peerUrl;
+              if (peer.name) existing.name = peer.name;
+              changed = true;
+            }
+          } else {
+            list.unshift({
+              id: peer.id,
+              name: peer.name || 'PC en Red Wi-Fi',
+              url: peerUrl,
+              isOnline: true,
+              isLan: true,
+              isFavorite: false,
+              lastSeen: Date.now()
+            });
             changed = true;
           }
         });
 
-        if (changed) saveRecentSessions(list);
+        if (changed) {
+          saveRecentSessions(list.slice(0, 12));
+        } else if (activeRecentTab === 'lan') {
+          renderRecentSessions();
+        }
       }
     } catch (e) {}
   }
@@ -1428,17 +1562,33 @@
     const grid = document.getElementById('recentCardsGrid');
     if (!grid) return;
     grid.innerHTML = '';
-    const list = getRecentSessions();
+    const allList = getRecentSessions();
+
+    let list = allList;
+    if (activeRecentTab === 'favorites') {
+      list = allList.filter(i => i.isFavorite);
+    } else if (activeRecentTab === 'lan') {
+      list = allList.filter(i => i.isLan);
+    }
+
+    if (list.length === 0) {
+      grid.innerHTML = `<div style="grid-column: 1 / -1; color: #94a3b8; font-size: 0.88rem; padding: 14px 4px;">${
+        activeRecentTab === 'lan'
+          ? 'Buscando otras PCs con AnyPC abierto en tu misma red Wi-Fi / Ethernet (Puerto UDP 5055)...'
+          : (activeRecentTab === 'favorites' ? 'Aún no has marcado equipos como favoritos (haz clic en ☆ en una tarjeta).' : 'No hay sesiones recientes registradas.')
+      }</div>`;
+      return;
+    }
 
     list.forEach(item => {
       const card = document.createElement('div');
       card.className = 'recent-card';
-      card.title = `Conectarse a ${item.name} (${item.id})`;
+      card.title = `Clic para seleccionar ${item.name} (${item.id}) — Doble clic para Conectar`;
 
       card.innerHTML = `
         <div class="rc-screen-mockup">
           <span class="rc-status-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea / Activa' : 'Desconectada / Inactiva'}"></span>
-          <span class="rc-star-icon">☆</span>
+          <span class="rc-star-icon" title="Marcar / Desmarcar Favorito">${item.isFavorite ? '★' : '☆'}</span>
           <svg class="rc-monitor-svg" viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2" y="3" width="20" height="14" rx="2"></rect>
             <line x1="8" y1="21" x2="16" y2="21"></line>
@@ -1455,19 +1605,42 @@
           </div>
           <span class="rc-more-dots">⋮</span>
         </div>
-        <div class="rc-card-name">${escapeHtml(item.name)}</div>
+        <div class="rc-card-name">${escapeHtml(item.name)}${item.isLan ? ' <small style="color:#22c55e;">(Wi-Fi)</small>' : ''}</div>
       `;
+
+      const starBtn = card.querySelector('.rc-star-icon');
+      if (starBtn) {
+        starBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const full = getRecentSessions();
+          const target = full.find(x => normalizeAnyPcId(x.id) === normalizeAnyPcId(item.id));
+          if (target) {
+            target.isFavorite = !target.isFavorite;
+            saveRecentSessions(full);
+          }
+        });
+      }
 
       card.addEventListener('click', () => {
         if (remoteTargetInput) {
-          remoteTargetInput.value = item.url || item.id;
+          remoteTargetInput.value = item.id || item.url;
           remoteTargetInput.focus();
         }
       });
 
-      if (grid) grid.appendChild(card);
+      card.addEventListener('dblclick', () => {
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.id || item.url;
+          btnConnect.click();
+        }
+      });
+
+      grid.appendChild(card);
     });
   }
 
   renderRecentSessions();
-  setInterval(checkLanPeersOnlineStatus, 5000);
+  checkLanPeersOnlineStatus();
+  setInterval(checkLanPeersOnlineStatus, 4000);
+
+})();

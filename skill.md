@@ -15,7 +15,9 @@ Esta skill documenta las reglas, arquitectura y procedimientos estándar para el
    - `core/config.js`: Persistencia de configuración, hashing PBKDF2 y generación de claves.
    - `core/security.js`: Rate limiting, auditoría y tokens de sesión.
    - `core/autostart.js`: Registro de usuario en Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
-   - `core/lan-discovery.js`: Transmisión y recepción de balizas UDP en el puerto `5055`.
+   - `core/lan-discovery.js`: Transmisión y recepción de balizas UDP en el puerto `5055` (incluyendo broadcast de subred local).
+   - `core/peer-registry.js`: Directorio híbrido Local + Cloud (`ntfy.sh`) para resolver IDs `ANYPC-XXX-XXX` a través de Internet sin pegar URLs.
+   - `core/tunnel-manager.js`: Orquestador y auto-descargador de `cloudflared.exe` para que cada PC tenga su propio túnel WAN al iniciar.
    - `core/agent-manager.js`: Spawner y monitor de `NovaDeskAgent.exe`.
    - `server.js`: Orquestador principal de APIs HTTP y WebSockets.
 2. **Archivos Extensos:**

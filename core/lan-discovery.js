@@ -1,9 +1,34 @@
 const dgram = require('dgram');
+const os = require('os');
 
 const BROADCAST_PORT = 5055;
 const lanPeers = new Map();
 let udpSocket = null;
 let broadcastTimer = null;
+
+function normalizePeerId(raw) {
+  if (!raw) return '';
+  return String(raw).toUpperCase().replace(/^ANYPC[-_\s]*/i, '').replace(/[^A-Z0-9]/g, '');
+}
+
+function getBroadcastAddresses() {
+  const targets = new Set(['255.255.255.255']);
+  try {
+    const interfaces = os.networkInterfaces();
+    for (const name of Object.keys(interfaces)) {
+      for (const iface of interfaces[name]) {
+        if (iface.family === 'IPv4' && !iface.internal && iface.address) {
+          const parts = iface.address.split('.');
+          if (parts.length === 4) {
+            parts[3] = '255';
+            targets.add(parts.join('.'));
+          }
+        }
+      }
+    }
+  } catch (e) {}
+  return Array.from(targets);
+}
 
 function startLanDiscovery(deviceId, deviceName, httpPort, getScreenDim) {
   try {
@@ -16,7 +41,7 @@ function startLanDiscovery(deviceId, deviceName, httpPort, getScreenDim) {
     udpSocket.on('message', (msg, rinfo) => {
       try {
         const packet = JSON.parse(msg.toString('utf8'));
-        if (packet.type === 'anypc_beacon' && packet.id && packet.id !== deviceId) {
+        if (packet.type === 'anypc_beacon' && packet.id && normalizePeerId(packet.id) !== normalizePeerId(deviceId)) {
           lanPeers.set(packet.id, {
             id: packet.id,
             name: packet.name || 'PC Remota',
@@ -31,20 +56,26 @@ function startLanDiscovery(deviceId, deviceName, httpPort, getScreenDim) {
 
     udpSocket.bind(BROADCAST_PORT, () => {
       try { udpSocket.setBroadcast(true); } catch (e) {}
-      
-      broadcastTimer = setInterval(() => {
+
+      const emitBeacon = () => {
         try {
           const dim = getScreenDim ? getScreenDim() : { width: 1366, height: 768 };
-          const beacon = JSON.stringify({
+          const beacon = Buffer.from(JSON.stringify({
             type: 'anypc_beacon',
             id: deviceId,
             name: deviceName,
             port: httpPort,
             screen: dim.width + 'x' + dim.height
-          });
-          udpSocket.send(beacon, 0, beacon.length, BROADCAST_PORT, '255.255.255.255');
+          }), 'utf8');
+
+          for (const bcastAddr of getBroadcastAddresses()) {
+            udpSocket.send(beacon, 0, beacon.length, BROADCAST_PORT, bcastAddr, () => {});
+          }
         } catch (e) {}
-      }, 3000);
+      };
+
+      emitBeacon();
+      broadcastTimer = setInterval(emitBeacon, 3000);
     });
   } catch (e) {
     console.log('[LAN Discovery] Failed to bind UDP socket:', e.message);
@@ -54,8 +85,8 @@ function startLanDiscovery(deviceId, deviceName, httpPort, getScreenDim) {
 function getLanPeers() {
   const now = Date.now();
   const active = [];
-  for (const [id, peer] of lanPeers.entries()) {
-    if (now - peer.lastSeen < 12000) {
+  for (const [, peer] of lanPeers.entries()) {
+    if (now - peer.lastSeen < 15000) {
       active.push(peer);
     }
   }
@@ -63,9 +94,16 @@ function getLanPeers() {
 }
 
 function getLanPeer(id) {
-  const peer = lanPeers.get(id);
-  if (peer && (Date.now() - peer.lastSeen < 12000)) {
-    return peer;
+  const targetClean = normalizePeerId(id);
+  if (!targetClean) return null;
+
+  const now = Date.now();
+  for (const [, peer] of lanPeers.entries()) {
+    if (now - peer.lastSeen < 15000) {
+      if (normalizePeerId(peer.id) === targetClean || (peer.name && peer.name.toLowerCase() === String(id).trim().toLowerCase())) {
+        return peer;
+      }
+    }
   }
   return null;
 }
@@ -81,5 +119,6 @@ module.exports = {
   startLanDiscovery,
   getLanPeers,
   getLanPeer,
-  stopLanDiscovery
+  stopLanDiscovery,
+  normalizePeerId
 };

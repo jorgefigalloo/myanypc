@@ -60,5 +60,5 @@ git push -u origin main
 ## 🔒 Verificación de Integridad
 
 - **Archivo:** `downloads/anypc-laptop.zip`
-- **Tamaño:** 684.90 KB
-- **Hash SHA-256:** `8D3B35421379F5284EC8ED7465EA72C0CCF6FAF1E39B65A4FAC88747548550FC`
+- **Tamaño:** 701.78 KB
+- **Hash SHA-256:** `BF22D5448CA83500E8490FECB85BDCF1D35D967A592D6ED511FC7EC2940DCCB6`
