@@ -24,15 +24,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
-[assembly: AssemblyInformationalVersion("3.0.0 Enterprise")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyInformationalVersion("3.1.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.0.0";
+        public const string AppVersion = "3.1.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -367,6 +367,11 @@ namespace AnyPCApp
             public bool IsHostMonitor;
             public bool IsAuthenticated;
             public string PermissionProfile = "full";
+            public bool AllowInput = true;
+            public bool AllowClipboard = true;
+            public bool AllowFiles = true;
+            public bool AllowShortcuts = true;
+            public bool AllowDisplay = true;
             public string ClientName = "Cliente Remoto";
             public string ClientDeviceId = "ANYPC-REMOTE";
             public string RequestId;
@@ -794,7 +799,7 @@ namespace AnyPCApp
                 int delay = Math.Max(16, 1000 / Math.Max(5, Math.Min(60, targetFps)));
                 try
                 {
-                    var authed = clients.Values.Where(c => c.IsAuthenticated).ToList();
+                    var authed = clients.Values.Where(c => c.IsAuthenticated && c.AllowDisplay).ToList();
                     if (authed.Count > 0)
                     {
                         byte[] jpeg = CaptureScreenJpeg(currentQuality);
@@ -1216,7 +1221,7 @@ namespace AnyPCApp
                         for (int i = 0; i < 4; i++) mask[i] = (byte)stream.ReadByte();
                     }
 
-                    if (payloadLen > 1048576) break;
+                    if (payloadLen > 30000000) break;
                     byte[] payload = new byte[payloadLen];
                     int read = 0;
                     while (read < payloadLen)
@@ -1416,6 +1421,64 @@ namespace AnyPCApp
                 return;
             }
 
+            if (type == "update_permissions" && ws.IsLocal && ws.IsHostMonitor)
+            {
+                var perms = data.ContainsKey("permissions") && data["permissions"] is Dictionary<string, object>
+                    ? (Dictionary<string, object>)data["permissions"]
+                    : new Dictionary<string, object>();
+                string prof = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
+                foreach (var c in clients.Values)
+                {
+                    if (c.IsAuthenticated && !c.IsHostMonitor)
+                    {
+                        c.PermissionProfile = prof;
+                        if (perms.ContainsKey("input")) c.AllowInput = Convert.ToBoolean(perms["input"]);
+                        if (perms.ContainsKey("clipboard")) c.AllowClipboard = Convert.ToBoolean(perms["clipboard"]);
+                        if (perms.ContainsKey("files")) c.AllowFiles = Convert.ToBoolean(perms["files"]);
+                        if (perms.ContainsKey("shortcuts")) c.AllowShortcuts = Convert.ToBoolean(perms["shortcuts"]);
+                        if (perms.ContainsKey("display")) c.AllowDisplay = Convert.ToBoolean(perms["display"]);
+                        c.SendText(json.Serialize(new Dictionary<string, object>
+                        {
+                            { "type", "permissions_updated" },
+                            { "profile", c.PermissionProfile },
+                            { "permissions", new Dictionary<string, bool>
+                                {
+                                    { "input", c.AllowInput },
+                                    { "clipboard", c.AllowClipboard },
+                                    { "files", c.AllowFiles },
+                                    { "shortcuts", c.AllowShortcuts },
+                                    { "display", c.AllowDisplay }
+                                }
+                            }
+                        }));
+                    }
+                }
+                return;
+            }
+
+            if (type == "file_transfer")
+            {
+                if (!ws.IsHostMonitor && (!ws.IsAuthenticated || !ws.AllowFiles))
+                {
+                    ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "file_transfer_blocked" }, { "error", "El anfitrión ha desactivado la transferencia de archivos." } }));
+                    return;
+                }
+                string fileMsg = json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "file_transfer" },
+                    { "sender", data.ContainsKey("sender") ? data["sender"].ToString() : "Usuario" },
+                    { "fileName", data.ContainsKey("fileName") ? data["fileName"].ToString() : "archivo" },
+                    { "fileSize", data.ContainsKey("fileSize") ? data["fileSize"] : 0 },
+                    { "dataUrl", data.ContainsKey("dataUrl") ? data["dataUrl"].ToString() : "" },
+                    { "time", DateTime.Now.ToString("HH:mm") }
+                });
+                foreach (var c in clients.Values)
+                {
+                    if (c.Id != ws.Id && (c.IsHostMonitor || c.IsAuthenticated)) c.SendText(fileMsg);
+                }
+                return;
+            }
+
             if (type == "ping")
             {
                 ws.SendText(json.Serialize(new Dictionary<string, object>
@@ -1426,7 +1489,35 @@ namespace AnyPCApp
                 return;
             }
 
-            if (!ws.IsAuthenticated || ws.PermissionProfile == "view_only") return;
+            if (!ws.IsAuthenticated) return;
+
+            if (type == "text" && data.ContainsKey("text"))
+            {
+                if (!ws.AllowClipboard) return;
+                System.Windows.Forms.SendKeys.SendWait(data["text"].ToString());
+                return;
+            }
+            else if (type == "shortcut")
+            {
+                if (!ws.AllowShortcuts) return;
+                string sc = (data.ContainsKey("action") ? data["action"].ToString() : (data.ContainsKey("name") ? data["name"].ToString() : "")).ToLowerInvariant();
+                if (sc == "lock") LockWorkStation();
+                else if (sc == "taskmgr") Process.Start("taskmgr.exe");
+                return;
+            }
+            else if (type == "set_quality" && data.ContainsKey("quality"))
+            {
+                currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
+                return;
+            }
+            else if (type == "settings")
+            {
+                if (data.ContainsKey("quality")) currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
+                if (data.ContainsKey("fps")) targetFps = Math.Max(5, Math.Min(60, Convert.ToInt32(data["fps"])));
+                return;
+            }
+
+            if (ws.PermissionProfile == "view_only" || !ws.AllowInput) return;
 
             if (type == "move" || type == "mouse_move")
             {

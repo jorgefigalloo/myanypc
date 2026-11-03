@@ -147,7 +147,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.0.0',
+        version: '3.1.0',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -383,6 +383,7 @@ const wss = new WebSocketServer({ server });
 function broadcastFrame(frameBuffer) {
   for (const client of wss.clients) {
     if (client.readyState === 1 && client.isAuthenticated) {
+      if (client.permissions && client.permissions.display === false) continue;
       if (client.bufferedAmount < 500000) {
         client.send(frameBuffer, { binary: true });
       }
@@ -405,6 +406,7 @@ wss.on('connection', (ws, req) => {
   const clientIp = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').replace('::ffff:', '');
   ws.isAuthenticated = false;
   ws.permissionProfile = 'full';
+  ws.permissions = { input: true, clipboard: true, files: true, shortcuts: true, display: true, cursor: true };
   ws.isHostMonitor = false;
   ws.isLocal = isLocalRequest(req);
 
@@ -441,6 +443,8 @@ wss.on('connection', (ws, req) => {
           security.recordAttempt(clientIp, true);
           ws.isAuthenticated = true;
           ws.permissionProfile = data.profile || 'full';
+          const isFull = ws.permissionProfile !== 'view_only';
+          ws.permissions = { input: isFull, clipboard: isFull, files: true, shortcuts: isFull, display: true, cursor: true };
           ws.clientName = data.clientName || 'Cliente Remoto';
           ws.clientDeviceId = data.clientDeviceId || 'ANYPC-REMOTE';
 
@@ -540,6 +544,8 @@ wss.on('connection', (ws, req) => {
           const clientSocket = reqItem.ws;
           clientSocket.isAuthenticated = true;
           clientSocket.permissionProfile = data.profile || reqItem.profile || 'full';
+          const isFull = clientSocket.permissionProfile !== 'view_only';
+          clientSocket.permissions = { input: isFull, clipboard: isFull, files: true, shortcuts: isFull, display: true, cursor: true };
 
           console.log(`✅ [CONEXIÓN ACEPTADA] El anfitrión aprobó la sesión de ${reqItem.clientIp}`);
           security.logAudit('CONSENT_ACCEPTED', reqItem.clientIp, {
@@ -610,6 +616,56 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      // 5.2 Host live permission updates (AnyDesk-style permission toggles)
+      if (data.type === 'update_permissions') {
+        if (!ws.isLocal || !ws.isHostMonitor) return;
+        const newPerms = data.permissions || {};
+        const newProfile = data.profile || (newPerms.input === false ? 'view_only' : 'full');
+        for (const c of wss.clients) {
+          if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor) {
+            c.permissionProfile = newProfile;
+            c.permissions = {
+              input: newPerms.input !== undefined ? Boolean(newPerms.input) : true,
+              clipboard: newPerms.clipboard !== undefined ? Boolean(newPerms.clipboard) : true,
+              files: newPerms.files !== undefined ? Boolean(newPerms.files) : true,
+              shortcuts: newPerms.shortcuts !== undefined ? Boolean(newPerms.shortcuts) : true,
+              display: newPerms.display !== undefined ? Boolean(newPerms.display) : true,
+              cursor: newPerms.cursor !== undefined ? Boolean(newPerms.cursor) : true
+            };
+            c.send(
+              JSON.stringify({
+                type: 'permissions_updated',
+                profile: c.permissionProfile,
+                permissions: c.permissions
+              })
+            );
+          }
+        }
+        return;
+      }
+
+      // 5.3 File transfer between host and remote client
+      if (data.type === 'file_transfer') {
+        if (!ws.isHostMonitor && (!ws.isAuthenticated || (ws.permissions && ws.permissions.files === false))) {
+          ws.send(JSON.stringify({ type: 'file_transfer_blocked', error: 'El anfitrión ha desactivado la transferencia de archivos.' }));
+          return;
+        }
+        const payload = {
+          type: 'file_transfer',
+          sender: data.sender || (ws.isHostMonitor ? 'Anfitrión' : (ws.clientName || 'Cliente Remoto')),
+          fileName: data.fileName || 'archivo',
+          fileSize: data.fileSize || 0,
+          dataUrl: data.dataUrl || '',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        for (const c of wss.clients) {
+          if (c.readyState === 1 && c !== ws && (c.isHostMonitor || c.isAuthenticated)) {
+            c.send(JSON.stringify(payload));
+          }
+        }
+        return;
+      }
+
       // 6. Ping / Latency
       if (data.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', clientTime: data.clientTime, serverTime: Date.now() }));
@@ -618,7 +674,44 @@ wss.on('connection', (ws, req) => {
 
       // 7. Remote Input Handling
       if (!ws.isAuthenticated) return;
-      if (ws.permissionProfile === 'view_only') return;
+      const perms = ws.permissions || { input: ws.permissionProfile !== 'view_only', clipboard: true, shortcuts: true };
+
+      // Text / Clipboard injection
+      if (data.type === 'text') {
+        if (!perms.clipboard) return;
+        const b64 = Buffer.from(data.text || '', 'utf8').toString('base64');
+        agent.sendInput(`TEXT ${b64}`);
+        return;
+      }
+
+      // System Shortcut
+      if (data.type === 'shortcut') {
+        if (!perms.shortcuts) return;
+        const scName = (data.name || data.action || '').toUpperCase();
+        if (scName) agent.sendInput(`SHORTCUT ${scName}`);
+        return;
+      }
+
+      // Stream Quality & FPS Settings
+      if (data.type === 'set_quality') {
+        currentQuality = Math.max(10, Math.min(100, parseInt(data.quality, 10) || 60));
+        return;
+      } else if (data.type === 'set_fps') {
+        targetFps = Math.max(5, Math.min(60, parseInt(data.fps, 10) || 30));
+        startCaptureLoop();
+        return;
+      } else if (data.type === 'settings') {
+        if (data.quality !== undefined) {
+          currentQuality = Math.max(10, Math.min(100, parseInt(data.quality, 10) || 60));
+        }
+        if (data.fps !== undefined) {
+          targetFps = Math.max(5, Math.min(60, parseInt(data.fps, 10) || 30));
+          startCaptureLoop();
+        }
+        return;
+      }
+
+      if (ws.permissionProfile === 'view_only' || !perms.input) return;
 
       // Mouse Move
       if (data.type === 'move' || data.type === 'mouse_move') {

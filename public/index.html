@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v3.0.0 - Control Remoto Web</title>
+  <title>AnyPC Enterprise v3.1.0 - Control Remoto Web</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <link rel="stylesheet" href="style.css?v=3.0.0">
+  <link rel="stylesheet" href="style.css?v=3.1.0">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%233b82f6'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8m-4-4v4'/></svg>">
 </head>
-<body class="theme-dark">
+<body class="theme-aurora">
 
   <!-- ================= TOP NAVBAR ================= -->
   <nav class="any-navbar">
@@ -27,7 +27,7 @@
       </div>
       <div class="brand-text">
         <span class="brand-name">AnyPC</span>
-        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.0.0 Enterprise</span>
+        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.1.0 Enterprise</span>
       </div>
     </div>
 
@@ -37,6 +37,7 @@
     </div>
 
     <div class="nav-actions">
+      <button type="button" id="btnThemeSwitcher" class="nav-btn" title="Cambiar Estilo Visual (Aurora Cyber / Ejecutivo Claro / Obsidian)"><span id="lblThemeSwitcher">🎨 Estilo: Aurora</span></button>
       <button type="button" id="btnInstallAnyPC" class="nav-btn" title="Instalar acceso directo en Escritorio y Menú Inicio (Estilo AnyDesk)" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v13"></path><polyline points="7 10 12 15 17 10"></polyline><rect x="3" y="17" width="18" height="4" rx="1"></rect></svg><span id="lblInstallAnyPC">⚡ Instalar AnyPC</span></button>
       <a href="/AnyPC.exe" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
@@ -64,6 +65,7 @@
         <span class="banner-title">🔴 SESIÓN REMOTA EN CURSO</span>
         <span class="banner-desc" id="hostActiveDesc">Un usuario está conectado a tu pantalla</span>
       </div>
+      <button type="button" id="btnHostToggleSessionPanel" class="nav-btn" style="background:rgba(255,255,255,0.15); color:#fff; border-color:rgba(255,255,255,0.3);">⚙️ Permisos y Chat</button>
       <button type="button" id="btnHostTerminateSession" class="btn-terminate-session">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="10"></circle>
@@ -121,18 +123,21 @@
           </div>
 
           <div class="hsw-field-section">
-            <span class="hsw-subhead">Perfil:</span>
-            <div class="hsw-profile-pill" id="hswProfilePill">Control Total</div>
+            <span class="hsw-subhead">Perfil de Permisos (Clic para cambiar):</span>
+            <select id="hswProfileSelect" class="hsw-profile-select"><option value="full">🎮 Control Total</option><option value="view_only">👁️ Solo Ver (Lectura)</option></select>
+            <div class="hsw-profile-pill hidden" id="hswProfilePill">Control Total</div>
           </div>
 
           <!-- Permission action icons (Image 1) -->
+          <span class="hsw-subhead" style="margin-top:4px;">Permisos en vivo (Clic para activar/bloquear):</span>
           <div class="hsw-perm-icons-row">
-            <div class="hsw-picon active" title="Ratón y Teclado habilitados">⌨️🖱️</div>
-            <div class="hsw-picon active" title="Portapapeles compartido">📋</div>
-            <div class="hsw-picon active" title="Transmisión de audio">🔊</div>
-            <div class="hsw-picon active" title="Pantalla en alta definición">🖥️</div>
-            <div class="hsw-picon active" title="Puntero visible">✏️</div>
+            <button type="button" id="permBtnInput" class="hsw-picon active" title="Permitir Ratón y Teclado (Activo)">⌨️🖱️</button>
+            <button type="button" id="permBtnClipboard" class="hsw-picon active" title="Permitir Portapapeles y Texto (Activo)">📋</button>
+            <button type="button" id="permBtnFiles" class="hsw-picon active" title="Permitir Transferencia de Archivos (Activo)">📁</button>
+            <button type="button" id="permBtnShortcuts" class="hsw-picon active" title="Permitir Atajos de Windows (Activo)">🛡️</button>
+            <button type="button" id="permBtnDisplay" class="hsw-picon active" title="Compartir Pantalla (Clic para Pausar por Privacidad)">🖥️</button>
           </div>
+          <div id="hswPermStatusHint" style="font-size:0.72rem; color:#34d399; margin-top:2px;">✔ Todos los permisos activos</div>
 
           <!-- Big Red Finalizar Button (Image 1) -->
           <button type="button" id="btnHswFinalizar" class="hsw-btn-finalizar">
@@ -150,7 +155,8 @@
           <div class="hsw-tab-body">
             <!-- Event stream log -->
             <div class="hsw-events-stream">
-              <a href="javascript:void(0)" class="hsw-history-link">Abrir historial completo de sesión</a>
+              <a href="javascript:void(0)" class="hsw-history-link" id="btnHswHistoryToggle">📋 Ver / ocultar historial de eventos</a>
+              <div id="hswHistoryList">
               
               <div class="hsw-ev-entry">
                 <span class="hsw-ev-ico">⌛</span>
@@ -162,7 +168,21 @@
                 <span class="hsw-ev-txt">Sesión iniciada</span>
                 <span class="hsw-ev-stamp" id="hswEvStartTime">18:54</span>
               </div>
+              </div>
             </div>
+
+            <!-- File Transfer Pane (Host) -->
+            <div id="hswTransferPane" class="hsw-transfer-pane hidden">
+              <div class="hsw-transfer-actions">
+                <input type="file" id="hswFileInput" class="hidden">
+                <button type="button" id="btnHswSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem;">📤 Enviar Archivo a la otra PC</button>
+              </div>
+              <div id="hswFileList" class="hsw-file-list">
+                <div class="hsw-chat-empty">Aún no se han transferido archivos en esta sesión.</div>
+              </div>
+            </div>
+
+            <div id="hswChatPane" class="hsw-chat-pane">
 
             <!-- Messages Stream -->
             <div class="hsw-chat-box" id="hswChatStream">
@@ -177,6 +197,7 @@
                   <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                 </svg>
               </button>
+            </div>
             </div>
           </div>
         </div>
@@ -516,6 +537,7 @@
         </button>
 
         <!-- Quick Text Sender Modal Trigger -->
+        <button id="btnClientChatDrawer" class="btn-tb" title="Abrir Chat y Transferencia de Archivos con la otra PC"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg><span class="btn-lbl">Chat / Archivos</span><span id="clientChatBadge" class="chat-unread-badge hidden">0</span></button>
         <button id="btnTextModal" class="btn-tb" title="Enviar texto o portapapeles">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 7 4 4 20 4 20 7"></polyline>
@@ -598,6 +620,8 @@
     <!-- Remote Screen Canvas Container -->
     <div id="viewportContainer" class="viewport-wrapper">
       <canvas id="remoteCanvas" tabindex="0"></canvas>
+      <div id="privacyPauseOverlay" class="loading-overlay hidden" style="background:rgba(7,10,18,0.92); backdrop-filter:blur(12px);"><div style="font-size:2.6rem; margin-bottom:10px;">🔒</div><h3 style="color:#f8fafc; margin-bottom:6px;">Pantalla en Pausa por Privacidad</h3><p style="color:#94a3b8; font-size:0.9rem;">El anfitrión ha pausado temporalmente la visualización de su pantalla.</p></div>
+      <aside id="clientChatDrawer" class="client-chat-drawer hidden"><div class="ccd-header"><span>💬 Chat y Archivos con Anfitrión</span><button type="button" id="btnCloseClientChat" class="btn-close-modal" style="font-size:1.2rem;">&times;</button></div><div class="ccd-tabs"><button type="button" id="tabCcdChat" class="ccd-tab active">Chat</button><button type="button" id="tabCcdFiles" class="ccd-tab">Archivos</button></div><div id="ccdChatPane" class="ccd-pane"><div id="ccdChatStream" class="hsw-chat-box" style="max-height:260px;"><div class="hsw-chat-empty">Escribe un mensaje para el anfitrión...</div></div><div class="hsw-chat-input-row"><input type="text" id="ccdChatInput" placeholder="Escribe un mensaje..." autocomplete="off"><button type="button" id="btnCcdSendChat" class="hsw-btn-send">➤</button></div></div><div id="ccdFilesPane" class="ccd-pane hidden"><input type="file" id="ccdFileInput" class="hidden"><button type="button" id="btnCcdSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem; margin-bottom:10px;">📤 Enviar Archivo al Anfitrión</button><div id="ccdFileList" class="hsw-file-list"><div class="hsw-chat-empty">Sin archivos compartidos aún.</div></div></div></aside>
       <div id="loadingOverlay" class="loading-overlay">
         <div class="spinner"></div>
         <p>Conectando al flujo AnyPC...</p>
@@ -666,6 +690,15 @@
     </div>
   </div>
 
-  <script src="app.js?v=3.0.0"></script>
+  <!-- ================= CUSTOM IN-APP NOTICE MODAL (NO NATIVE ALERT) ================= -->
+  <div id="customNoticeModal" class="modal-backdrop hidden" style="z-index: 10000;">
+    <div class="modal-card notice-modal-card animate-pop" style="max-width: 420px; text-align: center;">
+      <div id="noticeModalIcon" style="font-size: 2.6rem; margin-bottom: 10px;">🔌</div>
+      <h3 id="noticeModalTitle" style="font-size: 1.2rem; margin-bottom: 8px; color: #f8fafc;">Sesión Remota Finalizada</h3>
+      <p id="noticeModalMessage" class="modal-desc" style="margin-bottom: 20px; font-size: 0.94rem; color: #cbd5e1;">El anfitrión ha cerrado la sesión remota.</p>
+      <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
+    </div>
+  </div>
+  <script src="app.js?v=3.1.0"></script>
 </body>
 </html>

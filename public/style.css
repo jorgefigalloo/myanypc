@@ -1935,3 +1935,285 @@ input:checked + .slider:before {
   color: #64748b;
   font-size: 1rem;
 }
+
+/* ============================================================
+   v3.1.0 INTERACTIVE PERMISSIONS, FILE TRANSFER & CLIENT DRAWER
+   ============================================================ */
+.hsw-floating-window.minimized {
+  width: 310px;
+  top: auto;
+  bottom: 18px;
+  right: 18px;
+}
+.hsw-floating-window.minimized .hsw-columns-wrap {
+  display: none !important;
+}
+
+.hsw-profile-select {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  color: #e2e8f0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+.hsw-profile-select:hover {
+  border-color: #60a5fa;
+}
+
+button.hsw-picon {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(51, 65, 85, 0.65);
+  color: #94a3b8;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  position: relative;
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
+button.hsw-picon:hover {
+  transform: translateY(-2px);
+  opacity: 0.9;
+}
+button.hsw-picon.active {
+  background: linear-gradient(135deg, #2563eb, #06b6d4);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #ffffff;
+  opacity: 1;
+  filter: none;
+  box-shadow: 0 4px 12px rgba(6, 182, 212, 0.35);
+}
+button.hsw-picon:not(.active)::after {
+  content: "";
+  position: absolute;
+  width: 75%;
+  height: 2px;
+  background: #ef4444;
+  transform: rotate(-45deg);
+  border-radius: 2px;
+}
+
+.hsw-chat-pane, .hsw-transfer-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.hsw-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.file-item-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+}
+.file-item-meta {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.file-item-name {
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-item-sub {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+.btn-file-dl {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff;
+  text-decoration: none;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Client Chat & Files Drawer (inside remoteWorkspace) */
+.client-chat-drawer {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 340px;
+  max-width: 92vw;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 14px;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65);
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ccd-header {
+  padding: 10px 14px;
+  background: rgba(30, 41, 59, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.ccd-tabs {
+  display: flex;
+  background: rgba(15, 23, 42, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ccd-tab {
+  flex: 1;
+  padding: 8px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ccd-tab.active {
+  color: #38bdf8;
+  border-bottom: 2px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}
+.ccd-pane {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-unread-badge {
+  background: #ef4444;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 4px;
+}
+
+/* ============================================================
+   NEW VISUAL STYLES: AURORA CYBER & EJECUTIVO CLARO (v3.1.0)
+   ============================================================ */
+body.theme-aurora {
+  --bg-primary: #060913;
+  --bg-card: rgba(14, 21, 38, 0.78);
+  --bg-card-hover: rgba(20, 30, 54, 0.92);
+  --bg-input: rgba(8, 12, 24, 0.88);
+  --border-color: rgba(56, 189, 248, 0.18);
+  --border-focus: #06b6d4;
+  background: radial-gradient(circle at 12% 15%, rgba(6, 182, 212, 0.14), transparent 40%),
+              radial-gradient(circle at 88% 20%, rgba(99, 102, 241, 0.14), transparent 42%),
+              radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.1), transparent 45%),
+              #060913;
+}
+body.theme-aurora .any-navbar {
+  background: rgba(8, 13, 26, 0.82);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+  box-shadow: 0 4px 25px rgba(0, 0, 0, 0.45);
+}
+body.theme-aurora .desk-card {
+  background: linear-gradient(165deg, rgba(16, 24, 44, 0.86), rgba(10, 15, 30, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+}
+body.theme-aurora .device-code-box {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(59, 130, 246, 0.08));
+  border: 1px solid rgba(6, 182, 212, 0.32);
+  border-radius: 14px;
+}
+body.theme-aurora .code-digits {
+  background: linear-gradient(90deg, #38bdf8, #818cf8, #34d399);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 30px rgba(56, 189, 248, 0.25);
+}
+body.theme-aurora .btn-connect-main {
+  background: linear-gradient(135deg, #06b6d4 0%, #3b82f6 50%, #6366f1 100%);
+  box-shadow: 0 8px 25px rgba(6, 182, 212, 0.38);
+  border-radius: 12px;
+}
+body.theme-aurora .recent-sessions-panel {
+  background: rgba(14, 21, 38, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  border-radius: 18px;
+}
+body.theme-aurora .recent-card {
+  background: rgba(17, 26, 46, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.16);
+  border-radius: 12px;
+}
+
+/* Light Executive Style */
+body.theme-light {
+  --bg-primary: #f1f5f9;
+  --bg-card: rgba(255, 255, 255, 0.95);
+  --bg-card-hover: #ffffff;
+  --bg-input: #f8fafc;
+  --border-color: rgba(15, 23, 42, 0.12);
+  --text-main: #0f172a;
+  --text-muted: #475569;
+  --text-subtle: #64748b;
+  background: linear-gradient(135deg, #e2e8f0 0%, #f8fafc 100%);
+  color: #0f172a;
+}
+body.theme-light .any-navbar {
+  background: rgba(255, 255, 255, 0.9);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.1);
+}
+body.theme-light .desk-card,
+body.theme-light .recent-sessions-panel,
+body.theme-light .modal-card {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+body.theme-light .device-code-box {
+  background: #f8fafc;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+body.theme-light .code-digits {
+  color: #1d4ed8;
+}
+body.theme-light .meta-val,
+body.theme-light .card-header h2,
+body.theme-light .brand-name {
+  color: #0f172a;
+}
+body.theme-light input[type="text"],
+body.theme-light input[type="password"] {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+}
+body.theme-light .recent-card,
+body.theme-light .rc-card-footer {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+body.theme-light .rc-id-row {
+  color: #0f172a;
+}
+

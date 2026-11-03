@@ -280,8 +280,8 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.0.0 • Cloud + Wi-Fi Activo)'
-              : 'Listo (v3.0.0 • Wi-Fi Activo)';
+              ? 'Listo (v3.1.0 • Cloud + Wi-Fi Activo)'
+              : 'Listo (v3.1.0 • Wi-Fi Activo)';
           }
           if (hostInfo.screen) {
             hostScreenWidth = hostInfo.screen.width;
@@ -431,13 +431,15 @@
             closeAnyDeskHostSession();
           } else if (msg.type === 'chat_message') {
             appendChatMessage(msg);
+          } else if (msg.type === 'file_transfer') {
+            appendFileTransfer(msg);
           } else if (msg.type === 'tunnel_ready' && msg.publicTunnelUrl) {
             if (hostInfo) {
               hostInfo.publicTunnelUrl = msg.publicTunnelUrl;
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.0.0 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.1.0 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -742,7 +744,7 @@
 
     function tryConnectCandidate(index) {
       if (index >= candidateUrls.length) {
-        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.0.0 esté abierto en esa otra PC.');
+        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.1.0 esté abierto en esa otra PC.');
         resetClientButtons();
         waitingModal.classList.add('hidden');
         return;
@@ -791,7 +793,7 @@
           }
           if (!opened) {
             console.error('Client WS Error:', err);
-            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.0.0 esté abierto.');
+            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.1.0 esté abierto.');
             resetClientButtons();
             waitingModal.classList.add('hidden');
           }
@@ -913,10 +915,15 @@
           if (clientWs) clientWs.close();
         } else if (msg.type === 'session_terminated') {
           handleClientDisconnect();
-          alert(msg.error || 'El anfitrión ha finalizado la sesión.');
+          showNoticeModal('Sesión Remota Finalizada', msg.error || 'El anfitrión ha cerrado la sesión remota.', '🔌');
+        } else if (msg.type === 'permissions_updated') {
+          applyClientPermissionsUpdate(msg);
         } else if (msg.type === 'chat_message') {
           appendChatMessage(msg);
-          if (anydeskHostSessionModal) anydeskHostSessionModal.classList.remove('hidden');
+        } else if (msg.type === 'file_transfer') {
+          appendFileTransfer(msg);
+        } else if (msg.type === 'file_transfer_blocked') {
+          showNoticeModal('Transferencia Bloqueada', msg.error || 'El anfitrión ha desactivado la transferencia de archivos.', '🛡️');
         } else if (msg.type === 'pong') {
           const now = performance.now();
           const latency = Math.max(1, Math.round(now - (msg.clientTime || msg.time || now)));
@@ -942,6 +949,7 @@
   function onClientAuthSuccess(msg) {
     isConnected = true;
     activeProfile = msg.profile || activeProfile || 'full';
+    if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
     authPortal.classList.add('hidden');
     remoteWorkspace.classList.remove('hidden');
 
@@ -985,6 +993,10 @@
     isConnected = false;
     if (pingInterval) clearInterval(pingInterval);
     loadingOverlay.classList.remove('hidden');
+    const privOverlay = document.getElementById('privacyPauseOverlay');
+    if (privOverlay) privOverlay.classList.add('hidden');
+    const cDrawer = document.getElementById('clientChatDrawer');
+    if (cDrawer) cDrawer.classList.add('hidden');
     authPortal.classList.remove('hidden');
     remoteWorkspace.classList.add('hidden');
     waitingModal.classList.add('hidden');
@@ -1343,7 +1355,7 @@
         const data = await res.json();
         updateAutostartBadge(Boolean(data.enabled));
       } catch (e) {
-        alert('No se pudo actualizar el estado de inicio automático.');
+        showNoticeModal('Aviso de Configuración', 'No se pudo actualizar el estado de inicio automático.', '⚠️');
       }
     });
   }
@@ -1370,7 +1382,7 @@
           }, 4000);
         } else {
           if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
-          alert(data.error || 'No se pudo completar la instalación.');
+          showNoticeModal('Instalación', data.error || 'No se pudo completar la instalación.', '⚠️');
         }
       } catch (e) {
         if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
@@ -1582,26 +1594,288 @@
   });
 
   // =============================================================
-  // ANYDESK HOST SESSION PANEL & DURATION TIMER (FOTO 1)
+  // CUSTOM NOTICE MODAL, THEME SWITCHER, LIVE PERMISSIONS & CHAT/FILES
+  // =============================================================
+  const customNoticeModal = document.getElementById('customNoticeModal');
+  const noticeModalIcon = document.getElementById('noticeModalIcon');
+  const noticeModalTitle = document.getElementById('noticeModalTitle');
+  const noticeModalMessage = document.getElementById('noticeModalMessage');
+  const btnCloseNoticeModal = document.getElementById('btnCloseNoticeModal');
+
+  function showNoticeModal(title, message, icon = '🔌') {
+    if (!customNoticeModal) return;
+    if (noticeModalIcon) noticeModalIcon.textContent = icon;
+    if (noticeModalTitle) noticeModalTitle.textContent = title || 'Aviso de AnyPC';
+    if (noticeModalMessage) noticeModalMessage.textContent = message || '';
+    customNoticeModal.classList.remove('hidden');
+  }
+
+  if (btnCloseNoticeModal) {
+    btnCloseNoticeModal.addEventListener('click', () => {
+      customNoticeModal.classList.add('hidden');
+    });
+  }
+
+  // Visual Style / Theme Switcher (Aurora Cyber / Ejecutivo Claro / Obsidian)
+  const btnThemeSwitcher = document.getElementById('btnThemeSwitcher');
+  const lblThemeSwitcher = document.getElementById('lblThemeSwitcher');
+  const THEMES = [
+    { cls: 'theme-aurora', label: '🎨 Estilo: Aurora' },
+    { cls: 'theme-light', label: '☀️ Estilo: Claro' },
+    { cls: 'theme-dark', label: '🌑 Estilo: Obsidian' }
+  ];
+
+  function applyThemeClass(cls) {
+    THEMES.forEach(t => document.body.classList.remove(t.cls));
+    const match = THEMES.find(t => t.cls === cls) || THEMES[0];
+    document.body.classList.add(match.cls);
+    if (lblThemeSwitcher) lblThemeSwitcher.textContent = match.label;
+    localStorage.setItem('anypc_visual_theme', match.cls);
+  }
+
+  const savedTheme = localStorage.getItem('anypc_visual_theme') || 'theme-aurora';
+  applyThemeClass(savedTheme);
+
+  if (btnThemeSwitcher) {
+    btnThemeSwitcher.addEventListener('click', () => {
+      const cur = localStorage.getItem('anypc_visual_theme') || 'theme-aurora';
+      const idx = THEMES.findIndex(t => t.cls === cur);
+      const next = THEMES[(idx + 1) % THEMES.length];
+      applyThemeClass(next.cls);
+    });
+  }
+
+  // =============================================================
+  // ANYDESK HOST SESSION PANEL (ONLY FOR HOST!) & CLIENT DRAWER
   // =============================================================
   const anydeskHostSessionModal = document.getElementById('anydeskHostSessionModal');
+  const btnHostToggleSessionPanel = document.getElementById('btnHostToggleSessionPanel');
   const hswHeaderId = document.getElementById('hswHeaderId');
   const hswClientName = document.getElementById('hswClientName');
   const hswClientId = document.getElementById('hswClientId');
   const hswDurationClock = document.getElementById('hswDurationClock');
   const hswProfilePill = document.getElementById('hswProfilePill');
+  const hswProfileSelect = document.getElementById('hswProfileSelect');
+  const hswPermStatusHint = document.getElementById('hswPermStatusHint');
   const hswEvReqTime = document.getElementById('hswEvReqTime');
   const hswEvStartTime = document.getElementById('hswEvStartTime');
+  const hswHistoryList = document.getElementById('hswHistoryList');
+  const btnHswHistoryToggle = document.getElementById('btnHswHistoryToggle');
+  const tabHswChat = document.getElementById('tabHswChat');
+  const tabHswTransfer = document.getElementById('tabHswTransfer');
+  const hswChatPane = document.getElementById('hswChatPane');
+  const hswTransferPane = document.getElementById('hswTransferPane');
   const hswChatStream = document.getElementById('hswChatStream');
   const hswChatMsgInput = document.getElementById('hswChatMsgInput');
   const btnHswSendChatMsg = document.getElementById('btnHswSendChatMsg');
+  const btnHswSelectFile = document.getElementById('btnHswSelectFile');
+  const hswFileInput = document.getElementById('hswFileInput');
+  const hswFileList = document.getElementById('hswFileList');
   const btnHswFinalizar = document.getElementById('btnHswFinalizar');
   const btnHswMinimize = document.getElementById('btnHswMinimize');
+
+  // Permission toggle buttons on Host
+  const permBtnInput = document.getElementById('permBtnInput');
+  const permBtnClipboard = document.getElementById('permBtnClipboard');
+  const permBtnFiles = document.getElementById('permBtnFiles');
+  const permBtnShortcuts = document.getElementById('permBtnShortcuts');
+  const permBtnDisplay = document.getElementById('permBtnDisplay');
+
+  let hostPermissions = {
+    input: true,
+    clipboard: true,
+    files: true,
+    shortcuts: true,
+    display: true
+  };
+
+  // Client Drawer elements (Only for Client!)
+  const btnClientChatDrawer = document.getElementById('btnClientChatDrawer');
+  const clientChatBadge = document.getElementById('clientChatBadge');
+  const clientChatDrawer = document.getElementById('clientChatDrawer');
+  const btnCloseClientChat = document.getElementById('btnCloseClientChat');
+  const tabCcdChat = document.getElementById('tabCcdChat');
+  const tabCcdFiles = document.getElementById('tabCcdFiles');
+  const ccdChatPane = document.getElementById('ccdChatPane');
+  const ccdFilesPane = document.getElementById('ccdFilesPane');
+  const ccdChatStream = document.getElementById('ccdChatStream');
+  const ccdChatInput = document.getElementById('ccdChatInput');
+  const btnCcdSendChat = document.getElementById('btnCcdSendChat');
+  const btnCcdSelectFile = document.getElementById('btnCcdSelectFile');
+  const ccdFileInput = document.getElementById('ccdFileInput');
+  const ccdFileList = document.getElementById('ccdFileList');
+  const privacyPauseOverlay = document.getElementById('privacyPauseOverlay');
+  let unreadClientMsgs = 0;
+
   let hswTimerInterval = null;
   let hswSessionStartMs = 0;
 
+  function logHostSessionEvent(icon, text) {
+    if (!hswHistoryList) return;
+    const row = document.createElement('div');
+    row.className = 'hsw-ev-entry';
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    row.innerHTML = `<span class="hsw-ev-ico">${icon}</span><span class="hsw-ev-txt">${escapeHtml(text)}</span><span class="hsw-ev-stamp">${stamp}</span>`;
+    hswHistoryList.appendChild(row);
+  }
+
+  function syncHostPermButtonsUI() {
+    if (permBtnInput) permBtnInput.classList.toggle('active', hostPermissions.input);
+    if (permBtnClipboard) permBtnClipboard.classList.toggle('active', hostPermissions.clipboard);
+    if (permBtnFiles) permBtnFiles.classList.toggle('active', hostPermissions.files);
+    if (permBtnShortcuts) permBtnShortcuts.classList.toggle('active', hostPermissions.shortcuts);
+    if (permBtnDisplay) permBtnDisplay.classList.toggle('active', hostPermissions.display);
+
+    const isViewOnly = !hostPermissions.input;
+    if (hswProfileSelect) hswProfileSelect.value = isViewOnly ? 'view_only' : 'full';
+    if (hswProfilePill) hswProfilePill.textContent = isViewOnly ? 'Solo Ver' : 'Control Total';
+
+    if (hswPermStatusHint) {
+      if (!hostPermissions.display) {
+        hswPermStatusHint.textContent = '🔒 Pantalla en pausa por privacidad';
+        hswPermStatusHint.style.color = '#f59e0b';
+      } else if (isViewOnly) {
+        hswPermStatusHint.textContent = '👁️ Modo Solo Lectura (Ratón/Teclado bloqueados)';
+        hswPermStatusHint.style.color = '#38bdf8';
+      } else {
+        const activeCount = Object.values(hostPermissions).filter(Boolean).length;
+        hswPermStatusHint.textContent = `✔ ${activeCount}/5 permisos habilitados`;
+        hswPermStatusHint.style.color = '#34d399';
+      }
+    }
+  }
+
+  function pushHostPermissionsToServer(reasonText) {
+    syncHostPermButtonsUI();
+    if (reasonText) logHostSessionEvent('🛡️', reasonText);
+    if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify({
+        type: 'update_permissions',
+        profile: hostPermissions.input ? 'full' : 'view_only',
+        permissions: hostPermissions
+      }));
+    }
+  }
+
+  if (permBtnInput) {
+    permBtnInput.addEventListener('click', () => {
+      hostPermissions.input = !hostPermissions.input;
+      pushHostPermissionsToServer(hostPermissions.input ? 'Ratón y teclado habilitados' : 'Ratón y teclado bloqueados');
+    });
+  }
+  if (permBtnClipboard) {
+    permBtnClipboard.addEventListener('click', () => {
+      hostPermissions.clipboard = !hostPermissions.clipboard;
+      pushHostPermissionsToServer(hostPermissions.clipboard ? 'Portapapeles habilitado' : 'Portapapeles bloqueado');
+    });
+  }
+  if (permBtnFiles) {
+    permBtnFiles.addEventListener('click', () => {
+      hostPermissions.files = !hostPermissions.files;
+      pushHostPermissionsToServer(hostPermissions.files ? 'Transferencia de archivos activa' : 'Transferencia de archivos bloqueada');
+    });
+  }
+  if (permBtnShortcuts) {
+    permBtnShortcuts.addEventListener('click', () => {
+      hostPermissions.shortcuts = !hostPermissions.shortcuts;
+      pushHostPermissionsToServer(hostPermissions.shortcuts ? 'Atajos de Windows permitidos' : 'Atajos de Windows bloqueados');
+    });
+  }
+  if (permBtnDisplay) {
+    permBtnDisplay.addEventListener('click', () => {
+      hostPermissions.display = !hostPermissions.display;
+      pushHostPermissionsToServer(hostPermissions.display ? 'Transmisión de pantalla reanudada' : 'Pantalla pausada por privacidad');
+    });
+  }
+
+  if (hswProfileSelect) {
+    hswProfileSelect.addEventListener('change', () => {
+      const full = hswProfileSelect.value === 'full';
+      hostPermissions.input = full;
+      hostPermissions.clipboard = full;
+      hostPermissions.shortcuts = full;
+      pushHostPermissionsToServer(full ? 'Perfil cambiado a Control Total' : 'Perfil cambiado a Solo Ver');
+    });
+  }
+
+  if (btnHswHistoryToggle && hswHistoryList) {
+    btnHswHistoryToggle.addEventListener('click', () => {
+      hswHistoryList.classList.toggle('hidden');
+    });
+  }
+
+  // Host Tabs: Chat vs File Transfer
+  if (tabHswChat && tabHswTransfer && hswChatPane && hswTransferPane) {
+    tabHswChat.addEventListener('click', () => {
+      tabHswChat.classList.add('active');
+      tabHswTransfer.classList.remove('active');
+      hswChatPane.classList.remove('hidden');
+      hswTransferPane.classList.add('hidden');
+    });
+    tabHswTransfer.addEventListener('click', () => {
+      tabHswTransfer.classList.add('active');
+      tabHswChat.classList.remove('active');
+      hswTransferPane.classList.remove('hidden');
+      hswChatPane.classList.add('hidden');
+    });
+  }
+
+  // Client Drawer Tabs: Chat vs File Transfer
+  if (btnClientChatDrawer && clientChatDrawer) {
+    btnClientChatDrawer.addEventListener('click', () => {
+      clientChatDrawer.classList.toggle('hidden');
+      if (!clientChatDrawer.classList.contains('hidden')) {
+        unreadClientMsgs = 0;
+        if (clientChatBadge) clientChatBadge.classList.add('hidden');
+      }
+    });
+  }
+  if (btnCloseClientChat && clientChatDrawer) {
+    btnCloseClientChat.addEventListener('click', () => {
+      clientChatDrawer.classList.add('hidden');
+    });
+  }
+  if (tabCcdChat && tabCcdFiles && ccdChatPane && ccdFilesPane) {
+    tabCcdChat.addEventListener('click', () => {
+      tabCcdChat.classList.add('active');
+      tabCcdFiles.classList.remove('active');
+      ccdChatPane.classList.remove('hidden');
+      ccdFilesPane.classList.add('hidden');
+    });
+    tabCcdFiles.addEventListener('click', () => {
+      tabCcdFiles.classList.add('active');
+      tabCcdChat.classList.remove('active');
+      ccdFilesPane.classList.remove('hidden');
+      ccdChatPane.classList.add('hidden');
+    });
+  }
+
+  function applyClientPermissionsUpdate(msg) {
+    if (msg.profile) activeProfile = msg.profile;
+    const perms = msg.permissions || {};
+    if (perms.input === false) activeProfile = 'view_only';
+    else if (perms.input === true) activeProfile = 'full';
+
+    if (tbProfileBadge) {
+      if (perms.display === false) {
+        tbProfileBadge.textContent = 'PAUSADO';
+        tbProfileBadge.style.color = '#ef4444';
+      } else {
+        tbProfileBadge.textContent = activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL';
+        tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : '#06b6d4';
+      }
+    }
+    if (privacyPauseOverlay) {
+      if (perms.display === false) privacyPauseOverlay.classList.remove('hidden');
+      else privacyPauseOverlay.classList.add('hidden');
+    }
+    if (btnTextModal) btnTextModal.disabled = perms.clipboard === false;
+    if (btnSpecialKeys) btnSpecialKeys.disabled = perms.shortcuts === false;
+  }
+
   function openAnyDeskHostSession(session) {
-    if (!anydeskHostSessionModal) return;
+    // STRICT GUARD: Never open the Host Permission Panel on the Client viewer!
+    if (!anydeskHostSessionModal || !isHostMachine || isConnected) return;
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -1609,10 +1883,19 @@
     const cName = session.clientName || session.visitorName || 'Laptop Remota';
     const cIp = session.clientIp || session.visitorIp || '';
 
+    const isFull = session.profile !== 'view_only';
+    hostPermissions = {
+      input: isFull,
+      clipboard: isFull,
+      files: true,
+      shortcuts: isFull,
+      display: true
+    };
+    syncHostPermButtonsUI();
+
     if (hswHeaderId) hswHeaderId.textContent = cId;
     if (hswClientName) hswClientName.textContent = cName;
     if (hswClientId) hswClientId.textContent = `(${cId})`;
-    if (hswProfilePill) hswProfilePill.textContent = session.profile === 'view_only' ? 'Solo Ver' : 'Control Total';
     if (hswEvReqTime) hswEvReqTime.textContent = timeStr;
     if (hswEvStartTime) hswEvStartTime.textContent = timeStr;
 
@@ -1643,6 +1926,17 @@
     if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
   }
 
+  if (btnHostToggleSessionPanel && anydeskHostSessionModal) {
+    btnHostToggleSessionPanel.addEventListener('click', () => {
+      if (anydeskHostSessionModal.classList.contains('hidden')) {
+        anydeskHostSessionModal.classList.remove('hidden');
+        anydeskHostSessionModal.classList.remove('minimized');
+      } else {
+        anydeskHostSessionModal.classList.toggle('minimized');
+      }
+    });
+  }
+
   if (btnHswFinalizar) {
     btnHswFinalizar.addEventListener('click', () => {
       if (hostWs && hostWs.readyState === WebSocket.OPEN) {
@@ -1669,38 +1963,59 @@
       .replace(/'/g, '&#039;');
   }
 
-  // Real-time Chat
-  function appendChatMessage(msg) {
-    if (!hswChatStream) return;
-    const emptyMsg = hswChatStream.querySelector('.hsw-chat-empty');
+  function renderChatBubbleInto(container, msg) {
+    if (!container) return;
+    const emptyMsg = container.querySelector('.hsw-chat-empty');
     if (emptyMsg) emptyMsg.remove();
 
     const bubble = document.createElement('div');
-    const isMine = msg.sender === 'Yo' || msg.sender === 'Anfitrión' || msg.sender === (hostInfo ? hostInfo.deviceName : '');
+    const isMine = msg.sender === 'Yo';
     bubble.className = `hsw-bubble ${isMine ? 'mine' : 'theirs'}`;
     bubble.innerHTML = `
       <div><strong>${escapeHtml(msg.sender)}:</strong> ${escapeHtml(msg.text)}</div>
       <span class="hsw-bubble-time">${msg.time || ''}</span>
     `;
-    hswChatStream.appendChild(bubble);
-    hswChatStream.scrollTop = hswChatStream.scrollHeight;
+    container.appendChild(bubble);
+    container.scrollTop = container.scrollHeight;
   }
 
-  function sendChatMessage() {
-    if (!hswChatMsgInput) return;
-    const txt = hswChatMsgInput.value.trim();
+  // Real-time Chat (Separated between Host Panel and Client Drawer!)
+  function appendChatMessage(msg) {
+    if (isConnected) {
+      // We are on the Client viewing the remote screen -> use Client Drawer ONLY!
+      renderChatBubbleInto(ccdChatStream, msg);
+      if (clientChatDrawer && clientChatDrawer.classList.contains('hidden') && msg.sender !== 'Yo') {
+        unreadClientMsgs++;
+        if (clientChatBadge) {
+          clientChatBadge.textContent = String(unreadClientMsgs);
+          clientChatBadge.classList.remove('hidden');
+        }
+      }
+    } else if (isHostMachine) {
+      // We are on the Host PC -> use Host Session Panel
+      renderChatBubbleInto(hswChatStream, msg);
+      if (anydeskHostSessionModal) {
+        anydeskHostSessionModal.classList.remove('hidden');
+        anydeskHostSessionModal.classList.remove('minimized');
+      }
+    }
+  }
+
+  function sendChatFromInput(inputEl) {
+    if (!inputEl) return;
+    const txt = inputEl.value.trim();
     if (!txt) return;
 
     const payload = {
       type: 'chat_message',
       text: txt,
-      sender: isHostMachine ? (hostInfo ? hostInfo.deviceName : 'Anfitrión') : detectDeviceName()
+      sender: isConnected ? detectDeviceName() : (hostInfo ? hostInfo.deviceName : 'Anfitrión')
     };
 
-    if (isHostMachine && hostWs && hostWs.readyState === WebSocket.OPEN) {
-      hostWs.send(JSON.stringify(payload));
-    } else if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+    if (isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
       clientWs.send(JSON.stringify(payload));
+    } else if (isHostMachine && hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify(payload));
     }
 
     appendChatMessage({
@@ -1708,17 +2023,106 @@
       text: txt,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     });
-    hswChatMsgInput.value = '';
+    inputEl.value = '';
   }
 
-  if (btnHswSendChatMsg) btnHswSendChatMsg.addEventListener('click', sendChatMessage);
+  if (btnHswSendChatMsg) btnHswSendChatMsg.addEventListener('click', () => sendChatFromInput(hswChatMsgInput));
   if (hswChatMsgInput) {
     hswChatMsgInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        sendChatMessage();
+        sendChatFromInput(hswChatMsgInput);
       }
     });
+  }
+
+  if (btnCcdSendChat) btnCcdSendChat.addEventListener('click', () => sendChatFromInput(ccdChatInput));
+  if (ccdChatInput) {
+    ccdChatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatFromInput(ccdChatInput);
+      }
+    });
+  }
+
+  // Real-Time File Transfer (Host <-> Client)
+  function formatFileBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${b} B`;
+    if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / 1048576).toFixed(2)} MB`;
+  }
+
+  function renderFileCardInto(listEl, msg) {
+    if (!listEl) return;
+    const empty = listEl.querySelector('.hsw-chat-empty');
+    if (empty) empty.remove();
+
+    const item = document.createElement('div');
+    item.className = 'file-item-card';
+    item.innerHTML = `
+      <div class="file-item-meta">
+        <span class="file-item-name" title="${escapeHtml(msg.fileName)}">📄 ${escapeHtml(msg.fileName)}</span>
+        <span class="file-item-sub">${escapeHtml(msg.sender)} • ${formatFileBytes(msg.fileSize)} • ${msg.time || ''}</span>
+      </div>
+      <a class="btn-file-dl" href="${msg.dataUrl}" download="${escapeHtml(msg.fileName)}">📥 Guardar</a>
+    `;
+    listEl.prepend(item);
+  }
+
+  function appendFileTransfer(msg) {
+    if (isConnected) {
+      renderFileCardInto(ccdFileList, msg);
+      if (clientChatDrawer) clientChatDrawer.classList.remove('hidden');
+      if (tabCcdFiles) tabCcdFiles.click();
+    } else if (isHostMachine) {
+      renderFileCardInto(hswFileList, msg);
+      logHostSessionEvent('📁', `Archivo: ${msg.fileName} (${formatFileBytes(msg.fileSize)})`);
+      if (anydeskHostSessionModal) {
+        anydeskHostSessionModal.classList.remove('hidden');
+        anydeskHostSessionModal.classList.remove('minimized');
+      }
+      if (tabHswTransfer) tabHswTransfer.click();
+    }
+  }
+
+  function handleFileSelection(fileInputEl) {
+    if (!fileInputEl || !fileInputEl.files || fileInputEl.files.length === 0) return;
+    const file = fileInputEl.files[0];
+    if (file.size > 20 * 1024 * 1024) {
+      showNoticeModal('Archivo demasiado grande', 'Por favor selecciona un archivo menor a 20 MB para transferencia directa.', '📁');
+      fileInputEl.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const payload = {
+        type: 'file_transfer',
+        sender: isConnected ? detectDeviceName() : (hostInfo ? hostInfo.deviceName : 'Anfitrión'),
+        fileName: file.name,
+        fileSize: file.size,
+        dataUrl: reader.result,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      if (isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify(payload));
+      } else if (isHostMachine && hostWs && hostWs.readyState === WebSocket.OPEN) {
+        hostWs.send(JSON.stringify(payload));
+      }
+      appendFileTransfer({ ...payload, sender: 'Yo' });
+      fileInputEl.value = '';
+    };
+    reader.readAsDataURL(file);
+  }
+
+  if (btnHswSelectFile && hswFileInput) {
+    btnHswSelectFile.addEventListener('click', () => hswFileInput.click());
+    hswFileInput.addEventListener('change', () => handleFileSelection(hswFileInput));
+  }
+  if (btnCcdSelectFile && ccdFileInput) {
+    btnCcdSelectFile.addEventListener('click', () => ccdFileInput.click());
+    ccdFileInput.addEventListener('change', () => handleFileSelection(ccdFileInput));
   }
 
   // =============================================================
