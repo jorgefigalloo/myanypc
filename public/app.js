@@ -250,7 +250,7 @@
           hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
           tbHostName.textContent = hostInfo.deviceName || 'PC Anfitriona';
           hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
-          thisDeskPinVal.textContent = 'Cliente Remoto';
+          if (thisDeskPinVal) thisDeskPinVal.textContent = 'Cliente Remoto';
 
           // Adapt Card 1 Header & Label
           const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
@@ -641,7 +641,7 @@
   }
 
   // Request Consent from Host without Password
-  btnRequestConsent.addEventListener('click', () => {
+  if (btnRequestConsent) btnRequestConsent.addEventListener('click', () => {
     const profile = document.querySelector('input[name="permProfile"]:checked').value;
     activeProfile = profile;
 
@@ -752,7 +752,7 @@
   function resetClientButtons() {
     btnConnect.disabled = false;
     btnConnect.querySelector('.btn-text').textContent = '🚀 Conectar';
-    btnRequestConsent.disabled = false;
+    if (btnRequestConsent) btnRequestConsent.disabled = false;
   }
 
   function showAuthError(msg) {
@@ -1037,13 +1037,13 @@
     try {
       const res = await fetch('/api/settings/autostart');
       const data = await res.json();
-      if (toggleAutostart) toggleAutostart.checked = Boolean(data.enabled);
+      if (toggleAutostart) if (toggleAutostart) toggleAutostart.checked = Boolean(data.enabled);
       updateAutostartBadge(Boolean(data.enabled));
     } catch (e) {}
   }
 
   if (toggleAutostart) {
-    toggleAutostart.addEventListener('change', async () => {
+    if (toggleAutostart) toggleAutostart.addEventListener('change', async () => {
       try {
         const res = await fetch('/api/settings/autostart', {
           method: 'POST',
@@ -1068,7 +1068,8 @@
   };
 
   btnNavKeySettings.addEventListener('click', openSecModal);
-  btnOpenKeyModalCard.addEventListener('click', openSecModal);
+  if (btnOpenKeyModalCard) btnOpenKeyModalCard.addEventListener('click', openSecModal);
+  if (btnNavKeySettings) btnNavKeySettings.addEventListener('click', openSecModal);
 
   btnCloseSecurityModal.addEventListener('click', () => {
     securityModal.classList.add('hidden');
@@ -1126,7 +1127,7 @@
       const data = await res.json();
       if (res.ok) {
         tempPinDisplay.textContent = data.newPin;
-        thisDeskPinVal.textContent = data.newPin;
+        if (thisDeskPinVal) thisDeskPinVal.textContent = data.newPin;
         secSuccessMsg.textContent = '✅ Nuevo PIN de soporte: ' + data.newPin;
         secSuccessMsg.classList.remove('hidden');
       } else {
@@ -1291,6 +1292,17 @@
     });
   }
 
+  
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
   // Real-time Chat
   function appendChatMessage(msg) {
     if (!hswChatStream) return;
@@ -1413,9 +1425,10 @@
   }
 
   function renderRecentSessions() {
-    if (!recentCardsGrid) return;
+    const grid = document.getElementById('recentCardsGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
     const list = getRecentSessions();
-    recentCardsGrid.innerHTML = '';
 
     list.forEach(item => {
       const card = document.createElement('div');
@@ -1452,7 +1465,7 @@
         }
       });
 
-      recentCardsGrid.appendChild(card);
+      if (grid) grid.appendChild(card);
     });
   }
 
