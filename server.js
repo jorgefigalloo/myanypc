@@ -40,8 +40,8 @@ function getLocalIps() {
 // Native Screen Agent Management
 // -------------------------------------------------------------
 let isCapturing = false;
-let currentQuality = 60;
-let targetFps = 30;
+let currentQuality = 52;
+let targetFps = 35;
 let captureTimer = null;
 
 const agent = new AgentManager({
@@ -53,15 +53,23 @@ const agent = new AgentManager({
 agent.start();
 
 function requestFrame() {
-  if (!agent.isReady || isCapturing) return;
-  const activeClients = Array.from(wss.clients).filter((c) => c.isAuthenticated);
-  if (activeClients.length === 0) return;
+  if (!agent.isReady) return;
+  let hasReadyClient = false;
+  for (const c of wss.clients) {
+    if (c.readyState === 1 && c.isAuthenticated && (!c.permissions || c.permissions.display !== false)) {
+      if (c.bufferedAmount < 65536) {
+        hasReadyClient = true;
+        break;
+      }
+    }
+  }
+  if (!hasReadyClient) return;
   agent.requestFrame(currentQuality);
 }
 
 function startCaptureLoop() {
   if (captureTimer) clearInterval(captureTimer);
-  captureTimer = setInterval(requestFrame, 1000 / targetFps);
+  captureTimer = setInterval(requestFrame, Math.max(15, Math.floor(1000 / targetFps)));
 }
 startCaptureLoop();
 
@@ -147,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.2.0',
+        version: '3.3.0',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -310,15 +318,16 @@ const server = http.createServer((req, res) => {
         candidateUrls.push(`ws://${lan.ip}:${lan.port || 5050}`);
       }
       if (peer) {
-        if (peer.tunnelUrl) {
-          const cleanTunnel = peer.tunnelUrl.replace(/^http/i, 'ws');
-          if (!candidateUrls.includes(cleanTunnel)) candidateUrls.push(cleanTunnel);
-        }
         if (peer.lanIps && Array.isArray(peer.lanIps)) {
           for (const ip of peer.lanIps) {
+            if (String(ip).startsWith('192.168.56.')) continue;
             const lanUrl = `ws://${ip}:${peer.port || 5050}`;
             if (!candidateUrls.includes(lanUrl)) candidateUrls.push(lanUrl);
           }
+        }
+        if (peer.tunnelUrl) {
+          const cleanTunnel = peer.tunnelUrl.replace(/^http/i, 'ws');
+          if (!candidateUrls.includes(cleanTunnel)) candidateUrls.push(cleanTunnel);
         }
       }
 
@@ -378,14 +387,14 @@ const server = http.createServer((req, res) => {
 // -------------------------------------------------------------
 // WebSocket Realtime Stream & Control Server
 // -------------------------------------------------------------
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, perMessageDeflate: false });
 
 function broadcastFrame(frameBuffer) {
   for (const client of wss.clients) {
     if (client.readyState === 1 && client.isAuthenticated) {
       if (client.permissions && client.permissions.display === false) continue;
-      if (client.bufferedAmount < 500000) {
-        client.send(frameBuffer, { binary: true });
+      if (client.bufferedAmount < 65536) {
+        client.send(frameBuffer, { binary: true, compress: false });
       }
     }
   }
@@ -403,6 +412,9 @@ function broadcastToHostMonitors(messageObj, excludeWs = null) {
 const pendingConsentRequests = new Map();
 
 wss.on('connection', (ws, req) => {
+  if (req && req.socket && typeof req.socket.setNoDelay === 'function') {
+    req.socket.setNoDelay(true);
+  }
   const clientIp = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').replace('::ffff:', '');
   ws.isAuthenticated = false;
   ws.permissionProfile = 'full';
@@ -731,18 +743,22 @@ wss.on('connection', (ws, req) => {
         } else if (data.action === 'dblclick') {
           agent.sendInput(`DBLCLICK ${data.x || 0} ${data.y || 0}`);
         }
+        setTimeout(requestFrame, 12);
       } else if (data.type === 'mouse_down') {
         if (data.x !== undefined && data.y !== undefined) agent.sendInput(`MOVE ${data.x} ${data.y}`);
         agent.sendInput(`MDOWN ${data.btn || 0}`);
+        setTimeout(requestFrame, 12);
       } else if (data.type === 'mouse_up') {
         if (data.x !== undefined && data.y !== undefined) agent.sendInput(`MOVE ${data.x} ${data.y}`);
         agent.sendInput(`MUP ${data.btn || 0}`);
+        setTimeout(requestFrame, 12);
       }
       // Mouse Wheel
       else if (data.type === 'wheel') {
         const rawDelta = data.delta !== undefined ? data.delta : (data.deltaY || 0);
         const winDelta = rawDelta > 0 ? -120 : (rawDelta < 0 ? 120 : 0);
         if (winDelta !== 0) agent.sendInput(`WHEEL ${winDelta}`);
+        setTimeout(requestFrame, 12);
       }
       // Keyboard
       else if (data.type === 'key') {
@@ -751,10 +767,13 @@ wss.on('connection', (ws, req) => {
         } else if (data.action === 'up') {
           agent.sendInput(`KUP ${data.vk}`);
         }
+        setTimeout(requestFrame, 12);
       } else if (data.type === 'key_down') {
         agent.sendInput(`KDOWN ${data.vk}`);
+        setTimeout(requestFrame, 12);
       } else if (data.type === 'key_up') {
         agent.sendInput(`KUP ${data.vk}`);
+        setTimeout(requestFrame, 12);
       }
       // Text
       else if (data.type === 'text') {

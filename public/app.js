@@ -628,20 +628,30 @@
       if (!hasTunnelCandidate) {
         const cloudPeer = await lookupCloudPeerFromBrowser(inputClean);
         if (cloudPeer) {
-          if (cloudPeer.tunnelUrl) {
-            addCandidate(cloudPeer.tunnelUrl.replace(/^http/i, 'ws'));
-          }
           if (Array.isArray(cloudPeer.lanIps)) {
             for (const ip of cloudPeer.lanIps) {
               const cleanIp = typeof ip === 'string' ? ip : ip.address;
-              if (cleanIp) addCandidate(`ws://${cleanIp}:${cloudPeer.port || 5050}`);
+              if (cleanIp && !String(cleanIp).startsWith('192.168.56.')) {
+                addCandidate(`ws://${cleanIp}:${cloudPeer.port || 5050}`);
+              }
             }
+          }
+          if (cloudPeer.tunnelUrl) {
+            addCandidate(cloudPeer.tunnelUrl.replace(/^http/i, 'ws'));
           }
         }
       }
     }
 
     if (candidateUrls.length > 0) {
+      // If running over HTTP, always prioritize direct LAN (1-2ms latency) before Cloudflare Tunnel (150ms+ latency)
+      if (window.location.protocol !== 'https:') {
+        candidateUrls.sort((a, b) => {
+          const aIsTunnel = a.includes('trycloudflare.com') ? 1 : 0;
+          const bIsTunnel = b.includes('trycloudflare.com') ? 1 : 0;
+          return aIsTunnel - bIsTunnel;
+        });
+      }
       return { url: candidateUrls[0], candidateUrls };
     }
 
@@ -762,11 +772,13 @@
       };
 
       let wsAttempt = null;
+      const isLanCandidate = !currentUrl.includes('trycloudflare.com');
+      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 950 : 3500;
       const connectTimeout = setTimeout(() => {
         if (!opened && index + 1 < candidateUrls.length) {
           tryNext();
         }
-      }, 3200);
+      }, timeoutMs);
 
       try {
         wsAttempt = new WebSocket(currentUrl);
@@ -985,8 +997,8 @@
     clientWs.send(JSON.stringify({ type: 'ping', clientTime: performance.now(), time: performance.now() }));
     remoteCanvas.focus();
 
-    // Trigger initial frame capture
-    clientWs.send(JSON.stringify({ type: 'set_quality', quality: 60 }));
+    // Trigger initial frame capture with fast low-latency quality
+    clientWs.send(JSON.stringify({ type: 'set_quality', quality: 52 }));
   }
 
   function handleClientDisconnect() {
@@ -1118,28 +1130,62 @@
   renderSavedDevices();
 
   // =============================================================
-  // 5. Canvas Video Frame Decoding & Layout
+  // 5. Canvas Video Frame Decoding & Layout (Zero-Queue GPU Pipeline)
   // =============================================================
+  let isDecodingFrame = false;
+  let latestFrameBuffer = null;
+
   function handleFrameData(arrayBuffer) {
     const view = new DataView(arrayBuffer);
-    const magic = view.getUint8(0);
-    if (magic !== 0x01) return;
+    if (view.byteLength < 10 || view.getUint8(0) !== 0x01) return;
 
-    const jpegBytes = new Uint8Array(arrayBuffer, 9);
+    frameCount++;
+    totalBytesReceived += arrayBuffer.byteLength;
+    updateFpsAndBitrate();
+
+    // Always keep only the newest frame; drop any stale intermediate frame if GPU decoder is busy
+    latestFrameBuffer = arrayBuffer;
+    if (!isDecodingFrame) {
+      pumpNextFrame();
+    }
+  }
+
+  function pumpNextFrame() {
+    if (!latestFrameBuffer) {
+      isDecodingFrame = false;
+      return;
+    }
+    isDecodingFrame = true;
+    const buf = latestFrameBuffer;
+    latestFrameBuffer = null;
+
+    const jpegBytes = new Uint8Array(buf, 9);
     const blob = new Blob([jpegBytes], { type: 'image/jpeg' });
-    const imgUrl = URL.createObjectURL(blob);
 
-    const img = new Image();
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, remoteCanvas.width, remoteCanvas.height);
-      URL.revokeObjectURL(imgUrl);
-      loadingOverlay.classList.add('hidden');
-
-      frameCount++;
-      totalBytesReceived += arrayBuffer.byteLength;
-      updateFpsAndBitrate();
-    };
-    img.src = imgUrl;
+    if (typeof window.createImageBitmap === 'function') {
+      createImageBitmap(blob).then((bitmap) => {
+        ctx.drawImage(bitmap, 0, 0, remoteCanvas.width, remoteCanvas.height);
+        bitmap.close();
+        loadingOverlay.classList.add('hidden');
+        pumpNextFrame();
+      }).catch(() => {
+        pumpNextFrame();
+      });
+    } else {
+      const imgUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, remoteCanvas.width, remoteCanvas.height);
+        URL.revokeObjectURL(imgUrl);
+        loadingOverlay.classList.add('hidden');
+        pumpNextFrame();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(imgUrl);
+        pumpNextFrame();
+      };
+      img.src = imgUrl;
+    }
   }
 
   function updateFpsAndBitrate() {
@@ -1189,14 +1235,38 @@
   }
 
   let lastMoveTime = 0;
+  let lastSentX = -1;
+  let lastSentY = -1;
+  let pendingMoveTimer = null;
+
+  function flushMouseMove(x, y) {
+    if (!isConnected || !clientWs || clientWs.readyState !== WebSocket.OPEN) return;
+    if (clientWs.bufferedAmount > 32768) return;
+    if (x === lastSentX && y === lastSentY) return;
+    lastSentX = x;
+    lastSentY = y;
+    lastMoveTime = performance.now();
+    clientWs.send(JSON.stringify({ type: 'move', x, y }));
+  }
+
   remoteCanvas.addEventListener('mousemove', (e) => {
     if (!isConnected || activeProfile === 'view_only') return;
-    const now = performance.now();
-    if (now - lastMoveTime < 16) return; // 60Hz rate limit
-    lastMoveTime = now;
-
     const { x, y } = mapCoords(e.clientX, e.clientY);
-    clientWs.send(JSON.stringify({ type: 'move', x, y }));
+    if (x === lastSentX && y === lastSentY) return;
+
+    const now = performance.now();
+    if (now - lastMoveTime >= 12) {
+      if (pendingMoveTimer) {
+        clearTimeout(pendingMoveTimer);
+        pendingMoveTimer = null;
+      }
+      flushMouseMove(x, y);
+    } else if (!pendingMoveTimer) {
+      pendingMoveTimer = setTimeout(() => {
+        pendingMoveTimer = null;
+        flushMouseMove(x, y);
+      }, 12);
+    }
   });
 
   remoteCanvas.addEventListener('mousedown', (e) => {

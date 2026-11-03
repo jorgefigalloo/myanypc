@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
@@ -24,14 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("2.9.5.0")]
-[assembly: AssemblyFileVersion("2.9.5.0")]
-[assembly: AssemblyInformationalVersion("2.9.5 Enterprise")]
+[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyFileVersion("3.3.0.0")]
+[assembly: AssemblyInformationalVersion("3.3.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
+        public const string AppVersion = "3.3.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -51,12 +53,23 @@ namespace AnyPCApp
                 return;
             }
 
+            // If an older server version (e.g. v2.9.4) is still running on port 5050, kill it first!
+            if (IsPortOpen("127.0.0.1", DefaultPort) && !IsRunningServerCurrent(DefaultPort))
+            {
+                KillOldServerProcesses(DefaultPort);
+                for (int i = 0; i < 15; i++)
+                {
+                    Thread.Sleep(100);
+                    if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
+                }
+            }
+
             EnsureRuntimeExtracted();
 
             if (!IsPortOpen("127.0.0.1", DefaultPort))
             {
                 StartBackgroundServer();
-                for (int i = 0; i < 35; i++)
+                for (int i = 0; i < 40; i++)
                 {
                     Thread.Sleep(100);
                     if (IsPortOpen("127.0.0.1", DefaultPort)) break;
@@ -64,6 +77,67 @@ namespace AnyPCApp
             }
 
             LaunchAppWindow();
+        }
+
+        static bool IsRunningServerCurrent(int port)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/info");
+                req.Method = "GET";
+                req.Timeout = 1500;
+                using (WebResponse resp = req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    return body.Contains("\"version\":\"" + AppVersion + "\"") || body.Contains("\"version\": \"" + AppVersion + "\"");
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static void KillOldServerProcesses(int port)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("netstat", "-ano")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true
+                };
+                using (Process p = Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(2000);
+                    int myPid = Process.GetCurrentProcess().Id;
+                    foreach (string line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (line.Contains(":" + port + " ") && line.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            string[] parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                            int pid;
+                            if (parts.Length > 0 && int.TryParse(parts[parts.Length - 1], out pid) && pid > 0 && pid != myPid)
+                            {
+                                try { Process.GetProcessById(pid).Kill(); } catch { }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                foreach (Process proc in Process.GetProcessesByName("NovaDeskAgent"))
+                {
+                    try { proc.Kill(); } catch { }
+                }
+            }
+            catch { }
         }
 
         static void EnsureRuntimeExtracted()
@@ -78,7 +152,7 @@ namespace AnyPCApp
                 {
                     if (resStream != null)
                     {
-                        string zipPath = Path.Combine(AppDataRoot, "engine_v295.zip");
+                        string zipPath = Path.Combine(AppDataRoot, "engine_v300.zip");
                         using (FileStream fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
                         {
                             resStream.CopyTo(fs);
@@ -147,7 +221,10 @@ namespace AnyPCApp
         static void StartBackgroundServer()
         {
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
-            string workDir = File.Exists(Path.Combine(appDir, "server.js")) ? appDir : RuntimeDir;
+            // Only use appDir if it is the active developer git repo; otherwise always use RuntimeDir
+            // so old files sitting in a user's Downloads folder are never executed by mistake!
+            bool isDevRepo = Directory.Exists(Path.Combine(appDir, ".git")) && File.Exists(Path.Combine(appDir, "server.js"));
+            string workDir = isDevRepo ? appDir : RuntimeDir;
 
             if (HasNodeJs() && File.Exists(Path.Combine(workDir, "server.js")))
             {
@@ -188,7 +265,7 @@ namespace AnyPCApp
 
         static void LaunchAppWindow()
         {
-            string url = "http://localhost:" + DefaultPort + "/index.html?v=2.9.5";
+            string url = "http://localhost:" + DefaultPort + "/index.html?v=" + AppVersion;
             string[] browserCandidates = new[]
             {
                 @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -291,9 +368,15 @@ namespace AnyPCApp
             public bool IsHostMonitor;
             public bool IsAuthenticated;
             public string PermissionProfile = "full";
+            public bool AllowInput = true;
+            public bool AllowClipboard = true;
+            public bool AllowFiles = true;
+            public bool AllowShortcuts = true;
+            public bool AllowDisplay = true;
             public string ClientName = "Cliente Remoto";
             public string ClientDeviceId = "ANYPC-REMOTE";
             public string RequestId;
+            public int IsSendingFrame = 0;
             public readonly object WriteLock = new object();
 
             public void SendText(string text)
@@ -303,7 +386,12 @@ namespace AnyPCApp
 
             public void SendBinary(byte[] data)
             {
-                SendFrame(0x82, data);
+                if (Interlocked.CompareExchange(ref IsSendingFrame, 1, 0) != 0) return;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { SendFrame(0x82, data); }
+                    finally { Interlocked.Exchange(ref IsSendingFrame, 0); }
+                });
             }
 
             private void SendFrame(byte opcode, byte[] payload)
@@ -373,9 +461,11 @@ namespace AnyPCApp
 
             Thread cloudHeartbeat = new Thread(() =>
             {
+                Thread.Sleep(8000);
+                PublishToCloud();
                 while (true)
                 {
-                    Thread.Sleep(120000);
+                    Thread.Sleep(60000);
                     PublishToCloud();
                 }
             }) { IsBackground = true };
@@ -483,6 +573,11 @@ namespace AnyPCApp
             return list;
         }
 
+        static long UnixTimeMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
         static string NormalizeId(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return "";
@@ -509,14 +604,14 @@ namespace AnyPCApp
                         { "localUrl", ips.Count > 0 ? "http://" + ips[0] + ":" + serverPort : "" },
                         { "lanIps", ips },
                         { "port", serverPort },
-                        { "ts", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                        { "ts", UnixTimeMs() }
                     };
 
                     byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
                     HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
                     req.Method = "POST";
                     req.ContentType = "text/plain; charset=utf-8";
-                    req.Timeout = 5000;
+                    req.Timeout = 8000;
                     using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
                     using (WebResponse resp = req.GetResponse()) { }
                 }
@@ -531,15 +626,16 @@ namespace AnyPCApp
                 string clean = NormalizeId(queryId);
                 if (string.IsNullOrEmpty(clean)) return null;
 
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=12h");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=30m");
                 req.Method = "GET";
-                req.Timeout = 4500;
+                req.Timeout = 8000;
                 using (WebResponse resp = req.GetResponse())
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
                     string body = sr.ReadToEnd();
                     string[] lines = body.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                     Dictionary<string, object> newest = null;
+                    Dictionary<string, object> newestWithTunnel = null;
                     foreach (string line in lines)
                     {
                         try
@@ -548,12 +644,17 @@ namespace AnyPCApp
                             if (evt != null && evt.ContainsKey("message") && evt["message"] != null)
                             {
                                 var msgObj = json.Deserialize<Dictionary<string, object>>(evt["message"].ToString());
-                                if (msgObj != null && msgObj.ContainsKey("id")) newest = msgObj;
+                                if (msgObj != null && msgObj.ContainsKey("id"))
+                                {
+                                    newest = msgObj;
+                                    if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
+                                        newestWithTunnel = msgObj;
+                                }
                             }
                         }
                         catch { }
                     }
-                    return newest;
+                    return newestWithTunnel ?? newest;
                 }
             }
             catch
@@ -627,7 +728,7 @@ namespace AnyPCApp
                                         { "ip", remoteEp.Address.ToString() },
                                         { "port", pkt.ContainsKey("port") ? pkt["port"] : 5050 },
                                         { "screen", pkt.ContainsKey("screen") ? pkt["screen"].ToString() : "" },
-                                        { "lastSeen", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                                        { "lastSeen", UnixTimeMs() }
                                     };
                                 }
                             }
@@ -698,14 +799,36 @@ namespace AnyPCApp
             });
         }
 
+        static IntPtr sharedDesktopHandle = IntPtr.Zero;
+        static Bitmap reusableScreenBmp = null;
+        static Graphics reusableScreenGfx = null;
+        static Bitmap reusableScaledBmp = null;
+        static Graphics reusableScaledGfx = null;
+        static int cachedW = 0, cachedH = 0, cachedOutW = 0, cachedOutH = 0;
+        static readonly MemoryStream reusableMs = new MemoryStream(131072);
+        static readonly EncoderParameters reusableEp = new EncoderParameters(1);
+
+        static void AttachDesktopOnce()
+        {
+            try
+            {
+                if (sharedDesktopHandle == IntPtr.Zero)
+                    sharedDesktopHandle = OpenDesktop("Default", 0, false, 0x10000000);
+                if (sharedDesktopHandle != IntPtr.Zero)
+                    SetThreadDesktop(sharedDesktopHandle);
+            }
+            catch { }
+        }
+
         static void CaptureLoop()
         {
+            AttachDesktopOnce();
             while (true)
             {
-                int delay = Math.Max(16, 1000 / Math.Max(5, Math.Min(60, targetFps)));
+                int delay = Math.Max(15, 1000 / Math.Max(5, Math.Min(60, targetFps)));
                 try
                 {
-                    var authed = clients.Values.Where(c => c.IsAuthenticated).ToList();
+                    var authed = clients.Values.Where(c => c.IsAuthenticated && c.AllowDisplay && c.IsSendingFrame == 0).ToList();
                     if (authed.Count > 0)
                     {
                         byte[] jpeg = CaptureScreenJpeg(currentQuality);
@@ -713,7 +836,7 @@ namespace AnyPCApp
                         {
                             byte[] frame = new byte[9 + jpeg.Length];
                             frame[0] = 0x01;
-                            byte[] tsBytes = BitConverter.GetBytes(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                            byte[] tsBytes = BitConverter.GetBytes(UnixTimeMs());
                             Buffer.BlockCopy(tsBytes, 0, frame, 1, 8);
                             Buffer.BlockCopy(jpeg, 0, frame, 9, jpeg.Length);
 
@@ -728,54 +851,59 @@ namespace AnyPCApp
 
         static byte[] CaptureScreenJpeg(int quality)
         {
-            try
-            {
-                IntPtr hDesk = OpenDesktop("Default", 0, false, 0x10000000);
-                if (hDesk != IntPtr.Zero) SetThreadDesktop(hDesk);
-            }
-            catch { }
-
             int w = GetSystemMetrics(0);
             int h = GetSystemMetrics(1);
-            IntPtr hdcScreen = IntPtr.Zero, hdcMem = IntPtr.Zero, hBitmap = IntPtr.Zero, hOld = IntPtr.Zero;
+            if (w <= 0 || h <= 0) return null;
+
+            int maxW = quality >= 80 ? w : 1280;
+            int outW = w > maxW ? maxW : w;
+            int outH = w > maxW ? (int)Math.Round((double)h * maxW / w) : h;
+
             try
             {
-                hdcScreen = GetDC(IntPtr.Zero);
-                hdcMem = CreateCompatibleDC(hdcScreen);
-                hBitmap = CreateCompatibleBitmap(hdcScreen, w, h);
-                hOld = SelectObject(hdcMem, hBitmap);
-                BitBlt(hdcMem, 0, 0, w, h, hdcScreen, 0, 0, 0x00CC0020);
-
-                try
+                if (reusableScreenBmp == null || cachedW != w || cachedH != h)
                 {
-                    CURSORINFO ci = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
-                    if (GetCursorInfo(out ci) && ci.flags == 1)
-                        DrawIcon(hdcMem, ci.ptScreenPos.x, ci.ptScreenPos.y, ci.hCursor);
+                    if (reusableScreenGfx != null) reusableScreenGfx.Dispose();
+                    if (reusableScreenBmp != null) reusableScreenBmp.Dispose();
+                    reusableScreenBmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+                    reusableScreenGfx = Graphics.FromImage(reusableScreenBmp);
+                    cachedW = w;
+                    cachedH = h;
                 }
-                catch { }
 
-                using (Bitmap bmp = Image.FromHbitmap(hBitmap))
-                using (MemoryStream ms = new MemoryStream())
+                reusableScreenGfx.CopyFromScreen(0, 0, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+
+                Bitmap targetBmp = reusableScreenBmp;
+                if (outW != w || outH != h)
                 {
-                    EncoderParameters ep = new EncoderParameters(1);
-                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
-                    bmp.Save(ms, jpegEncoder, ep);
-                    return ms.ToArray();
+                    if (reusableScaledBmp == null || cachedOutW != outW || cachedOutH != outH)
+                    {
+                        if (reusableScaledGfx != null) reusableScaledGfx.Dispose();
+                        if (reusableScaledBmp != null) reusableScaledBmp.Dispose();
+                        reusableScaledBmp = new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
+                        reusableScaledGfx = Graphics.FromImage(reusableScaledBmp);
+                        reusableScaledGfx.CompositingMode = CompositingMode.SourceCopy;
+                        reusableScaledGfx.CompositingQuality = CompositingQuality.HighSpeed;
+                        reusableScaledGfx.InterpolationMode = InterpolationMode.Bilinear;
+                        reusableScaledGfx.SmoothingMode = SmoothingMode.None;
+                        reusableScaledGfx.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+                        cachedOutW = outW;
+                        cachedOutH = outH;
+                    }
+                    reusableScaledGfx.DrawImage(reusableScreenBmp, 0, 0, outW, outH);
+                    targetBmp = reusableScaledBmp;
                 }
+
+                reusableMs.Position = 0;
+                reusableMs.SetLength(0);
+                reusableEp.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+                targetBmp.Save(reusableMs, jpegEncoder, reusableEp);
+                return reusableMs.ToArray();
             }
             catch
             {
+                AttachDesktopOnce();
                 return null;
-            }
-            finally
-            {
-                if (hBitmap != IntPtr.Zero)
-                {
-                    if (hdcMem != IntPtr.Zero && hOld != IntPtr.Zero) SelectObject(hdcMem, hOld);
-                    DeleteObject(hBitmap);
-                }
-                if (hdcMem != IntPtr.Zero) DeleteDC(hdcMem);
-                if (hdcScreen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, hdcScreen);
             }
         }
 
@@ -783,6 +911,7 @@ namespace AnyPCApp
         {
             try
             {
+                tcp.NoDelay = true;
                 NetworkStream stream = tcp.GetStream();
                 string remoteIp = ((IPEndPoint)tcp.Client.RemoteEndPoint).Address.ToString();
 
@@ -891,6 +1020,7 @@ namespace AnyPCApp
             {
                 WriteJsonResponse(stream, 200, new Dictionary<string, object>
                 {
+                    { "version", Program.AppVersion },
                     { "deviceId", deviceId },
                     { "deviceName", deviceName },
                     { "platform", "win32" },
@@ -982,7 +1112,7 @@ namespace AnyPCApp
 
             if (urlPath == "/api/lan_peers" && method == "GET")
             {
-                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                long now = UnixTimeMs();
                 var active = lanPeers.Values.Where(p => now - Convert.ToInt64(p["lastSeen"]) < 15000).ToList();
                 WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "peers", active } });
                 return;
@@ -995,29 +1125,47 @@ namespace AnyPCApp
                 if (qIdx >= 0) qId = Uri.UnescapeDataString(fullUrl.Substring(qIdx + 3).Split('&')[0]);
                 string clean = NormalizeId(qId);
 
+                List<string> candidateUrls = new List<string>();
                 Dictionary<string, object> lanPeer;
-                if (lanPeers.TryGetValue(clean, out lanPeer) && (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Convert.ToInt64(lanPeer["lastSeen"]) < 15000))
+                if (lanPeers.TryGetValue(clean, out lanPeer) && (UnixTimeMs() - Convert.ToInt64(lanPeer["lastSeen"]) < 15000))
                 {
-                    WriteJsonResponse(stream, 200, new Dictionary<string, object>
-                    {
-                        { "found", true },
-                        { "type", "lan" },
-                        { "peer", lanPeer },
-                        { "url", "ws://" + lanPeer["ip"] + ":" + lanPeer["port"] }
-                    });
-                    return;
+                    candidateUrls.Add("ws://" + lanPeer["ip"] + ":" + lanPeer["port"]);
                 }
 
                 var cloudPeer = LookupCloudPeer(clean);
                 if (cloudPeer != null)
                 {
+                    if (cloudPeer.ContainsKey("lanIps") && cloudPeer["lanIps"] is System.Collections.IEnumerable)
+                    {
+                        int cPort = cloudPeer.ContainsKey("port") && cloudPeer["port"] != null ? Convert.ToInt32(cloudPeer["port"]) : 5050;
+                        foreach (object ipObj in (System.Collections.IEnumerable)cloudPeer["lanIps"])
+                        {
+                            if (ipObj != null && !ipObj.ToString().StartsWith("192.168.56."))
+                            {
+                                string lUrl = "ws://" + ipObj.ToString() + ":" + cPort;
+                                if (!candidateUrls.Contains(lUrl)) candidateUrls.Add(lUrl);
+                            }
+                        }
+                    }
                     string tUrl = cloudPeer.ContainsKey("tunnelUrl") && cloudPeer["tunnelUrl"] != null ? cloudPeer["tunnelUrl"].ToString() : "";
                     if (!string.IsNullOrEmpty(tUrl))
                     {
                         string wsUrl = Regex.Replace(tUrl, "^http", "ws", RegexOptions.IgnoreCase);
-                        WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "found", true }, { "type", "wan" }, { "peer", cloudPeer }, { "url", wsUrl } });
-                        return;
+                        if (!candidateUrls.Contains(wsUrl)) candidateUrls.Add(wsUrl);
                     }
+                }
+
+                if (candidateUrls.Count > 0)
+                {
+                    WriteJsonResponse(stream, 200, new Dictionary<string, object>
+                    {
+                        { "found", true },
+                        { "type", lanPeer != null ? "lan" : "wan" },
+                        { "peer", (object)cloudPeer ?? lanPeer },
+                        { "url", candidateUrls[0] },
+                        { "candidateUrls", candidateUrls }
+                    });
+                    return;
                 }
 
                 WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "found", false } });
@@ -1108,7 +1256,7 @@ namespace AnyPCApp
                         for (int i = 0; i < 4; i++) mask[i] = (byte)stream.ReadByte();
                     }
 
-                    if (payloadLen > 1048576) break;
+                    if (payloadLen > 30000000) break;
                     byte[] payload = new byte[payloadLen];
                     int read = 0;
                     while (read < payloadLen)
@@ -1308,6 +1456,64 @@ namespace AnyPCApp
                 return;
             }
 
+            if (type == "update_permissions" && ws.IsLocal && ws.IsHostMonitor)
+            {
+                var perms = data.ContainsKey("permissions") && data["permissions"] is Dictionary<string, object>
+                    ? (Dictionary<string, object>)data["permissions"]
+                    : new Dictionary<string, object>();
+                string prof = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
+                foreach (var c in clients.Values)
+                {
+                    if (c.IsAuthenticated && !c.IsHostMonitor)
+                    {
+                        c.PermissionProfile = prof;
+                        if (perms.ContainsKey("input")) c.AllowInput = Convert.ToBoolean(perms["input"]);
+                        if (perms.ContainsKey("clipboard")) c.AllowClipboard = Convert.ToBoolean(perms["clipboard"]);
+                        if (perms.ContainsKey("files")) c.AllowFiles = Convert.ToBoolean(perms["files"]);
+                        if (perms.ContainsKey("shortcuts")) c.AllowShortcuts = Convert.ToBoolean(perms["shortcuts"]);
+                        if (perms.ContainsKey("display")) c.AllowDisplay = Convert.ToBoolean(perms["display"]);
+                        c.SendText(json.Serialize(new Dictionary<string, object>
+                        {
+                            { "type", "permissions_updated" },
+                            { "profile", c.PermissionProfile },
+                            { "permissions", new Dictionary<string, bool>
+                                {
+                                    { "input", c.AllowInput },
+                                    { "clipboard", c.AllowClipboard },
+                                    { "files", c.AllowFiles },
+                                    { "shortcuts", c.AllowShortcuts },
+                                    { "display", c.AllowDisplay }
+                                }
+                            }
+                        }));
+                    }
+                }
+                return;
+            }
+
+            if (type == "file_transfer")
+            {
+                if (!ws.IsHostMonitor && (!ws.IsAuthenticated || !ws.AllowFiles))
+                {
+                    ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "file_transfer_blocked" }, { "error", "El anfitrión ha desactivado la transferencia de archivos." } }));
+                    return;
+                }
+                string fileMsg = json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "file_transfer" },
+                    { "sender", data.ContainsKey("sender") ? data["sender"].ToString() : "Usuario" },
+                    { "fileName", data.ContainsKey("fileName") ? data["fileName"].ToString() : "archivo" },
+                    { "fileSize", data.ContainsKey("fileSize") ? data["fileSize"] : 0 },
+                    { "dataUrl", data.ContainsKey("dataUrl") ? data["dataUrl"].ToString() : "" },
+                    { "time", DateTime.Now.ToString("HH:mm") }
+                });
+                foreach (var c in clients.Values)
+                {
+                    if (c.Id != ws.Id && (c.IsHostMonitor || c.IsAuthenticated)) c.SendText(fileMsg);
+                }
+                return;
+            }
+
             if (type == "ping")
             {
                 ws.SendText(json.Serialize(new Dictionary<string, object>
@@ -1318,7 +1524,35 @@ namespace AnyPCApp
                 return;
             }
 
-            if (!ws.IsAuthenticated || ws.PermissionProfile == "view_only") return;
+            if (!ws.IsAuthenticated) return;
+
+            if (type == "text" && data.ContainsKey("text"))
+            {
+                if (!ws.AllowClipboard) return;
+                System.Windows.Forms.SendKeys.SendWait(data["text"].ToString());
+                return;
+            }
+            else if (type == "shortcut")
+            {
+                if (!ws.AllowShortcuts) return;
+                string sc = (data.ContainsKey("action") ? data["action"].ToString() : (data.ContainsKey("name") ? data["name"].ToString() : "")).ToLowerInvariant();
+                if (sc == "lock") LockWorkStation();
+                else if (sc == "taskmgr") Process.Start("taskmgr.exe");
+                return;
+            }
+            else if (type == "set_quality" && data.ContainsKey("quality"))
+            {
+                currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
+                return;
+            }
+            else if (type == "settings")
+            {
+                if (data.ContainsKey("quality")) currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
+                if (data.ContainsKey("fps")) targetFps = Math.Max(5, Math.Min(60, Convert.ToInt32(data["fps"])));
+                return;
+            }
+
+            if (ws.PermissionProfile == "view_only" || !ws.AllowInput) return;
 
             if (type == "move" || type == "mouse_move")
             {

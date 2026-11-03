@@ -104,7 +104,7 @@ class AgentManager {
       this.isCapturing = true;
       this.agentProcess.stdin.write('CAP ' + quality + '\n');
       if (this.captureWatchdog) clearTimeout(this.captureWatchdog);
-      this.captureWatchdog = setTimeout(() => { this.isCapturing = false; }, 400);
+      this.captureWatchdog = setTimeout(() => { this.isCapturing = false; }, 120);
     } catch (e) {
       this.isCapturing = false;
     }

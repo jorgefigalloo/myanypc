@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
@@ -24,15 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.2.0.0")]
-[assembly: AssemblyFileVersion("3.2.0.0")]
-[assembly: AssemblyInformationalVersion("3.2.0 Enterprise")]
+[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyFileVersion("3.3.0.0")]
+[assembly: AssemblyInformationalVersion("3.3.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.2.0";
+        public const string AppVersion = "3.3.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -375,6 +376,7 @@ namespace AnyPCApp
             public string ClientName = "Cliente Remoto";
             public string ClientDeviceId = "ANYPC-REMOTE";
             public string RequestId;
+            public int IsSendingFrame = 0;
             public readonly object WriteLock = new object();
 
             public void SendText(string text)
@@ -384,7 +386,12 @@ namespace AnyPCApp
 
             public void SendBinary(byte[] data)
             {
-                SendFrame(0x82, data);
+                if (Interlocked.CompareExchange(ref IsSendingFrame, 1, 0) != 0) return;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { SendFrame(0x82, data); }
+                    finally { Interlocked.Exchange(ref IsSendingFrame, 0); }
+                });
             }
 
             private void SendFrame(byte opcode, byte[] payload)
@@ -792,14 +799,36 @@ namespace AnyPCApp
             });
         }
 
+        static IntPtr sharedDesktopHandle = IntPtr.Zero;
+        static Bitmap reusableScreenBmp = null;
+        static Graphics reusableScreenGfx = null;
+        static Bitmap reusableScaledBmp = null;
+        static Graphics reusableScaledGfx = null;
+        static int cachedW = 0, cachedH = 0, cachedOutW = 0, cachedOutH = 0;
+        static readonly MemoryStream reusableMs = new MemoryStream(131072);
+        static readonly EncoderParameters reusableEp = new EncoderParameters(1);
+
+        static void AttachDesktopOnce()
+        {
+            try
+            {
+                if (sharedDesktopHandle == IntPtr.Zero)
+                    sharedDesktopHandle = OpenDesktop("Default", 0, false, 0x10000000);
+                if (sharedDesktopHandle != IntPtr.Zero)
+                    SetThreadDesktop(sharedDesktopHandle);
+            }
+            catch { }
+        }
+
         static void CaptureLoop()
         {
+            AttachDesktopOnce();
             while (true)
             {
-                int delay = Math.Max(16, 1000 / Math.Max(5, Math.Min(60, targetFps)));
+                int delay = Math.Max(15, 1000 / Math.Max(5, Math.Min(60, targetFps)));
                 try
                 {
-                    var authed = clients.Values.Where(c => c.IsAuthenticated && c.AllowDisplay).ToList();
+                    var authed = clients.Values.Where(c => c.IsAuthenticated && c.AllowDisplay && c.IsSendingFrame == 0).ToList();
                     if (authed.Count > 0)
                     {
                         byte[] jpeg = CaptureScreenJpeg(currentQuality);
@@ -822,54 +851,59 @@ namespace AnyPCApp
 
         static byte[] CaptureScreenJpeg(int quality)
         {
-            try
-            {
-                IntPtr hDesk = OpenDesktop("Default", 0, false, 0x10000000);
-                if (hDesk != IntPtr.Zero) SetThreadDesktop(hDesk);
-            }
-            catch { }
-
             int w = GetSystemMetrics(0);
             int h = GetSystemMetrics(1);
-            IntPtr hdcScreen = IntPtr.Zero, hdcMem = IntPtr.Zero, hBitmap = IntPtr.Zero, hOld = IntPtr.Zero;
+            if (w <= 0 || h <= 0) return null;
+
+            int maxW = quality >= 80 ? w : 1280;
+            int outW = w > maxW ? maxW : w;
+            int outH = w > maxW ? (int)Math.Round((double)h * maxW / w) : h;
+
             try
             {
-                hdcScreen = GetDC(IntPtr.Zero);
-                hdcMem = CreateCompatibleDC(hdcScreen);
-                hBitmap = CreateCompatibleBitmap(hdcScreen, w, h);
-                hOld = SelectObject(hdcMem, hBitmap);
-                BitBlt(hdcMem, 0, 0, w, h, hdcScreen, 0, 0, 0x00CC0020);
-
-                try
+                if (reusableScreenBmp == null || cachedW != w || cachedH != h)
                 {
-                    CURSORINFO ci = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
-                    if (GetCursorInfo(out ci) && ci.flags == 1)
-                        DrawIcon(hdcMem, ci.ptScreenPos.x, ci.ptScreenPos.y, ci.hCursor);
+                    if (reusableScreenGfx != null) reusableScreenGfx.Dispose();
+                    if (reusableScreenBmp != null) reusableScreenBmp.Dispose();
+                    reusableScreenBmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+                    reusableScreenGfx = Graphics.FromImage(reusableScreenBmp);
+                    cachedW = w;
+                    cachedH = h;
                 }
-                catch { }
 
-                using (Bitmap bmp = Image.FromHbitmap(hBitmap))
-                using (MemoryStream ms = new MemoryStream())
+                reusableScreenGfx.CopyFromScreen(0, 0, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+
+                Bitmap targetBmp = reusableScreenBmp;
+                if (outW != w || outH != h)
                 {
-                    EncoderParameters ep = new EncoderParameters(1);
-                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
-                    bmp.Save(ms, jpegEncoder, ep);
-                    return ms.ToArray();
+                    if (reusableScaledBmp == null || cachedOutW != outW || cachedOutH != outH)
+                    {
+                        if (reusableScaledGfx != null) reusableScaledGfx.Dispose();
+                        if (reusableScaledBmp != null) reusableScaledBmp.Dispose();
+                        reusableScaledBmp = new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
+                        reusableScaledGfx = Graphics.FromImage(reusableScaledBmp);
+                        reusableScaledGfx.CompositingMode = CompositingMode.SourceCopy;
+                        reusableScaledGfx.CompositingQuality = CompositingQuality.HighSpeed;
+                        reusableScaledGfx.InterpolationMode = InterpolationMode.Bilinear;
+                        reusableScaledGfx.SmoothingMode = SmoothingMode.None;
+                        reusableScaledGfx.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+                        cachedOutW = outW;
+                        cachedOutH = outH;
+                    }
+                    reusableScaledGfx.DrawImage(reusableScreenBmp, 0, 0, outW, outH);
+                    targetBmp = reusableScaledBmp;
                 }
+
+                reusableMs.Position = 0;
+                reusableMs.SetLength(0);
+                reusableEp.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+                targetBmp.Save(reusableMs, jpegEncoder, reusableEp);
+                return reusableMs.ToArray();
             }
             catch
             {
+                AttachDesktopOnce();
                 return null;
-            }
-            finally
-            {
-                if (hBitmap != IntPtr.Zero)
-                {
-                    if (hdcMem != IntPtr.Zero && hOld != IntPtr.Zero) SelectObject(hdcMem, hOld);
-                    DeleteObject(hBitmap);
-                }
-                if (hdcMem != IntPtr.Zero) DeleteDC(hdcMem);
-                if (hdcScreen != IntPtr.Zero) ReleaseDC(IntPtr.Zero, hdcScreen);
             }
         }
 
@@ -877,6 +911,7 @@ namespace AnyPCApp
         {
             try
             {
+                tcp.NoDelay = true;
                 NetworkStream stream = tcp.GetStream();
                 string remoteIp = ((IPEndPoint)tcp.Client.RemoteEndPoint).Address.ToString();
 
@@ -1100,23 +1135,23 @@ namespace AnyPCApp
                 var cloudPeer = LookupCloudPeer(clean);
                 if (cloudPeer != null)
                 {
-                    string tUrl = cloudPeer.ContainsKey("tunnelUrl") && cloudPeer["tunnelUrl"] != null ? cloudPeer["tunnelUrl"].ToString() : "";
-                    if (!string.IsNullOrEmpty(tUrl))
-                    {
-                        string wsUrl = Regex.Replace(tUrl, "^http", "ws", RegexOptions.IgnoreCase);
-                        if (!candidateUrls.Contains(wsUrl)) candidateUrls.Add(wsUrl);
-                    }
                     if (cloudPeer.ContainsKey("lanIps") && cloudPeer["lanIps"] is System.Collections.IEnumerable)
                     {
                         int cPort = cloudPeer.ContainsKey("port") && cloudPeer["port"] != null ? Convert.ToInt32(cloudPeer["port"]) : 5050;
                         foreach (object ipObj in (System.Collections.IEnumerable)cloudPeer["lanIps"])
                         {
-                            if (ipObj != null)
+                            if (ipObj != null && !ipObj.ToString().StartsWith("192.168.56."))
                             {
                                 string lUrl = "ws://" + ipObj.ToString() + ":" + cPort;
                                 if (!candidateUrls.Contains(lUrl)) candidateUrls.Add(lUrl);
                             }
                         }
+                    }
+                    string tUrl = cloudPeer.ContainsKey("tunnelUrl") && cloudPeer["tunnelUrl"] != null ? cloudPeer["tunnelUrl"].ToString() : "";
+                    if (!string.IsNullOrEmpty(tUrl))
+                    {
+                        string wsUrl = Regex.Replace(tUrl, "^http", "ws", RegexOptions.IgnoreCase);
+                        if (!candidateUrls.Contains(wsUrl)) candidateUrls.Add(wsUrl);
                     }
                 }
 
