@@ -158,15 +158,17 @@ const server = http.createServer((req, res) => {
         return;
       }
 
-      const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
-      const isPinValid = data.currentKey === config.temporaryPin;
-
-      if (!isMasterValid && !isPinValid) {
-        security.recordAttempt(clientIp, false);
-        security.logAudit('PASSWORD_CHANGE_FAILED', clientIp, { reason: 'Credencial actual inválida' });
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'La clave actual o PIN ingresado es incorrecto.' }));
-        return;
+      const hasExisting = Boolean(config.passwordHash);
+      if (hasExisting) {
+        const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
+        const isPinValid = Boolean(config.temporaryPin && data.currentKey === config.temporaryPin);
+        if (!isMasterValid && !isPinValid) {
+          security.recordAttempt(clientIp, false);
+          security.logAudit('PASSWORD_CHANGE_FAILED', clientIp, { reason: 'Credencial actual inválida' });
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'La clave actual ingresada es incorrecta.' }));
+          return;
+        }
       }
 
       if (!data.newPassword || data.newPassword.length < 6) {

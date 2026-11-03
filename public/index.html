@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC - Escritorio Remoto Web de Ultra Baja Latencia</title>
+  <title>AnyPC Enterprise v2.9.4 - Control Remoto Web</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -27,7 +27,7 @@
       </div>
       <div class="brand-text">
         <span class="brand-name">AnyPC</span>
-        <span class="brand-version">v2.9 Enterprise</span>
+        <span class="brand-version">v2.9.4 Enterprise</span>
       </div>
     </div>
 
@@ -131,19 +131,16 @@
             <span class="meta-val" id="hostResVal">1366 x 768 px</span>
           </div>
           <div class="meta-item">
-            <span class="meta-label">PIN Temporal:</span>
-            <span class="meta-val code-font highlight" id="thisDeskPinVal">275984</span>
+            <span class="meta-label">Modo de Acceso:</span>
+            <span class="meta-val text-green" id="accessSecurityVal">🛡️ Confirmación en Pantalla</span>
           </div>
           <div class="meta-item">
-            <span class="meta-label">Acceso no presencial:</span>
-            <span class="meta-val text-green">? Clave maestra activa</span>
+            <span class="meta-label">Acceso No Presencial:</span>
+            <span class="meta-val text-muted" id="unattendedAccessVal">⚪ Sin clave (Desactivado)</span>
           </div>
         </div>
-
         <div class="desk-card-footer">
-          <button type="button" id="btnOpenKeyModalCard" class="btn-secondary-link">
-            ⚙️ Gestionar Clave Maestra y PIN
-          </button>
+          <button type="button" id="btnOpenKeyModalCard" class="btn-secondary-link">⚙️ Configurar Clave de Acceso No Presencial</button>
         </div>
       </section>
 
@@ -182,33 +179,36 @@
             <span class="field-hint">Ingresa el código que aparece en la pantalla de la otra Laptop (ej: <strong>ANYPC-870-997</strong>)</span>
           </div>
 
-          <!-- Key or PIN Input -->
-          <div class="form-group">
-            <div class="label-row">
-              <label for="pinInput" class="field-label">Contraseña o PIN (Opcional):</label>
-              <span class="label-badge">Acceso desatendido</span>
-            </div>
-            <div class="input-with-icon">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              <input 
-                type="password" 
-                id="pinInput" 
-                placeholder="Dejar vacío para solicitar autorización en pantalla" 
-                autocomplete="off"
-              >
-              <button type="button" id="btnTogglePin" class="btn-addon-eye" title="Mostrar/Ocultar clave">
-                <svg id="eyeIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
+          <!-- Optional Unattended Password Toggle (AnyDesk style) -->
+          <div class="form-group unattended-pwd-group">
+            <button type="button" id="btnToggleUnattended" class="btn-link-toggle">
+              <span class="toggle-icon">🔒</span>
+              <span class="toggle-text">¿Ingresar con clave de acceso no presencial? (Opcional)</span>
+              <span class="toggle-arrow" id="toggleArrow">▾</span>
+            </button>
+            <div id="unattendedPwdContainer" class="unattended-pwd-container hidden">
+              <div class="input-with-icon" style="margin-top: 8px;">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                 </svg>
-              </button>
+                <input 
+                  type="password" 
+                  id="pinInput" 
+                  placeholder="Escribe la clave configurada en la otra PC" 
+                  autocomplete="off"
+                >
+                <button type="button" id="btnTogglePin" class="btn-addon-eye" title="Mostrar/Ocultar clave">
+                  <svg id="eyeIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <span class="field-hint" style="margin-top: 6px; font-size: 0.78rem;">
+                Si la otra PC no tiene clave configurada, déjalo vacío y pulsa <strong>Conectar</strong> para solicitar confirmación en pantalla.
+              </span>
             </div>
-            <p class="field-explanation">
-              💡 <strong>¿No tienes la clave?</strong> No te preocupes. Pulsa <em>"Solicitar Permiso al Anfitrión"</em> y la persona frente a la otra PC podrá <strong>[ Aceptar ]</strong> en su pantalla.
-            </p>
           </div>
 
           <!-- Session Mode (Full Control vs View Only) -->
@@ -235,16 +235,13 @@
           <div id="authErrorMsg" class="auth-error-msg hidden"></div>
 
           <!-- Main Actions -->
-          <div class="connect-actions-grid">
-            <button type="button" id="btnConnect" class="btn-primary-connect">
+          <div class="connect-actions-grid" style="grid-template-columns: 1fr;">
+            <button type="button" id="btnConnect" class="btn-primary-connect" style="width:100%; justify-content:center;">
               <span class="btn-text">🚀 Conectar</span>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="5" y1="12" x2="19" y2="12"></line>
                 <polyline points="12 5 19 12 12 19"></polyline>
               </svg>
-            </button>
-            <button type="button" id="btnRequestConsent" class="btn-request-consent">
-              <span class="btn-text">🔔 Solicitar Permiso al Anfitrión</span>
             </button>
           </div>
 

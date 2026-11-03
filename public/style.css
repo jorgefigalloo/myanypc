@@ -1489,3 +1489,30 @@ input:checked + .slider:before {
   color: var(--accent-green);
   font-weight: 600;
 }
+
+
+/* --- AnyDesk v2.9.4 Unattended Password Toggle --- */
+.text-muted {
+  color: #94a3b8 !important;
+}
+.btn-link-toggle {
+  background: transparent;
+  border: none;
+  color: #60a5fa;
+  font-size: 0.82rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.15s ease;
+}
+.btn-link-toggle:hover {
+  color: #93c5fd;
+  text-decoration: underline;
+}
+.unattended-pwd-container.hidden {
+  display: none !important;
+}

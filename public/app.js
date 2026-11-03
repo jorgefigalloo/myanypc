@@ -225,9 +225,20 @@
             hostScreenHeight = hostInfo.screen.height;
             hostResVal.textContent = `${hostScreenWidth} x ${hostScreenHeight} px`;
           }
-          if (hostInfo.temporaryPin) {
-            thisDeskPinVal.textContent = hostInfo.temporaryPin;
-            tempPinDisplay.textContent = hostInfo.temporaryPin;
+          const accessSecurityVal = document.getElementById('accessSecurityVal');
+          const unattendedAccessVal = document.getElementById('unattendedAccessVal');
+          if (hostInfo.hasMasterPassword) {
+            if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Confirmación o Clave Privada';
+            if (unattendedAccessVal) {
+              unattendedAccessVal.textContent = '🟢 Activado con Clave Privada';
+              unattendedAccessVal.className = 'meta-val text-green';
+            }
+          } else {
+            if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Requiere Confirmación en Pantalla';
+            if (unattendedAccessVal) {
+              unattendedAccessVal.textContent = '⚪ Sin clave (Desactivado)';
+              unattendedAccessVal.className = 'meta-val text-muted';
+            }
           }
         } else {
           // You are visiting from ANOTHER LAPTOP or DEVICE!

@@ -51,11 +51,11 @@ function loadConfig() {
     config = {
       deviceId: generateDeviceId(),
       deviceName: os.hostname(),
-      passwordSalt: salt,
-      passwordHash: hashPassword(defaultPassword, salt),
-      temporaryPin: defaultPin,
-      defaultPasswordDisplay: defaultPassword, // Only shown once at first launch
-      allowUnattendedAccess: true,
+      passwordSalt: null,
+      passwordHash: null,
+      temporaryPin: null,
+      allowUnattendedAccess: false,
+      requireConsentForScreen: true,
       requireConsentForScreen: false,
       defaultPermissionProfile: 'full', // 'full' or 'view_only'
       createdAt: new Date().toISOString()
