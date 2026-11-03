@@ -352,9 +352,12 @@
           } else if (msg.type === 'incoming_request_expired') {
             hideIncomingRequestModal();
           } else if (msg.type === 'session_started') {
-            showHostActiveBanner(msg);
+            showHostActiveBanner(msg); openAnyDeskHostSession(msg);
           } else if (msg.type === 'session_ended') {
-            hideHostActiveBanner();
+            hideHostActiveBanner(); closeAnyDeskHostSession();
+          } else if (msg.type === 'chat_message') {
+            appendChatMessage(msg);
+            hideHostActiveBanner(); closeAnyDeskHostSession();
           }
         } catch (e) {
           // Non-JSON or binary
@@ -1212,3 +1215,246 @@
   });
 
 })();
+
+
+  // =============================================================
+  // ANYDESK HOST SESSION PANEL & DURATION TIMER (FOTO 1)
+  // =============================================================
+  const anydeskHostSessionModal = document.getElementById('anydeskHostSessionModal');
+  const hswHeaderId = document.getElementById('hswHeaderId');
+  const hswClientName = document.getElementById('hswClientName');
+  const hswClientId = document.getElementById('hswClientId');
+  const hswDurationClock = document.getElementById('hswDurationClock');
+  const hswProfilePill = document.getElementById('hswProfilePill');
+  const hswEvReqTime = document.getElementById('hswEvReqTime');
+  const hswEvStartTime = document.getElementById('hswEvStartTime');
+  const hswChatStream = document.getElementById('hswChatStream');
+  const hswChatMsgInput = document.getElementById('hswChatMsgInput');
+  const btnHswSendChatMsg = document.getElementById('btnHswSendChatMsg');
+  const btnHswFinalizar = document.getElementById('btnHswFinalizar');
+  const btnHswMinimize = document.getElementById('btnHswMinimize');
+  let hswTimerInterval = null;
+  let hswSessionStartMs = 0;
+
+  function openAnyDeskHostSession(session) {
+    if (!anydeskHostSessionModal) return;
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    
+    if (hswHeaderId) hswHeaderId.textContent = session.visitorId || (session.visitorName || '557384111');
+    if (hswClientName) hswClientName.textContent = session.visitorName || 'Laptop Remota';
+    if (hswClientId) hswClientId.textContent = `(${session.visitorId || 'ANYPC-REMOTE'})`;
+    if (hswProfilePill) hswProfilePill.textContent = session.profile === 'view_only' ? 'Solo Ver' : 'Control Total';
+    if (hswEvReqTime) hswEvReqTime.textContent = timeStr;
+    if (hswEvStartTime) hswEvStartTime.textContent = timeStr;
+
+    // Start timer counter
+    hswSessionStartMs = Date.now();
+    if (hswTimerInterval) clearInterval(hswTimerInterval);
+    hswTimerInterval = setInterval(() => {
+      const elapsedSec = Math.floor((Date.now() - hswSessionStartMs) / 1000);
+      const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
+      const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
+      const secs = String(elapsedSec % 60).padStart(2, '0');
+      if (hswDurationClock) hswDurationClock.textContent = `${hrs}:${mins}:${secs}`;
+    }, 1000);
+
+    anydeskHostSessionModal.classList.remove('hidden');
+
+    // Also record into Recent Sessions as an active host session
+    addRecentSession({
+      id: session.visitorId || 'ANYPC-REMOTE',
+      name: session.visitorName || 'Laptop Remota',
+      url: session.visitorIp || '',
+      isOnline: true
+    });
+  }
+
+  function closeAnyDeskHostSession() {
+    if (hswTimerInterval) clearInterval(hswTimerInterval);
+    if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
+  }
+
+  if (btnHswFinalizar) {
+    btnHswFinalizar.addEventListener('click', () => {
+      if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+        hostWs.send(JSON.stringify({ type: 'terminate_sessions' }));
+      }
+      closeAnyDeskHostSession();
+      hideHostActiveBanner();
+    });
+  }
+
+  if (btnHswMinimize) {
+    btnHswMinimize.addEventListener('click', () => {
+      if (anydeskHostSessionModal) anydeskHostSessionModal.classList.toggle('minimized');
+    });
+  }
+
+  // Real-time Chat
+  function appendChatMessage(msg) {
+    if (!hswChatStream) return;
+    const emptyMsg = hswChatStream.querySelector('.hsw-chat-empty');
+    if (emptyMsg) emptyMsg.remove();
+
+    const bubble = document.createElement('div');
+    const isMine = msg.sender === 'Anfitrión' || msg.sender === (hostInfo ? hostInfo.deviceName : '');
+    bubble.className = `hsw-bubble ${isMine ? 'mine' : 'theirs'}`;
+    bubble.innerHTML = `
+      <div><strong>${escapeHtml(msg.sender)}:</strong> ${escapeHtml(msg.text)}</div>
+      <span class="hsw-bubble-time">${msg.time || ''}</span>
+    `;
+    hswChatStream.appendChild(bubble);
+    hswChatStream.scrollTop = hswChatStream.scrollHeight;
+  }
+
+  function sendChatMessage() {
+    if (!hswChatMsgInput) return;
+    const txt = hswChatMsgInput.value.trim();
+    if (!txt) return;
+
+    const payload = {
+      type: 'chat_message',
+      text: txt,
+      sender: isHostMachine ? (hostInfo ? hostInfo.deviceName : 'Anfitrión') : detectDeviceName()
+    };
+
+    if (isHostMachine && hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify(payload));
+    } else if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify(payload));
+    }
+
+    appendChatMessage({
+      sender: 'Yo',
+      text: txt,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
+    hswChatMsgInput.value = '';
+  }
+
+  if (btnHswSendChatMsg) btnHswSendChatMsg.addEventListener('click', sendChatMessage);
+  if (hswChatMsgInput) {
+    hswChatMsgInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatMessage();
+      }
+    });
+  }
+
+  // =============================================================
+  // ANYDESK SESIONES RECIENTES GRID (FOTO 2)
+  // =============================================================
+  const recentCardsGrid = document.getElementById('recentCardsGrid');
+
+  function getRecentSessions() {
+    try {
+      const raw = localStorage.getItem('anypc_recent_sessions_v2');
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+
+    // Default template sessions matching Foto 2
+    return [
+      { id: '557 384 111', name: 'Laptop HP (Oficina)', isOnline: true },
+      { id: '1 487 868 448', name: 'PC Casa (Servidor)', isOnline: false },
+      { id: '1 206 717 715', name: 'Laptop Soporte IT', isOnline: false }
+    ];
+  }
+
+  function saveRecentSessions(list) {
+    try {
+      localStorage.setItem('anypc_recent_sessions_v2', JSON.stringify(list));
+      renderRecentSessions();
+    } catch (e) {}
+  }
+
+  function addRecentSession(dev) {
+    const list = getRecentSessions();
+    const cleanId = (dev.id || '').replace(/\s+/g, '');
+    const idx = list.findIndex(d => (d.id || '').replace(/\s+/g, '') === cleanId);
+    if (idx >= 0) {
+      list[idx].isOnline = dev.isOnline !== undefined ? dev.isOnline : true;
+      list[idx].lastSeen = Date.now();
+      if (dev.name) list[idx].name = dev.name;
+    } else {
+      list.unshift({
+        id: dev.id,
+        name: dev.name || 'PC Remota',
+        url: dev.url || '',
+        isOnline: dev.isOnline !== undefined ? dev.isOnline : true,
+        lastSeen: Date.now()
+      });
+    }
+    saveRecentSessions(list.slice(0, 8)); // keep up to 8 cards
+  }
+
+  async function checkLanPeersOnlineStatus() {
+    try {
+      const res = await fetch('/api/lan_peers');
+      if (res.ok) {
+        const data = await res.json();
+        const activeLan = data.peers || [];
+        const list = getRecentSessions();
+        let changed = false;
+
+        list.forEach(item => {
+          const match = activeLan.find(p => p.id === item.id || p.name === item.name);
+          if (match) {
+            item.isOnline = true;
+            item.url = `http://${match.ip}:${match.port}`;
+            changed = true;
+          }
+        });
+
+        if (changed) saveRecentSessions(list);
+      }
+    } catch (e) {}
+  }
+
+  function renderRecentSessions() {
+    if (!recentCardsGrid) return;
+    const list = getRecentSessions();
+    recentCardsGrid.innerHTML = '';
+
+    list.forEach(item => {
+      const card = document.createElement('div');
+      card.className = 'recent-card';
+      card.title = `Conectarse a ${item.name} (${item.id})`;
+
+      card.innerHTML = `
+        <div class="rc-screen-mockup">
+          <span class="rc-status-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea / Activa' : 'Desconectada / Inactiva'}"></span>
+          <span class="rc-star-icon">☆</span>
+          <svg class="rc-monitor-svg" viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </div>
+        <div class="rc-card-footer">
+          <div class="rc-id-row">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+              <line x1="8" y1="21" x2="16" y2="21"></line>
+            </svg>
+            <span>${escapeHtml(item.id)}</span>
+          </div>
+          <span class="rc-more-dots">⋮</span>
+        </div>
+        <div class="rc-card-name">${escapeHtml(item.name)}</div>
+      `;
+
+      card.addEventListener('click', () => {
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.url || item.id;
+          remoteTargetInput.focus();
+        }
+      });
+
+      recentCardsGrid.appendChild(card);
+    });
+  }
+
+  renderRecentSessions();
+  setInterval(checkLanPeersOnlineStatus, 5000);

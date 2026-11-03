@@ -499,6 +499,23 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      
+      // 5.1 Chat messages between host and remote client
+      if (data.type === 'chat_message') {
+        const payload = {
+          type: 'chat_message',
+          sender: data.sender || (ws.isHostMonitor ? 'Anfitrión' : (ws.clientName || 'Cliente Remoto')),
+          text: data.text,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        };
+        for (const c of wss.clients) {
+          if (c.readyState === 1) {
+            c.send(JSON.stringify(payload));
+          }
+        }
+        return;
+      }
+
       // 6. Ping / Latency
       if (data.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', clientTime: data.clientTime, serverTime: Date.now() }));

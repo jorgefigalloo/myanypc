@@ -74,7 +74,117 @@
     </div>
   </aside>
 
+  
+  <!-- ================= ANYDESK ACTIVE SESSION PANEL (HOST VIEW - FOTO 1) ================= -->
+  <div id="anydeskHostSessionModal" class="hsw-floating-window hidden">
+    <div class="hsw-card animate-pop">
+      <!-- Title bar -->
+      <div class="hsw-titlebar">
+        <div class="hsw-title-left">
+          <span class="hsw-logo-badge">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="#ef4444">
+              <path d="M12 2L2 12l10 10 10-10L12 2zm0 4.5l5.5 5.5-5.5 5.5-5.5-5.5L12 6.5z"/>
+            </svg>
+            AnyPC
+          </span>
+          <span class="hsw-session-target-id" id="hswHeaderId">557384111</span>
+        </div>
+        <div class="hsw-win-actions">
+          <button type="button" id="btnHswMinimize" class="hsw-win-btn" title="Minimizar panel">_</button>
+        </div>
+      </div>
+
+      <!-- Main split content -->
+      <div class="hsw-columns-wrap">
+        <!-- Col 1: Avatar, Device Info, Profile & Big Finalizar Button -->
+        <div class="hsw-col-left">
+          <div class="hsw-avatar-block">
+            <div class="hsw-red-avatar">
+              <svg viewBox="0 0 24 24" width="46" height="46" fill="#ffffff">
+                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+              </svg>
+            </div>
+            <div class="hsw-avatar-meta">
+              <div class="hsw-client-title" id="hswClientName">Laptop HP</div>
+              <div class="hsw-client-sub" id="hswClientId">(ANYPC-870-997)</div>
+              <div class="hsw-time-counter">
+                <span class="hsw-lbl">Conectado</span>
+                <span class="hsw-clock" id="hswDurationClock">00:00:00</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hsw-security-indicators">
+            <span class="hsw-sec-icon" title="Cifrado PBKDF2 / TLS Seguro">🔒</span>
+            <span class="hsw-sec-icon" title="Pantalla compartida">🖥️</span>
+          </div>
+
+          <div class="hsw-field-section">
+            <span class="hsw-subhead">Perfil:</span>
+            <div class="hsw-profile-pill" id="hswProfilePill">Control Total</div>
+          </div>
+
+          <!-- Permission action icons (Image 1) -->
+          <div class="hsw-perm-icons-row">
+            <div class="hsw-picon active" title="Ratón y Teclado habilitados">⌨️🖱️</div>
+            <div class="hsw-picon active" title="Portapapeles compartido">📋</div>
+            <div class="hsw-picon active" title="Transmisión de audio">🔊</div>
+            <div class="hsw-picon active" title="Pantalla en alta definición">🖥️</div>
+            <div class="hsw-picon active" title="Puntero visible">✏️</div>
+          </div>
+
+          <!-- Big Red Finalizar Button (Image 1) -->
+          <button type="button" id="btnHswFinalizar" class="hsw-btn-finalizar">
+            Finalizar
+          </button>
+        </div>
+
+        <!-- Col 2: Chat & Event Log Tabs (Image 1) -->
+        <div class="hsw-col-right">
+          <div class="hsw-tabs-bar">
+            <button type="button" class="hsw-tab-item active" id="tabHswChat">Chat</button>
+            <button type="button" class="hsw-tab-item" id="tabHswTransfer">Transferencia de archivos</button>
+          </div>
+
+          <div class="hsw-tab-body">
+            <!-- Event stream log -->
+            <div class="hsw-events-stream">
+              <a href="javascript:void(0)" class="hsw-history-link">Abrir historial completo de sesión</a>
+              
+              <div class="hsw-ev-entry">
+                <span class="hsw-ev-ico">⌛</span>
+                <span class="hsw-ev-txt">Recibir solicitud de sesión</span>
+                <span class="hsw-ev-stamp" id="hswEvReqTime">18:51</span>
+              </div>
+              <div class="hsw-ev-entry">
+                <span class="hsw-ev-ico green">✔</span>
+                <span class="hsw-ev-txt">Sesión iniciada</span>
+                <span class="hsw-ev-stamp" id="hswEvStartTime">18:54</span>
+              </div>
+            </div>
+
+            <!-- Messages Stream -->
+            <div class="hsw-chat-box" id="hswChatStream">
+              <div class="hsw-chat-empty">Escribe un mensaje para chatear con la otra PC...</div>
+            </div>
+
+            <!-- Chat message sender -->
+            <div class="hsw-chat-input-row">
+              <input type="text" id="hswChatMsgInput" placeholder="Mensaje..." autocomplete="off">
+              <button type="button" id="btnHswSendChatMsg" class="hsw-btn-send" title="Enviar mensaje">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= MAIN ANYDESK-STYLE DASHBOARD ================= -->
+
   <main id="authPortal" class="portal-container">
     <div class="glow-orb orb-1"></div>
     <div class="glow-orb orb-2"></div>
