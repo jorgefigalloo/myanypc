@@ -24,14 +24,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("2.9.5.0")]
-[assembly: AssemblyFileVersion("2.9.5.0")]
-[assembly: AssemblyInformationalVersion("2.9.5 Enterprise")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
+        public const string AppVersion = "3.0.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -51,12 +52,23 @@ namespace AnyPCApp
                 return;
             }
 
+            // If an older server version (e.g. v2.9.4) is still running on port 5050, kill it first!
+            if (IsPortOpen("127.0.0.1", DefaultPort) && !IsRunningServerCurrent(DefaultPort))
+            {
+                KillOldServerProcesses(DefaultPort);
+                for (int i = 0; i < 15; i++)
+                {
+                    Thread.Sleep(100);
+                    if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
+                }
+            }
+
             EnsureRuntimeExtracted();
 
             if (!IsPortOpen("127.0.0.1", DefaultPort))
             {
                 StartBackgroundServer();
-                for (int i = 0; i < 35; i++)
+                for (int i = 0; i < 40; i++)
                 {
                     Thread.Sleep(100);
                     if (IsPortOpen("127.0.0.1", DefaultPort)) break;
@@ -64,6 +76,67 @@ namespace AnyPCApp
             }
 
             LaunchAppWindow();
+        }
+
+        static bool IsRunningServerCurrent(int port)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/info");
+                req.Method = "GET";
+                req.Timeout = 1500;
+                using (WebResponse resp = req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    return body.Contains("\"version\":\"" + AppVersion + "\"") || body.Contains("\"version\": \"" + AppVersion + "\"");
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static void KillOldServerProcesses(int port)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("netstat", "-ano")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true
+                };
+                using (Process p = Process.Start(psi))
+                {
+                    string output = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(2000);
+                    int myPid = Process.GetCurrentProcess().Id;
+                    foreach (string line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        if (line.Contains(":" + port + " ") && line.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            string[] parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                            int pid;
+                            if (parts.Length > 0 && int.TryParse(parts[parts.Length - 1], out pid) && pid > 0 && pid != myPid)
+                            {
+                                try { Process.GetProcessById(pid).Kill(); } catch { }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                foreach (Process proc in Process.GetProcessesByName("NovaDeskAgent"))
+                {
+                    try { proc.Kill(); } catch { }
+                }
+            }
+            catch { }
         }
 
         static void EnsureRuntimeExtracted()
@@ -78,7 +151,7 @@ namespace AnyPCApp
                 {
                     if (resStream != null)
                     {
-                        string zipPath = Path.Combine(AppDataRoot, "engine_v295.zip");
+                        string zipPath = Path.Combine(AppDataRoot, "engine_v300.zip");
                         using (FileStream fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
                         {
                             resStream.CopyTo(fs);
@@ -147,7 +220,10 @@ namespace AnyPCApp
         static void StartBackgroundServer()
         {
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
-            string workDir = File.Exists(Path.Combine(appDir, "server.js")) ? appDir : RuntimeDir;
+            // Only use appDir if it is the active developer git repo; otherwise always use RuntimeDir
+            // so old files sitting in a user's Downloads folder are never executed by mistake!
+            bool isDevRepo = Directory.Exists(Path.Combine(appDir, ".git")) && File.Exists(Path.Combine(appDir, "server.js"));
+            string workDir = isDevRepo ? appDir : RuntimeDir;
 
             if (HasNodeJs() && File.Exists(Path.Combine(workDir, "server.js")))
             {
@@ -188,7 +264,7 @@ namespace AnyPCApp
 
         static void LaunchAppWindow()
         {
-            string url = "http://localhost:" + DefaultPort + "/index.html?v=2.9.5";
+            string url = "http://localhost:" + DefaultPort + "/index.html?v=" + AppVersion;
             string[] browserCandidates = new[]
             {
                 @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -373,9 +449,11 @@ namespace AnyPCApp
 
             Thread cloudHeartbeat = new Thread(() =>
             {
+                Thread.Sleep(8000);
+                PublishToCloud();
                 while (true)
                 {
-                    Thread.Sleep(120000);
+                    Thread.Sleep(60000);
                     PublishToCloud();
                 }
             }) { IsBackground = true };
@@ -483,6 +561,11 @@ namespace AnyPCApp
             return list;
         }
 
+        static long UnixTimeMs()
+        {
+            return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+        }
+
         static string NormalizeId(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return "";
@@ -509,14 +592,14 @@ namespace AnyPCApp
                         { "localUrl", ips.Count > 0 ? "http://" + ips[0] + ":" + serverPort : "" },
                         { "lanIps", ips },
                         { "port", serverPort },
-                        { "ts", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                        { "ts", UnixTimeMs() }
                     };
 
                     byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
                     HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
                     req.Method = "POST";
                     req.ContentType = "text/plain; charset=utf-8";
-                    req.Timeout = 5000;
+                    req.Timeout = 8000;
                     using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
                     using (WebResponse resp = req.GetResponse()) { }
                 }
@@ -531,15 +614,16 @@ namespace AnyPCApp
                 string clean = NormalizeId(queryId);
                 if (string.IsNullOrEmpty(clean)) return null;
 
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=12h");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=30m");
                 req.Method = "GET";
-                req.Timeout = 4500;
+                req.Timeout = 8000;
                 using (WebResponse resp = req.GetResponse())
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
                     string body = sr.ReadToEnd();
                     string[] lines = body.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                     Dictionary<string, object> newest = null;
+                    Dictionary<string, object> newestWithTunnel = null;
                     foreach (string line in lines)
                     {
                         try
@@ -548,12 +632,17 @@ namespace AnyPCApp
                             if (evt != null && evt.ContainsKey("message") && evt["message"] != null)
                             {
                                 var msgObj = json.Deserialize<Dictionary<string, object>>(evt["message"].ToString());
-                                if (msgObj != null && msgObj.ContainsKey("id")) newest = msgObj;
+                                if (msgObj != null && msgObj.ContainsKey("id"))
+                                {
+                                    newest = msgObj;
+                                    if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
+                                        newestWithTunnel = msgObj;
+                                }
                             }
                         }
                         catch { }
                     }
-                    return newest;
+                    return newestWithTunnel ?? newest;
                 }
             }
             catch
@@ -627,7 +716,7 @@ namespace AnyPCApp
                                         { "ip", remoteEp.Address.ToString() },
                                         { "port", pkt.ContainsKey("port") ? pkt["port"] : 5050 },
                                         { "screen", pkt.ContainsKey("screen") ? pkt["screen"].ToString() : "" },
-                                        { "lastSeen", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }
+                                        { "lastSeen", UnixTimeMs() }
                                     };
                                 }
                             }
@@ -713,7 +802,7 @@ namespace AnyPCApp
                         {
                             byte[] frame = new byte[9 + jpeg.Length];
                             frame[0] = 0x01;
-                            byte[] tsBytes = BitConverter.GetBytes(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                            byte[] tsBytes = BitConverter.GetBytes(UnixTimeMs());
                             Buffer.BlockCopy(tsBytes, 0, frame, 1, 8);
                             Buffer.BlockCopy(jpeg, 0, frame, 9, jpeg.Length);
 
@@ -891,6 +980,7 @@ namespace AnyPCApp
             {
                 WriteJsonResponse(stream, 200, new Dictionary<string, object>
                 {
+                    { "version", Program.AppVersion },
                     { "deviceId", deviceId },
                     { "deviceName", deviceName },
                     { "platform", "win32" },
@@ -982,7 +1072,7 @@ namespace AnyPCApp
 
             if (urlPath == "/api/lan_peers" && method == "GET")
             {
-                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                long now = UnixTimeMs();
                 var active = lanPeers.Values.Where(p => now - Convert.ToInt64(p["lastSeen"]) < 15000).ToList();
                 WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "peers", active } });
                 return;
@@ -995,17 +1085,11 @@ namespace AnyPCApp
                 if (qIdx >= 0) qId = Uri.UnescapeDataString(fullUrl.Substring(qIdx + 3).Split('&')[0]);
                 string clean = NormalizeId(qId);
 
+                List<string> candidateUrls = new List<string>();
                 Dictionary<string, object> lanPeer;
-                if (lanPeers.TryGetValue(clean, out lanPeer) && (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Convert.ToInt64(lanPeer["lastSeen"]) < 15000))
+                if (lanPeers.TryGetValue(clean, out lanPeer) && (UnixTimeMs() - Convert.ToInt64(lanPeer["lastSeen"]) < 15000))
                 {
-                    WriteJsonResponse(stream, 200, new Dictionary<string, object>
-                    {
-                        { "found", true },
-                        { "type", "lan" },
-                        { "peer", lanPeer },
-                        { "url", "ws://" + lanPeer["ip"] + ":" + lanPeer["port"] }
-                    });
-                    return;
+                    candidateUrls.Add("ws://" + lanPeer["ip"] + ":" + lanPeer["port"]);
                 }
 
                 var cloudPeer = LookupCloudPeer(clean);
@@ -1015,9 +1099,33 @@ namespace AnyPCApp
                     if (!string.IsNullOrEmpty(tUrl))
                     {
                         string wsUrl = Regex.Replace(tUrl, "^http", "ws", RegexOptions.IgnoreCase);
-                        WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "found", true }, { "type", "wan" }, { "peer", cloudPeer }, { "url", wsUrl } });
-                        return;
+                        if (!candidateUrls.Contains(wsUrl)) candidateUrls.Add(wsUrl);
                     }
+                    if (cloudPeer.ContainsKey("lanIps") && cloudPeer["lanIps"] is System.Collections.IEnumerable)
+                    {
+                        int cPort = cloudPeer.ContainsKey("port") && cloudPeer["port"] != null ? Convert.ToInt32(cloudPeer["port"]) : 5050;
+                        foreach (object ipObj in (System.Collections.IEnumerable)cloudPeer["lanIps"])
+                        {
+                            if (ipObj != null)
+                            {
+                                string lUrl = "ws://" + ipObj.ToString() + ":" + cPort;
+                                if (!candidateUrls.Contains(lUrl)) candidateUrls.Add(lUrl);
+                            }
+                        }
+                    }
+                }
+
+                if (candidateUrls.Count > 0)
+                {
+                    WriteJsonResponse(stream, 200, new Dictionary<string, object>
+                    {
+                        { "found", true },
+                        { "type", lanPeer != null ? "lan" : "wan" },
+                        { "peer", (object)cloudPeer ?? lanPeer },
+                        { "url", candidateUrls[0] },
+                        { "candidateUrls", candidateUrls }
+                    });
+                    return;
                 }
 
                 WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "found", false } });

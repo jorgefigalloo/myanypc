@@ -87,8 +87,9 @@ tunnelManager.onTunnelReady((url) => {
   broadcastToHostMonitors({ type: 'tunnel_ready', publicTunnelUrl: url });
 });
 
-// Refresh cloud registry every 3 minutes
-setInterval(syncSelfInCloudRegistry, 180000);
+// Refresh cloud registry every 60 seconds
+setInterval(syncSelfInCloudRegistry, 60000);
+setTimeout(syncSelfInCloudRegistry, 8000);
 
 // -------------------------------------------------------------
 // HTTP Router & Static Files
@@ -146,6 +147,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
+        version: '3.0.0',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -300,27 +302,38 @@ const server = http.createServer((req, res) => {
 
     // 1. Check LAN first (0-2ms ultra-low latency on same Wi-Fi/Ethernet)
     const lan = lanDiscovery.getLanPeer(qId);
-    if (lan) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ found: true, type: 'lan', peer: lan, url: `ws://${lan.ip}:${lan.port}` }));
-      return;
-    }
 
-    // 2. Check Cloud & Local Peer Registry (WAN Internet connection by AnyPC ID)
+    // 2. Also check Cloud & Local Peer Registry (for WAN tunnel fallback or Internet ID lookup)
     peerRegistry.lookupPeerAsync(qId).then((peer) => {
+      const candidateUrls = [];
+      if (lan && lan.ip) {
+        candidateUrls.push(`ws://${lan.ip}:${lan.port || 5050}`);
+      }
       if (peer) {
         if (peer.tunnelUrl) {
-          const cleanUrl = peer.tunnelUrl.replace(/^http/, 'ws');
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ found: true, type: 'wan', peer, url: cleanUrl }));
-          return;
+          const cleanTunnel = peer.tunnelUrl.replace(/^http/i, 'ws');
+          if (!candidateUrls.includes(cleanTunnel)) candidateUrls.push(cleanTunnel);
         }
-        if (peer.lanIps && peer.lanIps.length > 0) {
-          const fallbackUrl = `ws://${peer.lanIps[0]}:${peer.port || 5050}`;
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ found: true, type: 'lan_cloud', peer, url: fallbackUrl }));
-          return;
+        if (peer.lanIps && Array.isArray(peer.lanIps)) {
+          for (const ip of peer.lanIps) {
+            const lanUrl = `ws://${ip}:${peer.port || 5050}`;
+            if (!candidateUrls.includes(lanUrl)) candidateUrls.push(lanUrl);
+          }
         }
+      }
+
+      if (candidateUrls.length > 0) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            found: true,
+            type: lan ? 'lan' : (peer && peer.tunnelUrl ? 'wan' : 'lan_cloud'),
+            peer: peer || lan,
+            url: candidateUrls[0],
+            candidateUrls
+          })
+        );
+        return;
       }
 
       res.writeHead(200, { 'Content-Type': 'application/json' });

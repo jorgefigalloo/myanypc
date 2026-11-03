@@ -205,6 +205,62 @@
     return 'Laptop / Navegador Remoto';
   }
 
+  function publishSelfToCloudBrowser(info) {
+    if (!info || !info.deviceId) return;
+    try {
+      const clean = String(info.deviceId).toUpperCase().replace(/^ANYPC[-_\s]*/i, '').replace(/[^A-Z0-9]/g, '');
+      if (!clean) return;
+      const lanIps = Array.isArray(info.lanIps) ? info.lanIps.map(x => (typeof x === 'string' ? x : x.address)).filter(Boolean) : [];
+      const payload = {
+        id: info.deviceId,
+        name: info.deviceName || 'PC Anfitriona',
+        tunnelUrl: info.publicTunnelUrl || '',
+        localUrl: lanIps.length > 0 ? `http://${lanIps[0]}:${info.port || 5050}` : '',
+        lanIps,
+        port: info.port || 5050,
+        ts: Date.now()
+      };
+      fetch(`https://ntfy.sh/anypc_peer_v2_${clean}`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
+  async function lookupCloudPeerFromBrowser(cleanId) {
+    if (!cleanId || cleanId.length < 4) return null;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(`https://ntfy.sh/anypc_peer_v2_${cleanId}/json?poll=1&since=30m`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const text = await res.text();
+      const lines = text.trim().split('\n').filter(Boolean);
+      let newest = null;
+      let newestWithTunnel = null;
+      for (const line of lines) {
+        try {
+          const evt = JSON.parse(line);
+          if (evt && evt.message) {
+            const msg = JSON.parse(evt.message);
+            if (msg && msg.id) {
+              newest = msg;
+              if (msg.tunnelUrl) newestWithTunnel = msg;
+            }
+          }
+        } catch (e) {}
+      }
+      const chosen = newestWithTunnel || newest;
+      if (chosen && newest && (!chosen.lanIps || chosen.lanIps.length === 0) && newest.lanIps) {
+        chosen.lanIps = newest.lanIps;
+      }
+      return chosen;
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function fetchHostInfo() {
     try {
       const res = await fetch('/api/info');
@@ -217,9 +273,16 @@
         if (isHostMachine) {
           // You are on the Host PC (DESKTOP-37BDKT7)
           initHostMonitor();
+          publishSelfToCloudBrowser(hostInfo);
+          setInterval(() => { if (hostInfo) publishSelfToCloudBrowser(hostInfo); }, 60000);
           hostDeviceId.textContent = hostInfo.deviceId;
           hostNameVal.textContent = hostInfo.deviceName;
           tbHostName.textContent = hostInfo.deviceName;
+          if (globalStatusText) {
+            globalStatusText.textContent = hostInfo.publicTunnelUrl
+              ? 'Listo (v3.0.0 • Cloud + Wi-Fi Activo)'
+              : 'Listo (v3.0.0 • Wi-Fi Activo)';
+          }
           if (hostInfo.screen) {
             hostScreenWidth = hostInfo.screen.width;
             hostScreenHeight = hostInfo.screen.height;
@@ -369,7 +432,13 @@
           } else if (msg.type === 'chat_message') {
             appendChatMessage(msg);
           } else if (msg.type === 'tunnel_ready' && msg.publicTunnelUrl) {
-            if (hostInfo) hostInfo.publicTunnelUrl = msg.publicTunnelUrl;
+            if (hostInfo) {
+              hostInfo.publicTunnelUrl = msg.publicTunnelUrl;
+              publishSelfToCloudBrowser(hostInfo);
+            }
+            if (globalStatusText) {
+              globalStatusText.textContent = 'Listo (v3.0.0 • Cloud + Wi-Fi Activo)';
+            }
           }
         } catch (e) {
           // Non-JSON or binary
@@ -523,6 +592,10 @@
     }
 
     const inputClean = normalizeAnyPcId(input);
+    const candidateUrls = [];
+    const addCandidate = (u) => {
+      if (u && !candidateUrls.includes(u)) candidateUrls.push(u);
+    };
 
     // 4. Check LAN Peers Cache (Discovered via Wi-Fi / Ethernet UDP 5055)
     if (lanPeersCache && lanPeersCache.length > 0) {
@@ -531,21 +604,43 @@
         (p.name && p.name.toLowerCase() === input.toLowerCase())
       );
       if (lanMatch && lanMatch.ip) {
-        return { url: `ws://${lanMatch.ip}:${lanMatch.port || 5050}` };
+        addCandidate(`ws://${lanMatch.ip}:${lanMatch.port || 5050}`);
       }
     }
 
-    // 5. Query Server Lookup API (Checks LAN UDP + Global Cloud Internet Registry)
+    // 5. Query Server Lookup API + Direct Browser Cloud Lookup (ntfy.sh)
     if (inputClean.length >= 4) {
       try {
         const res = await fetch(`/api/peers/lookup?id=${encodeURIComponent(inputClean)}`);
         if (res.ok) {
           const data = await res.json();
-          if (data && data.found && data.url) {
-            return { url: data.url, peer: data.peer };
+          if (data && data.found) {
+            if (Array.isArray(data.candidateUrls)) data.candidateUrls.forEach(addCandidate);
+            if (data.url) addCandidate(data.url);
           }
         }
       } catch (e) {}
+
+      // Also check directly from browser to ntfy.sh in case local backend lookup timed out or lacked tunnelUrl
+      const hasTunnelCandidate = candidateUrls.some(u => u.includes('trycloudflare.com'));
+      if (!hasTunnelCandidate) {
+        const cloudPeer = await lookupCloudPeerFromBrowser(inputClean);
+        if (cloudPeer) {
+          if (cloudPeer.tunnelUrl) {
+            addCandidate(cloudPeer.tunnelUrl.replace(/^http/i, 'ws'));
+          }
+          if (Array.isArray(cloudPeer.lanIps)) {
+            for (const ip of cloudPeer.lanIps) {
+              const cleanIp = typeof ip === 'string' ? ip : ip.address;
+              if (cleanIp) addCandidate(`ws://${cleanIp}:${cloudPeer.port || 5050}`);
+            }
+          }
+        }
+      }
+    }
+
+    if (candidateUrls.length > 0) {
+      return { url: candidateUrls[0], candidateUrls };
     }
 
     // 6. Check Saved Devices in Address Book & Recent Sessions
@@ -630,7 +725,9 @@
       return;
     }
 
-    const targetWsUrl = target.url;
+    const candidateUrls = (Array.isArray(target.candidateUrls) && target.candidateUrls.length > 0)
+      ? target.candidateUrls
+      : [target.url];
 
     if (clientWs) {
       try { clientWs.close(); } catch (e) {}
@@ -643,31 +740,86 @@
       btnConnect.querySelector('.btn-text').textContent = 'Conectando...';
     }
 
-    try {
-      clientWs = new WebSocket(targetWsUrl);
-      clientWs.binaryType = 'arraybuffer';
-
-      clientWs.onopen = () => {
-        clientWs.send(JSON.stringify(authPayload));
-      };
-
-      clientWs.onmessage = handleClientServerMessage;
-
-      clientWs.onerror = (err) => {
-        console.error('Client WS Error:', err);
-        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto.');
+    function tryConnectCandidate(index) {
+      if (index >= candidateUrls.length) {
+        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.0.0 esté abierto en esa otra PC.');
         resetClientButtons();
         waitingModal.classList.add('hidden');
+        return;
+      }
+
+      const currentUrl = candidateUrls[index];
+      let opened = false;
+      let fallbackTriggered = false;
+
+      const tryNext = () => {
+        if (fallbackTriggered || opened) return;
+        fallbackTriggered = true;
+        try { if (wsAttempt) wsAttempt.close(); } catch (e) {}
+        tryConnectCandidate(index + 1);
       };
 
-      clientWs.onclose = () => {
-        handleClientDisconnect();
-      };
-    } catch (err) {
-      showAuthError('Dirección o URL inválida.');
-      resetClientButtons();
-      waitingModal.classList.add('hidden');
+      let wsAttempt = null;
+      const connectTimeout = setTimeout(() => {
+        if (!opened && index + 1 < candidateUrls.length) {
+          tryNext();
+        }
+      }, 3200);
+
+      try {
+        wsAttempt = new WebSocket(currentUrl);
+        wsAttempt.binaryType = 'arraybuffer';
+        clientWs = wsAttempt;
+
+        wsAttempt.onopen = () => {
+          if (fallbackTriggered) {
+            try { wsAttempt.close(); } catch (e) {}
+            return;
+          }
+          opened = true;
+          clearTimeout(connectTimeout);
+          wsAttempt.send(JSON.stringify(authPayload));
+        };
+
+        wsAttempt.onmessage = handleClientServerMessage;
+
+        wsAttempt.onerror = (err) => {
+          clearTimeout(connectTimeout);
+          if (!opened && index + 1 < candidateUrls.length) {
+            tryNext();
+            return;
+          }
+          if (!opened) {
+            console.error('Client WS Error:', err);
+            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.0.0 esté abierto.');
+            resetClientButtons();
+            waitingModal.classList.add('hidden');
+          }
+        };
+
+        wsAttempt.onclose = () => {
+          clearTimeout(connectTimeout);
+          if (!opened && !fallbackTriggered && index + 1 < candidateUrls.length) {
+            tryNext();
+            return;
+          }
+          if (opened) {
+            handleClientDisconnect();
+          }
+        };
+      } catch (err) {
+        clearTimeout(connectTimeout);
+        if (index + 1 < candidateUrls.length) {
+          tryNext();
+        } else {
+          showAuthError('Dirección o URL inválida.');
+          resetClientButtons();
+          waitingModal.classList.add('hidden');
+        }
+      }
     }
+
+    tryConnectCandidate(0);
   }
 
   // Connect (AnyDesk-style: With password = direct access, Without password = request consent)
