@@ -474,11 +474,30 @@
     }
 
     activeIncomingRequestId = req.requestId;
-    visitorNameVal.textContent = req.clientName || 'Dispositivo Remoto';
+    const rawName = req.clientName || 'Dispositivo Remoto';
+    const cId = req.clientDeviceId || (rawName.match(/ANYPC-[0-9A-Z-]+/i) ? rawName.match(/ANYPC-[0-9A-Z-]+/i)[0] : '');
+    const cleanName = rawName.replace(/\s*\(ANYPC-[0-9A-Z-]+\)\s*$/i, '').trim() || rawName;
+
+    visitorNameVal.textContent = cleanName;
+    const visitorIdBadge = document.getElementById('visitorIdBadge');
+    if (visitorIdBadge) {
+      visitorIdBadge.textContent = cId || 'ANYPC-REMOTE';
+    }
     visitorIpVal.textContent = req.clientIp || 'Red Cloudflare / Externa';
     visitorProfileVal.textContent = req.profile === 'view_only' 
       ? 'Solo Ver Pantalla (Sin control de ratón ni teclado)' 
       : 'Control Total de Ratón, Teclado y Pantalla';
+
+    // Also register this visitor into Recent Sessions & suggestion pill
+    if (cId && cId.startsWith('ANYPC-')) {
+      addRecentSession({
+        id: cId,
+        name: cleanName,
+        url: req.tunnelUrl || '',
+        isOnline: true
+      });
+      if (typeof updateSmartPeerSuggestions === 'function') updateSmartPeerSuggestions();
+    }
 
     incomingModal.classList.remove('hidden');
     startRingtone();

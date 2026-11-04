@@ -61,4 +61,4 @@ git push -u origin main
 
 - **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.3.2)
 - **Tamaño:** 76 KB
-- **Hash SHA-256:** `AAFA703C145430E6D8D376654A7CD61801FFBB53E88412E9F0DE83B14064C112`
+- **Hash SHA-256:** `49C24C84D8656C533C813AEC4709E6438078E2A0FB1794AA4E5A1EB86BB6019C`
