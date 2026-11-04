@@ -220,6 +220,11 @@
         port: info.port || 5050,
         ts: Date.now()
       };
+      fetch(`https://myanypc.vercel.app/api/peer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
       fetch(`https://ntfy.sh/anypc_peer_v2_${clean}`, {
         method: 'POST',
         body: JSON.stringify(payload)
@@ -229,6 +234,21 @@
 
   async function lookupCloudPeerFromBrowser(cleanId) {
     if (!cleanId || cleanId.length < 4) return null;
+    // 1. Try Vercel Serverless Registry first
+    try {
+      const vCtrl = new AbortController();
+      const vTimer = setTimeout(() => vCtrl.abort(), 4000);
+      const vRes = await fetch(`https://myanypc.vercel.app/api/peer?id=${cleanId}`, { signal: vCtrl.signal });
+      clearTimeout(vTimer);
+      if (vRes.ok) {
+        const vData = await vRes.json();
+        if (vData && vData.found && vData.peer) {
+          return vData.peer;
+        }
+      }
+    } catch (e) {}
+
+    // 2. Fallback to ntfy.sh
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 5000);
@@ -278,7 +298,7 @@
           // You are on the Host PC (DESKTOP-37BDKT7)
           initHostMonitor();
           publishSelfToCloudBrowser(hostInfo);
-          setInterval(() => { if (hostInfo) publishSelfToCloudBrowser(hostInfo); }, 60000);
+          setInterval(() => { if (hostInfo) publishSelfToCloudBrowser(hostInfo); }, 180000);
           hostDeviceId.textContent = hostInfo.deviceId;
           hostNameVal.textContent = hostInfo.deviceName;
           tbHostName.textContent = hostInfo.deviceName;

@@ -25,15 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.3.2.0")]
-[assembly: AssemblyFileVersion("3.3.2.0")]
-[assembly: AssemblyInformationalVersion("3.3.2 Enterprise")]
+[assembly: AssemblyVersion("3.3.3.0")]
+[assembly: AssemblyFileVersion("3.3.3.0")]
+[assembly: AssemblyInformationalVersion("3.3.3 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.3.2";
+        public const string AppVersion = "3.3.3";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -465,7 +465,7 @@ namespace AnyPCApp
                 PublishToCloud();
                 while (true)
                 {
-                    Thread.Sleep(60000);
+                    Thread.Sleep(180000);
                     PublishToCloud();
                 }
             }) { IsBackground = true };
@@ -625,13 +625,31 @@ namespace AnyPCApp
                     };
 
                     byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
-                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
-                    req.Method = "POST";
-                    req.ContentType = "text/plain; charset=utf-8";
-                    req.Headers["Title"] = "AnyPC Peer " + deviceId;
-                    req.Timeout = 8000;
-                    using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
-                    using (WebResponse resp = req.GetResponse()) { }
+
+                    // 1. Publish to Vercel Serverless Registry (No rate limits)
+                    try
+                    {
+                        HttpWebRequest vReq = (HttpWebRequest)WebRequest.Create("https://myanypc.vercel.app/api/peer");
+                        vReq.Method = "POST";
+                        vReq.ContentType = "application/json";
+                        vReq.Timeout = 5000;
+                        using (Stream s = vReq.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                        using (WebResponse resp = vReq.GetResponse()) { }
+                    }
+                    catch { }
+
+                    // 2. Publish to ntfy.sh
+                    try
+                    {
+                        HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
+                        req.Method = "POST";
+                        req.ContentType = "text/plain; charset=utf-8";
+                        req.Headers["Title"] = "AnyPC Peer " + deviceId;
+                        req.Timeout = 6000;
+                        using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                        using (WebResponse resp = req.GetResponse()) { }
+                    }
+                    catch { }
                 }
                 catch { }
             });
@@ -645,6 +663,26 @@ namespace AnyPCApp
                 string clean = NormalizeId(queryId);
                 if (string.IsNullOrEmpty(clean)) return null;
 
+                // 1. Try Vercel Serverless Registry first
+                try
+                {
+                    HttpWebRequest vReq = (HttpWebRequest)WebRequest.Create("https://myanypc.vercel.app/api/peer?id=" + clean);
+                    vReq.Method = "GET";
+                    vReq.Timeout = 4000;
+                    using (WebResponse vResp = vReq.GetResponse())
+                    using (StreamReader vSr = new StreamReader(vResp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        var vDict = json.Deserialize<Dictionary<string, object>>(vSr.ReadToEnd());
+                        if (vDict != null && vDict.ContainsKey("found") && Convert.ToBoolean(vDict["found"]) && vDict.ContainsKey("peer"))
+                        {
+                            var pObj = vDict["peer"] as Dictionary<string, object>;
+                            if (pObj != null) return pObj;
+                        }
+                    }
+                }
+                catch { }
+
+                // 2. Fallback to ntfy.sh
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=30m");
                 req.Method = "GET";
                 req.Timeout = 8000;

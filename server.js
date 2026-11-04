@@ -95,9 +95,9 @@ tunnelManager.onTunnelReady((url) => {
   broadcastToHostMonitors({ type: 'tunnel_ready', publicTunnelUrl: url });
 });
 
-// Refresh cloud registry every 60 seconds
-setInterval(syncSelfInCloudRegistry, 60000);
-setTimeout(syncSelfInCloudRegistry, 8000);
+// Refresh cloud registry every 3 minutes
+setInterval(syncSelfInCloudRegistry, 180000);
+setTimeout(syncSelfInCloudRegistry, 4000);
 
 // -------------------------------------------------------------
 // HTTP Router & Static Files
@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.3.2',
+        version: '3.3.3',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),

@@ -59,6 +59,6 @@ git push -u origin main
 
 ## 🔒 Verificación de Integridad
 
-- **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.3.2)
+- **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.3.3)
 - **Tamaño:** 76 KB
-- **Hash SHA-256:** `49C24C84D8656C533C813AEC4709E6438078E2A0FB1794AA4E5A1EB86BB6019C`
+- **Hash SHA-256:** `A9C0FE5FDFCDE3C30EC239BE5A52B36CA3B69CCB44253007AFDC39BEC8832655`
