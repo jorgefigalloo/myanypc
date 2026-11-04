@@ -239,14 +239,18 @@
       const lines = text.trim().split('\n').filter(Boolean);
       let newest = null;
       let newestWithTunnel = null;
+      const nowMs = Date.now();
       for (const line of lines) {
         try {
           const evt = JSON.parse(line);
           if (evt && evt.message) {
             const msg = JSON.parse(evt.message);
             if (msg && msg.id) {
-              newest = msg;
-              if (msg.tunnelUrl) newestWithTunnel = msg;
+              const msgTime = msg.ts || (evt.time * 1000);
+              if (nowMs - msgTime < 300000) {
+                newest = msg;
+                if (msg.tunnelUrl) newestWithTunnel = msg;
+              }
             }
           }
         } catch (e) {}
@@ -754,7 +758,7 @@
 
     function tryConnectCandidate(index) {
       if (index >= candidateUrls.length) {
-        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.1.0 esté abierto en esa otra PC.');
+        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC.');
         resetClientButtons();
         waitingModal.classList.add('hidden');
         return;
@@ -773,7 +777,7 @@
 
       let wsAttempt = null;
       const isLanCandidate = !currentUrl.includes('trycloudflare.com');
-      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 950 : 3500;
+      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 1200 : 6500;
       const connectTimeout = setTimeout(() => {
         if (!opened && index + 1 < candidateUrls.length) {
           tryNext();
@@ -805,7 +809,7 @@
           }
           if (!opened) {
             console.error('Client WS Error:', err);
-            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC v3.1.0 esté abierto.');
+            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC.');
             resetClientButtons();
             waitingModal.classList.add('hidden');
           }

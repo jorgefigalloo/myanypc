@@ -25,15 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.3.0.0")]
-[assembly: AssemblyFileVersion("3.3.0.0")]
-[assembly: AssemblyInformationalVersion("3.3.0 Enterprise")]
+[assembly: AssemblyVersion("3.3.1.0")]
+[assembly: AssemblyFileVersion("3.3.1.0")]
+[assembly: AssemblyInformationalVersion("3.3.1 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.3.0";
+        public const string AppVersion = "3.3.1";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -471,8 +471,24 @@ namespace AnyPCApp
             }) { IsBackground = true };
             cloudHeartbeat.Start();
 
-            TcpListener listener = new TcpListener(IPAddress.Any, port);
-            listener.Start();
+            TcpListener listener = null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    listener = new TcpListener(IPAddress.Any, port);
+                    listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    listener.ExclusiveAddressUse = false;
+                    listener.Start();
+                    break;
+                }
+                catch
+                {
+                    Thread.Sleep(500);
+                }
+            }
+
+            if (listener == null) return;
 
             while (true)
             {
@@ -592,6 +608,7 @@ namespace AnyPCApp
             {
                 try
                 {
+                    try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
                     string clean = NormalizeId(deviceId);
                     if (string.IsNullOrEmpty(clean)) return;
 
@@ -611,6 +628,7 @@ namespace AnyPCApp
                     HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
                     req.Method = "POST";
                     req.ContentType = "text/plain; charset=utf-8";
+                    req.Headers["Title"] = "AnyPC Peer " + deviceId;
                     req.Timeout = 8000;
                     using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
                     using (WebResponse resp = req.GetResponse()) { }
@@ -623,6 +641,7 @@ namespace AnyPCApp
         {
             try
             {
+                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
                 string clean = NormalizeId(queryId);
                 if (string.IsNullOrEmpty(clean)) return null;
 
@@ -634,6 +653,7 @@ namespace AnyPCApp
                 {
                     string body = sr.ReadToEnd();
                     string[] lines = body.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    long now = UnixTimeMs();
                     Dictionary<string, object> newest = null;
                     Dictionary<string, object> newestWithTunnel = null;
                     foreach (string line in lines)
@@ -646,9 +666,14 @@ namespace AnyPCApp
                                 var msgObj = json.Deserialize<Dictionary<string, object>>(evt["message"].ToString());
                                 if (msgObj != null && msgObj.ContainsKey("id"))
                                 {
-                                    newest = msgObj;
-                                    if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
-                                        newestWithTunnel = msgObj;
+                                    long ts = msgObj.ContainsKey("ts") ? Convert.ToInt64(msgObj["ts"]) : 0;
+                                    if (ts == 0 && evt.ContainsKey("time")) ts = Convert.ToInt64(evt["time"]) * 1000;
+                                    if (now - ts < 300000)
+                                    {
+                                        newest = msgObj;
+                                        if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
+                                            newestWithTunnel = msgObj;
+                                    }
                                 }
                             }
                         }

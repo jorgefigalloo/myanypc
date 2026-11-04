@@ -109,9 +109,10 @@ function spawnTunnel(binPath, localPort) {
     tunnelProcess.stderr.on('data', handleOutput);
 
     tunnelProcess.on('exit', (code) => {
+      console.warn(`[Tunnel] cloudflared salió con código ${code}. Reiniciando túnel en 3s...`);
       tunnelProcess = null;
       publicTunnelUrl = null;
-      setTimeout(() => ensureAndStartTunnel(localPort), 5000);
+      setTimeout(() => ensureAndStartTunnel(localPort), 3000);
     });
 
     tunnelProcess.on('error', (err) => {

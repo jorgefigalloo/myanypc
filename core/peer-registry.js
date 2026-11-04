@@ -110,14 +110,18 @@ function lookupPeerAsync(id) {
           let newestPeer = null;
           let newestWithTunnel = null;
 
+          const nowMs = Date.now();
           for (const line of lines) {
             try {
               const evt = JSON.parse(line);
               if (evt.event === 'message' && evt.message) {
                 const parsed = JSON.parse(evt.message);
                 if (parsed && parsed.id) {
-                  newestPeer = parsed;
-                  if (parsed.tunnelUrl) newestWithTunnel = parsed;
+                  const msgTime = parsed.ts || (evt.time * 1000);
+                  if (nowMs - msgTime < 300000) {
+                    newestPeer = parsed;
+                    if (parsed.tunnelUrl) newestWithTunnel = parsed;
+                  }
                 }
               }
             } catch (e) {}

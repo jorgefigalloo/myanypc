@@ -4,7 +4,22 @@ const os = require('os');
 const crypto = require('crypto');
 const tunnelManager = require('./tunnel-manager');
 
-const CONFIG_PATH = path.join(__dirname, '..', 'config.json');
+function getGlobalConfigPath() {
+  const localAppData = process.env.LOCALAPPDATA || (process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Local') : null);
+  if (localAppData) {
+    const dir = path.join(localAppData, 'AnyPC');
+    try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+    const globalPath = path.join(dir, 'config.json');
+    const localWorkspacePath = path.join(__dirname, '..', 'config.json');
+    if (!fs.existsSync(globalPath) && fs.existsSync(localWorkspacePath)) {
+      try { fs.copyFileSync(localWorkspacePath, globalPath); } catch (e) {}
+    }
+    return globalPath;
+  }
+  return path.join(__dirname, '..', 'config.json');
+}
+
+const CONFIG_PATH = getGlobalConfigPath();
 
 function generateDeviceId() {
   const p1 = Math.floor(100 + Math.random() * 900);
