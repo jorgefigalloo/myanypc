@@ -118,7 +118,7 @@ function lookupPeerAsync(id) {
                 const parsed = JSON.parse(evt.message);
                 if (parsed && parsed.id) {
                   const msgTime = parsed.ts || (evt.time * 1000);
-                  if (nowMs - msgTime < 300000) {
+                  if (Math.abs(nowMs - msgTime) < 900000) {
                     newestPeer = parsed;
                     if (parsed.tunnelUrl) newestWithTunnel = parsed;
                   }

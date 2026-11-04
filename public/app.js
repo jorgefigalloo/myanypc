@@ -247,7 +247,7 @@
             const msg = JSON.parse(evt.message);
             if (msg && msg.id) {
               const msgTime = msg.ts || (evt.time * 1000);
-              if (nowMs - msgTime < 300000) {
+              if (Math.abs(nowMs - msgTime) < 900000) {
                 newest = msg;
                 if (msg.tunnelUrl) newestWithTunnel = msg;
               }
@@ -686,7 +686,7 @@
     }
 
     return {
-      error: `No se encontró el equipo "${input}" en línea (ni por Wi-Fi ni en el directorio Cloud). Verifica que AnyPC esté abierto en esa otra PC o pega su enlace público.`
+      error: `No se encontró el equipo "${input}" en línea por Internet ni en red local. Verifica el código exacto que aparece en la pantalla de la otra laptop (en la tarjeta izquierda: "Este Puesto de Trabajo") y que AnyPC esté abierto en ella.`
     };
   }
 
@@ -849,12 +849,15 @@
     const myId = getOrCreateClientDeviceId();
     const myDeviceName = detectDeviceName();
 
+    const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+
     if (!key) {
       // Flow 1 (AnyDesk Standard): No password entered -> automatically request consent on host screen
       startClientSession({
         type: 'request_consent',
         clientName: `${myDeviceName} (${myId})`,
         clientDeviceId: myId,
+        tunnelUrl: myTunnelUrl,
         profile: profile
       }, true);
       return;
@@ -866,6 +869,7 @@
       key: key,
       clientName: `${myDeviceName} (${myId})`,
       clientDeviceId: myId,
+      tunnelUrl: myTunnelUrl,
       profile: profile
     }, false);
   });
@@ -896,10 +900,13 @@
     const myId = getOrCreateClientDeviceId();
     const myDeviceName = detectDeviceName();
 
+    const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+
     startClientSession({
       type: 'request_consent',
       clientName: `${myDeviceName} (${myId})`,
       clientDeviceId: myId,
+      tunnelUrl: myTunnelUrl,
       profile: profile
     }, true);
   });
@@ -1987,10 +1994,11 @@
     anydeskHostSessionModal.classList.remove('hidden');
 
     // Also record into Recent Sessions as an active host session
+    const visitorTunnel = session.tunnelUrl || session.publicTunnelUrl || '';
     addRecentSession({
       id: cId,
       name: cName,
-      url: cIp && cIp.includes('.') && !cIp.startsWith('127.') ? `http://${cIp}:5050` : '',
+      url: visitorTunnel || (cIp && cIp.includes('.') && !cIp.startsWith('127.') ? `http://${cIp}:5050` : ''),
       isOnline: true
     });
   }
@@ -2421,6 +2429,42 @@
       });
 
       grid.appendChild(card);
+    });
+
+    updateSmartPeerSuggestions();
+  }
+
+  function updateSmartPeerSuggestions() {
+    const container = document.getElementById('smartPeerSuggestions');
+    if (!container) return;
+    const all = getRecentSessions();
+    const myIdClean = hostInfo && hostInfo.deviceId ? normalizeAnyPcId(hostInfo.deviceId) : '';
+    const valid = all.filter(item => {
+      const c = normalizeAnyPcId(item.id);
+      return c && c !== myIdClean;
+    });
+
+    if (valid.length === 0) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
+
+    container.classList.remove('hidden');
+    container.innerHTML = `<span style="font-size:0.78rem; color:#94a3b8; font-weight:500;">💡 Sugerencia rápida:</span>`;
+    valid.slice(0, 3).forEach(item => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'btn-suggestion-chip';
+      chip.style.cssText = 'background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.3); color: #60a5fa; border-radius: 999px; padding: 2px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;';
+      chip.innerHTML = `💻 ${escapeHtml(item.name || 'Laptop')} <span style="font-family:monospace; color:#93c5fd;">(${escapeHtml(item.id)})</span>`;
+      chip.addEventListener('click', () => {
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.id;
+          remoteTargetInput.focus();
+        }
+      });
+      container.appendChild(chip);
     });
   }
 

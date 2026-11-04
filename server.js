@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.3.1',
+        version: '3.3.2',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -459,6 +459,7 @@ wss.on('connection', (ws, req) => {
           ws.permissions = { input: isFull, clipboard: isFull, files: true, shortcuts: isFull, display: true, cursor: true };
           ws.clientName = data.clientName || 'Cliente Remoto';
           ws.clientDeviceId = data.clientDeviceId || 'ANYPC-REMOTE';
+          ws.tunnelUrl = data.tunnelUrl || '';
 
           security.logAudit('AUTH_SUCCESS_DIRECT', clientIp, {
             method: isMasterValid ? 'MASTER_PASSWORD' : 'SUPPORT_PIN',
@@ -486,6 +487,7 @@ wss.on('connection', (ws, req) => {
             visitorId: ws.clientDeviceId,
             clientIp,
             visitorIp: clientIp,
+            tunnelUrl: ws.tunnelUrl,
             profile: ws.permissionProfile
           });
 
@@ -505,6 +507,7 @@ wss.on('connection', (ws, req) => {
         ws.requestId = requestId;
         ws.clientName = data.clientName || 'Laptop Remota';
         ws.clientDeviceId = data.clientDeviceId || 'ANYPC-REMOTE';
+        ws.tunnelUrl = data.tunnelUrl || '';
         ws.requestedProfile = data.profile || 'full';
 
         pendingConsentRequests.set(requestId, {
@@ -512,6 +515,7 @@ wss.on('connection', (ws, req) => {
           clientName: ws.clientName,
           clientDeviceId: ws.clientDeviceId,
           clientIp,
+          tunnelUrl: ws.tunnelUrl,
           profile: ws.requestedProfile,
           timer: setTimeout(() => {
             if (pendingConsentRequests.has(requestId)) {
@@ -585,6 +589,7 @@ wss.on('connection', (ws, req) => {
             visitorId: reqItem.clientDeviceId,
             clientIp: reqItem.clientIp,
             visitorIp: reqItem.clientIp,
+            tunnelUrl: reqItem.tunnelUrl || '',
             profile: clientSocket.permissionProfile
           });
 

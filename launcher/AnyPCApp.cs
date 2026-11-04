@@ -25,15 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.3.1.0")]
-[assembly: AssemblyFileVersion("3.3.1.0")]
-[assembly: AssemblyInformationalVersion("3.3.1 Enterprise")]
+[assembly: AssemblyVersion("3.3.2.0")]
+[assembly: AssemblyFileVersion("3.3.2.0")]
+[assembly: AssemblyInformationalVersion("3.3.2 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.3.1";
+        public const string AppVersion = "3.3.2";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -668,7 +668,7 @@ namespace AnyPCApp
                                 {
                                     long ts = msgObj.ContainsKey("ts") ? Convert.ToInt64(msgObj["ts"]) : 0;
                                     if (ts == 0 && evt.ContainsKey("time")) ts = Convert.ToInt64(evt["time"]) * 1000;
-                                    if (now - ts < 300000)
+                                    if (Math.Abs(now - ts) < 900000)
                                     {
                                         newest = msgObj;
                                         if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
@@ -771,9 +771,12 @@ namespace AnyPCApp
             {
                 try
                 {
+                    try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
                     string cfPath = Path.Combine(Program.BinDir, "cloudflared.exe");
                     string localCf = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cloudflared.exe");
                     if (File.Exists(localCf)) cfPath = localCf;
+                    string runtimeCf = Path.Combine(Program.RuntimeDir, "cloudflared.exe");
+                    if (File.Exists(runtimeCf)) cfPath = runtimeCf;
 
                     if (!File.Exists(cfPath))
                     {
