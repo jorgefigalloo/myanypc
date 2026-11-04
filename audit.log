@@ -57,3 +57,4 @@
 {"timestamp":"2026-11-04T15:26:14.216Z","action":"CONSENT_ACCEPTED","ip":"143.208.134.140","details":{"clientName":"Laptop Windows (ANYPC-911-951)","profile":"full"}}
 {"timestamp":"2026-11-04T15:30:01.096Z","action":"CONSENT_ACCEPTED","ip":"143.208.134.140","details":{"clientName":"Laptop Windows (ANYPC-911-951)","profile":"full"}}
 {"timestamp":"2026-11-04T15:38:59.634Z","action":"CONSENT_ACCEPTED","ip":"143.208.134.140","details":{"clientName":"Laptop Windows (ANYPC-911-951)","profile":"full"}}
+{"timestamp":"2026-11-04T22:00:36.593Z","action":"CONSENT_REJECTED","ip":"143.208.134.140","details":{"clientName":"Laptop Windows (ANYPC-911-951)"}}

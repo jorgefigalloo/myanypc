@@ -25,15 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.3.3.0")]
-[assembly: AssemblyFileVersion("3.3.3.0")]
-[assembly: AssemblyInformationalVersion("3.3.3 Enterprise")]
+[assembly: AssemblyVersion("3.3.4.0")]
+[assembly: AssemblyFileVersion("3.3.4.0")]
+[assembly: AssemblyInformationalVersion("3.3.4 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.3.3";
+        public const string AppVersion = "3.3.4";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -53,11 +53,11 @@ namespace AnyPCApp
                 return;
             }
 
-            // If an older server version (e.g. v2.9.4) is still running on port 5050, kill it first!
+            // If an older server version is still running on port 5050, kill it first!
             if (IsPortOpen("127.0.0.1", DefaultPort) && !IsRunningServerCurrent(DefaultPort))
             {
                 KillOldServerProcesses(DefaultPort);
-                for (int i = 0; i < 15; i++)
+                for (int i = 0; i < 20; i++)
                 {
                     Thread.Sleep(100);
                     if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
@@ -69,7 +69,25 @@ namespace AnyPCApp
             if (!IsPortOpen("127.0.0.1", DefaultPort))
             {
                 StartBackgroundServer();
-                for (int i = 0; i < 40; i++)
+                for (int i = 0; i < 60; i++)
+                {
+                    Thread.Sleep(100);
+                    if (IsPortOpen("127.0.0.1", DefaultPort)) break;
+                }
+            }
+
+            // Ultimate fallback: If background server could not open port, run in-process!
+            bool runningInProcess = false;
+            if (!IsPortOpen("127.0.0.1", DefaultPort))
+            {
+                Thread inProcThread = new Thread(() => NativeServer.Run(DefaultPort))
+                {
+                    IsBackground = false // Keeps process alive
+                };
+                inProcThread.Start();
+                runningInProcess = true;
+
+                for (int i = 0; i < 50; i++)
                 {
                     Thread.Sleep(100);
                     if (IsPortOpen("127.0.0.1", DefaultPort)) break;
@@ -77,6 +95,14 @@ namespace AnyPCApp
             }
 
             LaunchAppWindow();
+
+            if (runningInProcess)
+            {
+                while (true)
+                {
+                    Thread.Sleep(60000);
+                }
+            }
         }
 
         static bool IsRunningServerCurrent(int port)
@@ -147,6 +173,7 @@ namespace AnyPCApp
                 Directory.CreateDirectory(AppDataRoot);
                 Directory.CreateDirectory(RuntimeDir);
                 Directory.CreateDirectory(BinDir);
+                Directory.CreateDirectory(Path.Combine(RuntimeDir, "public"));
 
                 using (Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("engine.zip"))
                 {
@@ -159,6 +186,23 @@ namespace AnyPCApp
                         }
                         ExtractZipOverwrite(zipPath, RuntimeDir);
                         try { File.Delete(zipPath); } catch { }
+                    }
+                }
+
+                // Ensure frontend assets are available both at RuntimeDir root and in RuntimeDir\public
+                string pubDir = Path.Combine(RuntimeDir, "public");
+                string[] filesToMirror = new[] { "index.html", "style.css", "app.js", "favicon.ico" };
+                foreach (string f in filesToMirror)
+                {
+                    string rootF = Path.Combine(RuntimeDir, f);
+                    string pubF = Path.Combine(pubDir, f);
+                    if (File.Exists(rootF) && !File.Exists(pubF))
+                    {
+                        try { File.Copy(rootF, pubF, true); } catch { }
+                    }
+                    else if (File.Exists(pubF) && !File.Exists(rootF))
+                    {
+                        try { File.Copy(pubF, rootF, true); } catch { }
                     }
                 }
 
@@ -248,12 +292,15 @@ namespace AnyPCApp
             // Fallback: Built-in 100% Native C# Server (No Node.js required on target laptop!)
             try
             {
+                string targetExe = Path.Combine(RuntimeDir, "AnyPC.exe");
                 string selfExe = Assembly.GetExecutingAssembly().Location;
+                string exeToRun = File.Exists(targetExe) ? targetExe : selfExe;
+
                 ProcessStartInfo nativePsi = new ProcessStartInfo
                 {
-                    FileName = selfExe,
+                    FileName = exeToRun,
                     Arguments = "--native-server",
-                    WorkingDirectory = workDir,
+                    WorkingDirectory = RuntimeDir,
                     WindowStyle = ProcessWindowStyle.Hidden,
                     CreateNoWindow = true,
                     UseShellExecute = false
@@ -265,7 +312,8 @@ namespace AnyPCApp
 
         static void LaunchAppWindow()
         {
-            string url = "http://localhost:" + DefaultPort + "/index.html?v=" + AppVersion;
+            // Use 127.0.0.1 directly to guarantee IPv4 loopback connection (avoids IPv6 localhost ::1 resolution issues)
+            string url = "http://127.0.0.1:" + DefaultPort + "/index.html?v=" + AppVersion;
             string[] browserCandidates = new[]
             {
                 @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -451,10 +499,59 @@ namespace AnyPCApp
                 if (c.MimeType == "image/jpeg") { jpegEncoder = c; break; }
             }
 
-            LoadOrCreateConfig();
-            StartLanUdpDiscovery();
-            StartCloudflaredTunnel();
-            PublishToCloud();
+            // 1. Bind and start listener immediately on line 1 so the port opens in <2ms
+            TcpListener listener = null;
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                try
+                {
+                    if (Socket.OSSupportsIPv6)
+                    {
+                        try
+                        {
+                            listener = new TcpListener(IPAddress.IPv6Any, port);
+                            listener.Server.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, false);
+                            listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                            listener.ExclusiveAddressUse = false;
+                            listener.Start();
+                        }
+                        catch
+                        {
+                            listener = new TcpListener(IPAddress.Any, port);
+                            listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                            listener.ExclusiveAddressUse = false;
+                            listener.Start();
+                        }
+                    }
+                    else
+                    {
+                        listener = new TcpListener(IPAddress.Any, port);
+                        listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                        listener.ExclusiveAddressUse = false;
+                        listener.Start();
+                    }
+                    break;
+                }
+                catch
+                {
+                    Thread.Sleep(200);
+                }
+            }
+
+            if (listener == null) return;
+
+            // 2. Initialize configuration, UDP LAN discovery, and cloud tunnel in the background
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    LoadOrCreateConfig();
+                    StartLanUdpDiscovery();
+                    StartCloudflaredTunnel();
+                    PublishToCloud();
+                }
+                catch { }
+            });
 
             Thread captureThread = new Thread(CaptureLoop) { IsBackground = true };
             captureThread.Start();
@@ -471,31 +568,13 @@ namespace AnyPCApp
             }) { IsBackground = true };
             cloudHeartbeat.Start();
 
-            TcpListener listener = null;
-            for (int attempt = 0; attempt < 5; attempt++)
-            {
-                try
-                {
-                    listener = new TcpListener(IPAddress.Any, port);
-                    listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                    listener.ExclusiveAddressUse = false;
-                    listener.Start();
-                    break;
-                }
-                catch
-                {
-                    Thread.Sleep(500);
-                }
-            }
-
-            if (listener == null) return;
-
+            // 3. Accept connections
             while (true)
             {
                 try
                 {
                     TcpClient tcp = listener.AcceptTcpClient();
-                    ThreadPool.QueueUserWorkItem(_ => HandleTcpConnection(tcp));
+                    ThreadPool.QueueUserWorkItem(__ => HandleTcpConnection(tcp));
                 }
                 catch { }
             }
@@ -1245,21 +1324,38 @@ namespace AnyPCApp
                 return;
             }
 
-            // Serve static files from RuntimeDir\public or Embedded Resources
+            // Serve static files from RuntimeDir\public, RuntimeDir, or Embedded Resources
             string relName = urlPath == "/" ? "index.html" : urlPath.TrimStart('/');
-            string diskPath = Path.Combine(Program.RuntimeDir, "public", relName);
+            string diskPath1 = Path.Combine(Program.RuntimeDir, "public", relName);
+            string diskPath2 = Path.Combine(Program.RuntimeDir, relName);
             byte[] content = null;
-            if (File.Exists(diskPath))
+
+            if (File.Exists(diskPath1))
             {
-                content = File.ReadAllBytes(diskPath);
+                try { content = File.ReadAllBytes(diskPath1); } catch { }
             }
-            else
+            if (content == null && File.Exists(diskPath2))
             {
-                using (Stream rs = Assembly.GetExecutingAssembly().GetManifestResourceStream(relName))
+                try { content = File.ReadAllBytes(diskPath2); } catch { }
+            }
+
+            if (content == null)
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                string[] resCandidates = new[] { relName, "public/" + relName, "public\\" + relName, "public." + relName };
+                foreach (string cName in resCandidates)
                 {
-                    if (rs != null)
+                    using (Stream rs = asm.GetManifestResourceStream(cName))
                     {
-                        using (MemoryStream ms = new MemoryStream()) { rs.CopyTo(ms); content = ms.ToArray(); }
+                        if (rs != null)
+                        {
+                            using (MemoryStream ms = new MemoryStream())
+                            {
+                                rs.CopyTo(ms);
+                                content = ms.ToArray();
+                                break;
+                            }
+                        }
                     }
                 }
             }
