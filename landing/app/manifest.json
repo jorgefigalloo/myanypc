@@ -2,20 +2,20 @@
   "name": "AnyPC Enterprise — Control Remoto",
   "short_name": "AnyPC",
   "description": "Controla tus PCs y laptops desde tu celular o navegador a 60 FPS.",
-  "start_url": "./index.html",
+  "start_url": "/app",
   "display": "standalone",
   "background_color": "#070a12",
   "theme_color": "#070a12",
   "orientation": "any",
   "icons": [
     {
-      "src": "app-icon.png",
+      "src": "/app/app-icon.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "app-icon.png",
+      "src": "/app/app-icon.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

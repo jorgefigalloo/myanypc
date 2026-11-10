@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 $rootDir = "c:\xampp\htdocs\anypc"
 $androidDir = "$rootDir\android"

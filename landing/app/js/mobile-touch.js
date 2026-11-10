@@ -9,7 +9,7 @@
 
   function initPwaInstall() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      navigator.serviceWorker.register('/app/sw.js').catch(() => {});
     }
 
     const btnInstallPwa = document.getElementById('btnInstallMobilePwa');
