@@ -462,7 +462,13 @@ namespace AnyPCApp
             }
             else if (type == "wheel")
             {
-                int dy = data.ContainsKey("deltaY") ? Convert.ToInt32(data["deltaY"]) : 0;
+                if (data.ContainsKey("x") && data.ContainsKey("y"))
+                    SetCursorPos(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
+                double dy = 0;
+                if (data.ContainsKey("deltaY") && data["deltaY"] != null)
+                    dy = Convert.ToDouble(data["deltaY"]);
+                else if (data.ContainsKey("delta") && data["delta"] != null)
+                    dy = Convert.ToDouble(data["delta"]);
                 int winDelta = dy > 0 ? -120 : (dy < 0 ? 120 : 0);
                 if (winDelta != 0) SendMouseFlags(MOUSEEVENTF_WHEEL, winDelta);
             }

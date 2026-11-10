@@ -825,6 +825,9 @@ wss.on('connection', (ws, req) => {
       }
       // Mouse Wheel
       else if (data.type === 'wheel') {
+        if (data.x !== undefined && data.y !== undefined) {
+          agent.sendInput(`MOVE ${data.x} ${data.y}`);
+        }
         const rawDelta = data.delta !== undefined ? data.delta : (data.deltaY || 0);
         const winDelta = rawDelta > 0 ? -120 : (rawDelta < 0 ? 120 : 0);
         if (winDelta !== 0) agent.sendInput(`WHEEL ${winDelta}`);

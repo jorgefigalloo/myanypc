@@ -41,6 +41,12 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--bg-primary);
@@ -48,7 +54,8 @@ body {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   user-select: none;
 }
 
@@ -224,10 +231,11 @@ body {
 .portal-container {
   flex: 1;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 28px 20px 40px;
   position: relative;
+  overflow: hidden;
 }
 
 .glow-orb {
@@ -1255,10 +1263,17 @@ body {
   justify-content: center;
   z-index: 1000;
   padding: 20px;
+  overflow-y: auto;
 }
 
 .incoming-modal-backdrop {
   z-index: 1200;
+}
+
+.modal-card, .waiting-card, .incoming-card {
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  margin: auto;
 }
 
 .modal-card {

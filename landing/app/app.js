@@ -1546,7 +1546,11 @@
   remoteCanvas.addEventListener('wheel', (e) => {
     if (!isConnected || activeProfile === 'view_only') return;
     e.preventDefault();
-    clientWs.send(JSON.stringify({ type: 'wheel', deltaY: e.deltaY }));
+    const { x, y } = mapCoords(e.clientX, e.clientY);
+    const dy = e.deltaY > 0 ? 120 : (e.deltaY < 0 ? -120 : 0);
+    if (dy !== 0) {
+      clientWs.send(JSON.stringify({ type: 'wheel', deltaY: dy, x, y }));
+    }
   }, { passive: false });
 
   // Key map for Win32 Virtual Key Codes
