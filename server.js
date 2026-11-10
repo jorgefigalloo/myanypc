@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.3.6',
+        version: '3.4.0',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -500,6 +500,12 @@ wss.on('connection', (ws, req) => {
         const isPinValid = Boolean(config.temporaryPin && data.key === config.temporaryPin);
 
         if (isMasterValid || isPinValid) {
+          if (ws.requestId && pendingConsentRequests.has(ws.requestId)) {
+            const pReq = pendingConsentRequests.get(ws.requestId);
+            if (pReq && pReq.timer) clearTimeout(pReq.timer);
+            pendingConsentRequests.delete(ws.requestId);
+            broadcastToHostMonitors({ type: 'incoming_request_cancelled', requestId: ws.requestId });
+          }
           security.recordAttempt(clientIp, true);
           ws.isAuthenticated = true;
           ws.permissionProfile = data.profile || 'full';
@@ -543,8 +549,12 @@ wss.on('connection', (ws, req) => {
         } else {
           security.recordAttempt(clientIp, false);
           security.logAudit('AUTH_FAILED', clientIp, { attemptedKey: 'REDACTED' });
-          ws.send(JSON.stringify({ type: 'auth_fail', error: 'Contraseña o PIN incorrecto.' }));
-          ws.close();
+          if (ws.requestId && pendingConsentRequests.has(ws.requestId)) {
+            ws.send(JSON.stringify({ type: 'auth_fail_inline', error: 'Contraseña o PIN incorrecto.' }));
+          } else {
+            ws.send(JSON.stringify({ type: 'auth_fail', error: 'Contraseña o PIN incorrecto.' }));
+            ws.close();
+          }
         }
         return;
       }
@@ -588,7 +598,13 @@ wss.on('connection', (ws, req) => {
           timeoutSec: 35
         }, ws);
 
-        ws.send(JSON.stringify({ type: 'waiting_for_host', requestId }));
+        ws.send(JSON.stringify({
+          type: 'waiting_for_host',
+          requestId,
+          hasMasterPassword: Boolean(config.passwordHash),
+          deviceId: config.deviceId,
+          deviceName: config.deviceName
+        }));
         return;
       }
 

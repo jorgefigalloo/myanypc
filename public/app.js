@@ -285,9 +285,45 @@
     }
   }
 
+  function setupPureVisitorOrMobileView() {
+    const myLaptopId = getOrCreateClientDeviceId();
+    const myDeviceName = detectDeviceName();
+    hostDeviceId.textContent = myLaptopId;
+    hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
+    hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
+    if (globalStatusText) {
+      globalStatusText.textContent = 'Listo (v3.4.0 • App Móvil / Web Cloud)';
+    }
+    const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
+    if (thisDeskHeader) {
+      thisDeskHeader.innerHTML = `
+        <h2>Tu Dispositivo (${myDeviceName})</h2>
+        <p>Tu código único para conectarte a cualquier PC o Laptop con AnyPC</p>
+      `;
+    }
+    const codeLabel = document.querySelector('.this-desk-card .code-label');
+    if (codeLabel) {
+      codeLabel.textContent = 'TU CÓDIGO DE IDENTIFICACIÓN:';
+    }
+    if (btnInstallAnyPC && /mobile|iphone|ipod|ipad|android/i.test(navigator.userAgent)) {
+      btnInstallAnyPC.classList.add('hidden');
+    }
+    if (btnNavKeySettings) {
+      btnNavKeySettings.classList.add('hidden');
+    }
+    const cardFooter = document.querySelector('.this-desk-card .desk-card-footer');
+    if (cardFooter) {
+      cardFooter.classList.add('hidden');
+    }
+  }
+
   async function fetchHostInfo() {
     try {
       const res = await fetch('/api/info');
+      if (!res.ok) {
+        setupPureVisitorOrMobileView();
+        return;
+      }
       if (res.ok) {
         hostInfo = await res.json();
         isHostMachine = hostInfo.isLocalHost === true || 
@@ -304,8 +340,8 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.3.6 • Cloud + Wi-Fi Activo)'
-              : 'Listo (v3.3.6 • Wi-Fi Activo)';
+              ? 'Listo (v3.4.0 • Cloud + Wi-Fi Activo)'
+              : 'Listo (v3.4.0 • Wi-Fi Activo)';
           }
           if (hostInfo.screen) {
             hostScreenWidth = hostInfo.screen.width;
@@ -374,7 +410,7 @@
         }
       }
     } catch (err) {
-      console.warn('Could not fetch host info:', err);
+      setupPureVisitorOrMobileView();
     }
   }
 
@@ -601,11 +637,11 @@
   async function resolveTargetUrl(rawInput) {
     const input = (rawInput || '').trim();
 
-    // 1. If visiting from a remote browser (!isHostMachine) and targeting this host's ID or empty:
-    if (!isHostMachine) {
-      const hostClean = hostInfo ? normalizeAnyPcId(hostInfo.deviceId) : '';
+    // 1. If visiting from a remote browser directly on a Host's tunnel (!isHostMachine && hostInfo) and targeting this host's ID or empty:
+    if (!isHostMachine && hostInfo) {
+      const hostClean = normalizeAnyPcId(hostInfo.deviceId);
       const inputClean = normalizeAnyPcId(input);
-      if (!input || (hostClean && inputClean === hostClean) || (hostInfo && input.includes(hostInfo.deviceId))) {
+      if (!input || (hostClean && inputClean === hostClean) || input.includes(hostInfo.deviceId)) {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         return { url: `${proto}//${window.location.host}` };
       }
@@ -688,8 +724,14 @@
     }
 
     if (candidateUrls.length > 0) {
-      // If running over HTTP, always prioritize direct LAN (1-2ms latency) before Cloudflare Tunnel (150ms+ latency)
-      if (window.location.protocol !== 'https:') {
+      // If running over HTTPS (e.g. myanypc.vercel.app mobile app), filter/prioritize wss:// tunnels (browsers block ws:// on https pages)
+      if (window.location.protocol === 'https:') {
+        const wssOnly = candidateUrls.filter(u => u.startsWith('wss://'));
+        if (wssOnly.length > 0) {
+          return { url: wssOnly[0], candidateUrls: wssOnly };
+        }
+      } else {
+        // If running over HTTP, prioritize direct LAN (1-2ms latency) before Cloudflare Tunnel
         candidateUrls.sort((a, b) => {
           const aIsTunnel = a.includes('trycloudflare.com') ? 1 : 0;
           const bIsTunnel = b.includes('trycloudflare.com') ? 1 : 0;
@@ -719,8 +761,8 @@
       return resolveTargetUrl(recentMatch.url);
     }
 
-    // 7. If on remote visitor browser and nothing else matched, fallback to current host
-    if (!isHostMachine) {
+    // 7. If on remote visitor browser directly on a Host's tunnel and nothing else matched, fallback to current host
+    if (!isHostMachine && hostInfo) {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       return { url: `${proto}//${window.location.host}` };
     }
@@ -880,19 +922,122 @@
     tryConnectCandidate(0);
   }
 
-  // Connect (AnyDesk-style: With password = direct access, Without password = request consent)
+  // Connect (AnyDesk-style: With typed or remembered password = direct access, Without password = request consent + show password box in modal)
+  let pendingPasswordToSave = '';
+  let pendingRememberFlag = false;
+  let usedRememberedPassword = false;
+
+  const rememberPwdMainChk = document.getElementById('rememberPwdMainChk');
+  const btnClearSavedPwd = document.getElementById('btnClearSavedPwd');
+  const waitingPwdInput = document.getElementById('waitingPwdInput');
+  const waitingRememberPwd = document.getElementById('waitingRememberPwd');
+  const waitingPwdError = document.getElementById('waitingPwdError');
+  const waitingPwdTitle = document.getElementById('waitingPwdTitle');
+  const btnSubmitWaitingPwd = document.getElementById('btnSubmitWaitingPwd');
+
+  function syncSavedPwdUI() {
+    if (window.AnyPCPasswordVault && remoteTargetInput) {
+      window.AnyPCPasswordVault.updateTargetSavedBadge(remoteTargetInput.value);
+    }
+  }
+
+  if (remoteTargetInput) {
+    remoteTargetInput.addEventListener('input', syncSavedPwdUI);
+    remoteTargetInput.addEventListener('change', syncSavedPwdUI);
+  }
+
+  if (btnClearSavedPwd) {
+    btnClearSavedPwd.addEventListener('click', () => {
+      if (window.AnyPCPasswordVault && remoteTargetInput) {
+        window.AnyPCPasswordVault.removePassword(remoteTargetInput.value);
+        syncSavedPwdUI();
+      }
+      if (unattendedPwdContainer) unattendedPwdContainer.classList.remove('hidden');
+      if (pinInput) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
+    });
+  }
+
+  function submitWaitingModalPassword() {
+    if (!waitingPwdInput) return;
+    const pwd = waitingPwdInput.value.trim();
+    if (!pwd) {
+      if (waitingPwdError) {
+        waitingPwdError.textContent = 'Escribe la contraseña de acceso no presencial de esa PC.';
+        waitingPwdError.classList.remove('hidden');
+      }
+      waitingPwdInput.focus();
+      return;
+    }
+    if (waitingPwdError) waitingPwdError.classList.add('hidden');
+    pendingPasswordToSave = pwd;
+    pendingRememberFlag = waitingRememberPwd ? waitingRememberPwd.checked : true;
+    usedRememberedPassword = false;
+
+    const myId = getOrCreateClientDeviceId();
+    const myDeviceName = detectDeviceName();
+    const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+    const profile = document.querySelector('input[name="permProfile"]:checked').value;
+
+    if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify({
+        type: 'auth',
+        key: pwd,
+        clientName: `${myDeviceName} (${myId})`,
+        clientDeviceId: myId,
+        tunnelUrl: myTunnelUrl,
+        profile: profile
+      }));
+    } else {
+      startClientSession({
+        type: 'auth',
+        key: pwd,
+        clientName: `${myDeviceName} (${myId})`,
+        clientDeviceId: myId,
+        tunnelUrl: myTunnelUrl,
+        profile: profile
+      }, false);
+    }
+  }
+
+  if (btnSubmitWaitingPwd) {
+    btnSubmitWaitingPwd.addEventListener('click', submitWaitingModalPassword);
+  }
+  if (waitingPwdInput) {
+    waitingPwdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitWaitingModalPassword();
+      }
+    });
+  }
+
   btnConnect.addEventListener('click', () => {
-    const key = pinInput.value.trim();
+    const rawTarget = (remoteTargetInput ? remoteTargetInput.value : '').trim();
+    const typedKey = pinInput.value.trim();
+    const savedKey = (!typedKey && window.AnyPCPasswordVault)
+      ? window.AnyPCPasswordVault.getPassword(rawTarget)
+      : '';
+    const key = typedKey || savedKey;
+
     const profile = document.querySelector('input[name="permProfile"]:checked').value;
     activeProfile = profile;
 
     const myId = getOrCreateClientDeviceId();
     const myDeviceName = detectDeviceName();
-
     const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
 
+    if (waitingPwdInput) waitingPwdInput.value = '';
+    if (waitingPwdError) waitingPwdError.classList.add('hidden');
+    if (waitingPwdTitle) waitingPwdTitle.textContent = 'Ingresar con Clave de Acceso No Presencial';
+
     if (!key) {
-      // Flow 1 (AnyDesk Standard): No password entered -> automatically request consent on host screen
+      pendingPasswordToSave = '';
+      pendingRememberFlag = false;
+      usedRememberedPassword = false;
+      // Flow 1 (AnyDesk Standard): Request consent on host screen AND display password input in waitingModal
       startClientSession({
         type: 'request_consent',
         clientName: `${myDeviceName} (${myId})`,
@@ -900,10 +1045,15 @@
         tunnelUrl: myTunnelUrl,
         profile: profile
       }, true);
+      setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 120);
       return;
     }
 
-    // Flow 2 (Unattended Access): Password entered -> connect directly without waiting
+    // Flow 2 (Unattended Access with typed or remembered password): Connect directly without waiting!
+    pendingPasswordToSave = key;
+    pendingRememberFlag = typedKey ? (rememberPwdMainChk ? rememberPwdMainChk.checked : true) : true;
+    usedRememberedPassword = Boolean(!typedKey && savedKey);
+
     startClientSession({
       type: 'auth',
       key: key,
@@ -967,11 +1117,58 @@
 
         if (msg.type === 'auth_ok') {
           waitingModal.classList.add('hidden');
+          if (pendingPasswordToSave && pendingRememberFlag && window.AnyPCPasswordVault) {
+            const targetIdToSave = msg.deviceId || (remoteTargetInput ? remoteTargetInput.value : '');
+            window.AnyPCPasswordVault.savePassword(targetIdToSave, pendingPasswordToSave);
+            if (remoteTargetInput) window.AnyPCPasswordVault.savePassword(remoteTargetInput.value, pendingPasswordToSave);
+            syncSavedPwdUI();
+          }
+          pendingPasswordToSave = '';
           onClientAuthSuccess(msg);
         } else if (msg.type === 'waiting_for_host') {
-          // Host is being notified
+          // Host is being notified; if host has a master password, highlight and focus the password box
           waitingModal.classList.remove('hidden');
+          if (msg.hasMasterPassword && waitingPwdTitle) {
+            waitingPwdTitle.textContent = '🔑 Este equipo tiene Clave de Acceso No Presencial (Ingresa aquí):';
+          }
+          setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 80);
+        } else if (msg.type === 'auth_fail_inline') {
+          // Wrong password entered inside waitingModal -> show inline error without closing connection!
+          if (waitingPwdError) {
+            waitingPwdError.textContent = msg.error || 'Contraseña incorrecta. Verifica la clave de esa PC.';
+            waitingPwdError.classList.remove('hidden');
+          }
+          if (waitingPwdInput) waitingPwdInput.select();
         } else if (msg.type === 'auth_fail' || msg.type === 'consent_timeout') {
+          if (msg.type === 'auth_fail' && usedRememberedPassword && window.AnyPCPasswordVault) {
+            // Remote PC changed its password! Clear old remembered password and prompt for the new one inside waitingModal
+            const rawTarget = remoteTargetInput ? remoteTargetInput.value : '';
+            window.AnyPCPasswordVault.removePassword(rawTarget);
+            syncSavedPwdUI();
+            usedRememberedPassword = false;
+            pendingPasswordToSave = '';
+            if (clientWs) { try { clientWs.close(); } catch (e) {} }
+            const myId = getOrCreateClientDeviceId();
+            const myDeviceName = detectDeviceName();
+            const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+            const profile = document.querySelector('input[name="permProfile"]:checked').value;
+            startClientSession({
+              type: 'request_consent',
+              clientName: `${myDeviceName} (${myId})`,
+              clientDeviceId: myId,
+              tunnelUrl: myTunnelUrl,
+              profile: profile
+            }, true);
+            if (waitingPwdTitle) {
+              waitingPwdTitle.textContent = '🔄 La clave de esa PC cambió. Ingresa la nueva contraseña:';
+            }
+            if (waitingPwdError) {
+              waitingPwdError.textContent = 'La clave anterior ya no es válida porque fue modificada en la PC remota. Escribe la nueva clave:';
+              waitingPwdError.classList.remove('hidden');
+            }
+            setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 150);
+            return;
+          }
           waitingModal.classList.add('hidden');
           showAuthError(msg.error || 'La conexión fue rechazada.');
           resetClientButtons();
@@ -2486,6 +2683,7 @@
       card.addEventListener('click', () => {
         if (remoteTargetInput) {
           remoteTargetInput.value = item.id || item.url;
+          syncSavedPwdUI();
           remoteTargetInput.focus();
         }
       });
@@ -2493,6 +2691,7 @@
       card.addEventListener('dblclick', () => {
         if (remoteTargetInput) {
           remoteTargetInput.value = item.id || item.url;
+          syncSavedPwdUI();
           btnConnect.click();
         }
       });
@@ -2530,10 +2729,28 @@
       chip.addEventListener('click', () => {
         if (remoteTargetInput) {
           remoteTargetInput.value = item.id;
+          syncSavedPwdUI();
           remoteTargetInput.focus();
         }
       });
       container.appendChild(chip);
+    });
+  }
+
+  window.AnyPCShowNotice = showNoticeModal;
+
+  if (window.AnyPCMobileTouch) {
+    window.AnyPCMobileTouch.initPwaInstall();
+    window.AnyPCMobileTouch.initCanvasTouchControls({
+      isConnected: () => isConnected,
+      getProfile: () => activeProfile,
+      mapCoords,
+      flushMove: flushMouseMove,
+      sendWs: (payload) => {
+        if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+          clientWs.send(JSON.stringify(payload));
+        }
+      }
     });
   }
 

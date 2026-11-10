@@ -10,32 +10,46 @@ Siguiendo las mejores prácticas de ingeniería de software, el código monolít
 
 ```
 anypc/
+├── api/                         # API Serverless en Vercel (Cloud Directory)
+│   └── peer.js                  # Directorio global en tiempo real (GET/POST por ID)
+│
 ├── core/                        # Módulos del servidor backend (Node.js)
 │   ├── config.js                # Gestión y persistencia de configuración del dispositivo
 │   ├── security.js              # Criptografía PBKDF2, tokens y control de fuerza bruta
-│   ├── autostart.js             # Gestión segura de inicio con Windows (HKCU Run)
+│   ├── autostart.js             # Gestión segura de inicio con Windows (HKCU Run --silent)
 │   ├── lan-discovery.js         # Descubrimiento UDP en red local (Wi-Fi / Ethernet)
 │   ├── peer-registry.js         # Directorio de equipos WAN y enrutamiento
+│   ├── tunnel-manager.js        # Orquestador del túnel WAN (cloudflared)
 │   └── agent-manager.js         # Orquestador del proceso nativo de captura GDI
 │
-├── agent/                       # Captura e inyección nativa de Windows (C#)
-│   ├── NovaDeskAgent.cs         # Código fuente auditable con Win32 API
-│   └── compile-agent.bat        # Script de compilación local usando csc.exe nativo
+├── launcher/                    # Aplicativo de escritorio Windows Standalone (C# Modular)
+│   ├── AnyPCApp.cs              # Punto de entrada, modo --silent, System Tray y estado
+│   ├── app.manifest             # Manifiesto Win32 (asInvoker, DPI-aware, v3.4.0)
+│   ├── compile-launcher.bat     # Script de compilación modular con csc.exe
+│   └── modules/                 # Módulos desacoplados del servidor C# nativo
+│       ├── NativeInput.cs       # Inyección Win32 SendInput y captura GDI a 30 FPS
+│       ├── NativeDiscovery.cs   # Configuración, PBKDF2, UDP 5055, Cloud Directory y túnel
+│       ├── NativeHttpServer.cs  # Servidor HTTP en puerto 5050 y recursos embebidos
+│       ├── NativeWsServer.cs    # Servidor WebSocket RFC 6455, auth y streaming
+│       └── NativeInstaller.cs   # Copia permanente en %LOCALAPPDATA% e inicio con Windows
 │
-├── launcher/                    # Aplicativo de escritorio Windows
-│   ├── AnyPCApp.cs              # Código del wrapper para ventana nativa independiente
-│   └── compile-launcher.bat     # Script de compilación con app.ico corporativo
+├── public/                      # Interfaz web, escritorio y PWA Móvil
+│   ├── index.html               # Vistas Obsidian Glass + modales + soporte PWA
+│   ├── style.css                # Sistema de diseño, modales, HUD y cinta móvil
+│   ├── app.js                   # Controlador principal del cliente (WebSockets, Canvas, HUD)
+│   ├── manifest.json            # Manifiesto PWA para instalación en Android / iOS / PC
+│   ├── sw.js                    # Service Worker para soporte de App instalable
+│   └── js/                      # Módulos frontend desacoplados
+│       ├── password-vault.js    # Gestión de contraseñas recordadas por ID y actualización
+│       └── mobile-touch.js      # Gestos táctiles (tap, doble tap, clic derecho, scroll 2 dedos)
 │
-├── public/                      # Interfaz web y aplicativo de usuario
-│   ├── index.html               # Vistas Obsidian Glass
-│   ├── style.css                # Sistema de diseño, modales y tarjetas
-│   ├── app.js                   # Controlador del cliente (WebSockets, Canvas, HUD)
-│   ├── app-icon.png             # Logo de alta resolución en 3D
-│   └── favicon.ico              # Icono para navegador y accesos directos
+├── landing/                     # Portal de distribución y App Web/Móvil en Vercel
+│   ├── index.html               # Landing Page oficial (https://myanypc.vercel.app)
+│   ├── downloads/               # Ejecutable AnyPC.exe y paquete anypc-laptop.zip
+│   └── app/                     # App Web/Móvil PWA alojada en https://myanypc.vercel.app/app
 │
-├── NovaDeskAgent.exe            # Binario nativo de captura
-├── AnyPC.exe                    # Ejecutable de escritorio independiente
-├── server.js                    # Punto de entrada orquestador
+├── AnyPC.exe                    # Ejecutable de escritorio independiente (344 KB, 100% limpio en AV)
+├── server.js                    # Punto de entrada orquestador Node.js
 ├── DOCUMENTACION_PROYECTO.md    # Bitácora viva de arquitectura y avances
 └── skill.md                     # Manual operativo y reglas de desarrollo
 ```
@@ -188,11 +202,55 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 
 
 ### G. Portal de Descargas y Despliegue en Vercel (landing/)
-- **Propósito:** Proporcionar una Landing Page profesional y portal de distribución oficial para que los compañeros o clientes descarguen **AnyPC Enterprise v2.9.4** con un solo clic.
+- **Propósito:** Proporcionar una Landing Page profesional y portal de distribución oficial para que los compañeros o clientes descarguen **AnyPC Enterprise v3.4.0** con un solo clic o abran la **App Móvil / Web** desde `https://myanypc.vercel.app/app`.
 - **Estructura en `landing/`:**
   - `index.html`: Landing Page con diseño Obsidian Glass, presentación del producto, comparativa AnyDesk vs TeamViewer, verificación SHA-256 y preguntas frecuentes.
   - `style.css`: Sistema de diseño responsivo con micro-animaciones y efectos de cristal sin dependencias externas.
   - `app.js`: Lógica interactiva de cambio de pestañas (modo cliente vs modo servidor) y copia de hash SHA-256.
-  - `downloads/`: Aloja el archivo portable `anypc-laptop.zip` (684 KB) y `AnyPC.exe`.
+  - `downloads/`: Aloja el archivo portable `anypc-laptop.zip` (85 KB) y `AnyPC.exe` (344 KB).
+  - `app/`: Aloja la aplicación cliente completa (PWA) accesible desde celulares y navegadores en `https://myanypc.vercel.app/app`.
   - `vercel.json`: Configuración de cabeceras de descarga automática (`Content-Disposition: attachment`) y URLs limpias.
   - `README.md`: Manual de 3 pasos para conectar el repositorio a Vercel con SSL gratuito permanente.
+
+---
+
+### H. Eliminación Total de Falsos Positivos en Kaspersky / Windows Defender (v3.3.5)
+- **Problema diagnosticado:** Kaspersky Endpoint Security bloqueaba la descarga de `AnyPC.exe` con la firma heurística `HEUR:Trojan.Win32.Generic`.
+- **Causas raíz identificadas:**
+  1. Empaquetar un archivo `.zip` (`engine.zip`) con un segundo ejecutable (`NovaDeskAgent.exe`) dentro de los recursos de `AnyPC.exe` (patrón *Dropper*).
+  2. Invocar `powershell.exe -NoProfile -ExecutionPolicy Bypass` para crear accesos directos.
+  3. Importar APIs de cambio de escritorio de sesión (`OpenDesktop`, `OpenInputDesktop`, `SetThreadDesktop`) en `user32.dll`.
+- **Solución definitiva aplicada:**
+  1. Se integró el servidor HTTP + WebSocket RFC 6455 + captura GDI + `SendInput` directamente en `AnyPC.exe` eliminando por completo `engine.zip` y el proceso externo en modo standalone.
+  2. Se reemplazó PowerShell por la interfaz COM nativa `IShellLinkW` de Windows (`shell32.dll`) para crear accesos directos.
+  3. Se eliminaron las importaciones `OpenDesktop`/`SetThreadDesktop`. El ejecutable resultante (344 KB) descarga y ejecuta limpiamente sin alertas de Kaspersky ni Windows Defender.
+
+---
+
+### I. Ejecución Silenciosa en Segundo Plano al Encender la PC (v3.3.6)
+- **Propósito:** Permitir que la PC de casa u oficina inicie `AnyPC.exe` automáticamente en segundo plano al arrancar la sesión de Windows sin abrir ventanas molestas, igual que AnyDesk.
+- **Funcionamiento:**
+  1. Al activar **"Iniciar con Windows"** o pulsar **"⚡ Instalar AnyPC"**, el módulo `launcher/modules/NativeInstaller.cs` copia el binario a una ruta fija permanente (`%LOCALAPPDATA%\Programs\AnyPC\AnyPC.exe`) y registra en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AnyPC` el comando:
+     `"C:\Users\<Usuario>\AppData\Local\Programs\AnyPC\AnyPC.exe" --silent`
+  2. Cuando Windows arranca, `AnyPC.exe --silent` levanta el servidor local (`127.0.0.1:5050`), el descubrimiento Wi-Fi (`UDP 5055`), el túnel Cloud (`cloudflared`) y se aloja únicamente en un icono de la **Bandeja del Sistema (System Tray)** junto al reloj de Windows.
+  3. Si tienes una **Contraseña Maestra** configurada, puedes conectarte desde cualquier lugar sin que nadie toque la PC. Si alguien intenta conectarse sin clave, `AnyPC` abre automáticamente la ventana en pantalla para mostrar la solicitud.
+  4. **Nota para dejar la PC encendida en casa:** Para que el servidor de usuario cargue automáticamente al encender la PC sin escribir la contraseña de Windows manualmente, basta con tener activado el inicio de sesión automático de Windows (`netplwiz`) o dejar la sesión iniciada (puedes apagar el monitor físico y conectarte con tu clave maestra en cualquier momento).
+
+---
+
+### J. Contraseña en Modal de Conexión, Recordar Contraseña y App Móvil PWA (v3.4.0)
+1. **Ingreso de Clave Directo en la Ventana de Espera (`#waitingModal`) + Recordar Contraseña (`public/js/password-vault.js`):**
+   - Cuando te conectas a otro equipo pulsando **Conectar**, la ventana emergente muestra simultáneamente la espera de confirmación en pantalla **y** un cuadro directo para escribir la **Contraseña de Acceso No Presencial** junto con la casilla **`☑ Recordar contraseña para este equipo`**.
+   - Si marcas **Recordar contraseña**, el módulo `AnyPCPasswordVault` guarda la clave asociada al ID (`ANYPC-XXX-XXX`). En futuras conexiones a ese equipo (tanto desde el botón principal como desde la libreta de equipos recientes), AnyPC autentica y abre la pantalla remota **al instante sin pedir confirmación ni volver a escribir la clave**.
+   - **Soporte de Cambio de Clave por el Cliente:** Si el dueño de la PC remota cambia su contraseña más adelante, al intentar entrar con la clave recordada y recibir `auth_fail`, AnyPC borra automáticamente la clave antigua, abre la ventana para ingresar la nueva contraseña y permite actualizarla al instante.
+2. **App para Celular (Android / iPhone) con Gestos Táctiles (`public/js/mobile-touch.js` + `landing/app/`):**
+   - Disponible desde cualquier celular entrando a `https://myanypc.vercel.app/app` (o al enlace del túnel de la PC) con botón **`📲 Instalar App en Celular`** (PWA con `manifest.json` y `sw.js`).
+   - **Gestos Táctiles en el Canvas Remoto:**
+     - **Arrastrar con 1 dedo:** Mueve el cursor del ratón con precisión.
+     - **1 Toque (Tap):** Clic izquierdo en el punto tocado.
+     - **Doble Toque rápido:** Doble clic izquierdo (para abrir carpetas o programas).
+     - **Mantener presionado (0.5 s):** Clic derecho (con vibración háptica).
+     - **Deslizar con 2 dedos:** Rueda del ratón (Scroll arriba/abajo).
+   - **Barra Táctil Inferior (`#mobileRibbon`):** Botones rápidos para `🪟 Win`, `⇥ Tab`, `↵ Enter`, `⌫ Borrar`, `🖱️ Clic Der` y `⌨️ Teclado` (abre el teclado nativo de Android/iOS para escribir texto en la PC remota).
+3. **Refactorización Modular en Carpetas (`launcher/modules/` y `public/js/`):**
+   - El código C# del ejecutable (`launcher/AnyPCApp.cs`) se dividió en 6 archivos modulares bajo `launcher/modules/` (`NativeInput.cs`, `NativeDiscovery.cs`, `NativeHttpServer.cs`, `NativeWsServer.cs`, `NativeInstaller.cs`), manteniendo cada módulo limpio, enfocado y 100% libre de datos simulados (*0% mocking*).

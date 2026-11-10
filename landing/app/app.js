@@ -1,0 +1,2761 @@
+/**
+ * ANYPC ENTERPRISE CLIENT ENGINE
+ * Ultra-Low Latency Canvas Streaming & Bidirectional Win32 Remote Controller
+ * Full AnyDesk Dual-Card Workflow + Realtime Interactive Consent System
+ */
+
+(function () {
+  'use strict';
+
+  // =============================================================
+  // DOM Elements
+  // =============================================================
+  // Navbar & Global Status
+  const globalStatusText = document.getElementById('globalStatusText');
+  const btnNavKeySettings = document.getElementById('btnNavKeySettings');
+
+  // Host Active Session Banner
+  const hostActiveBanner = document.getElementById('hostActiveBanner');
+  const hostActiveDesc = document.getElementById('hostActiveDesc');
+  const btnHostTerminateSession = document.getElementById('btnHostTerminateSession');
+
+  // Portal & Cards
+  const authPortal = document.getElementById('authPortal');
+  const hostDeviceId = document.getElementById('hostDeviceId');
+  const btnCopyId = document.getElementById('btnCopyId');
+  const copyIdText = document.getElementById('copyIdText');
+  const btnShareLink = document.getElementById('btnShareLink');
+  const hostNameVal = document.getElementById('hostNameVal');
+  const hostResVal = document.getElementById('hostResVal');
+  const thisDeskPinVal = document.getElementById('thisDeskPinVal');
+  const btnOpenKeyModalCard = document.getElementById('btnOpenKeyModalCard');
+
+  // Connect Form (Otro Puesto)
+  const remoteTargetInput = document.getElementById('remoteTargetInput');
+  const pinInput = document.getElementById('pinInput');
+  const btnTogglePin = document.getElementById('btnTogglePin');
+  const btnConnect = document.getElementById('btnConnect');
+  const btnRequestConsent = document.getElementById('btnRequestConsent');
+  const authErrorMsg = document.getElementById('authErrorMsg');
+  const deviceNameInput = document.getElementById('deviceNameInput');
+  const btnSaveDevice = document.getElementById('btnSaveDevice');
+  const savedDevicesList = document.getElementById('savedDevicesList');
+
+  // Incoming Modal (Host)
+  const incomingModal = document.getElementById('incomingModal');
+  const visitorNameVal = document.getElementById('visitorNameVal');
+  const visitorIpVal = document.getElementById('visitorIpVal');
+  const visitorProfileVal = document.getElementById('visitorProfileVal');
+  const incomingTimerProgress = document.getElementById('incomingTimerProgress');
+  const incomingSecondsLeft = document.getElementById('incomingSecondsLeft');
+  const btnAcceptIncoming = document.getElementById('btnAcceptIncoming');
+  const btnRejectIncoming = document.getElementById('btnRejectIncoming');
+
+  // Waiting Modal (Requester)
+  const waitingModal = document.getElementById('waitingModal');
+  const btnCancelWaiting = document.getElementById('btnCancelWaiting');
+
+  // Security Modal
+  const securityModal = document.getElementById('securityModal');
+  const btnCloseSecurityModal = document.getElementById('btnCloseSecurityModal');
+  const secCurrentKey = document.getElementById('secCurrentKey');
+  const secNewPassword = document.getElementById('secNewPassword');
+  const secErrorMsg = document.getElementById('secErrorMsg');
+  const secSuccessMsg = document.getElementById('secSuccessMsg');
+  const btnSaveNewPassword = document.getElementById('btnSaveNewPassword');
+  const tempPinDisplay = document.getElementById('tempPinDisplay');
+  const btnRegeneratePin = document.getElementById('btnRegeneratePin');
+
+  // Remote Workspace & Canvas
+  const remoteWorkspace = document.getElementById('remoteWorkspace');
+  const floatingToolbar = document.getElementById('floatingToolbar');
+  const tbHostName = document.getElementById('tbHostName');
+  const tbProfileBadge = document.getElementById('tbProfileBadge');
+  const hudPing = document.getElementById('hudPing');
+  const hudFps = document.getElementById('hudFps');
+  const hudBitrate = document.getElementById('hudBitrate');
+  const btnSwitchDevice = document.getElementById('btnSwitchDevice');
+  const btnTextModal = document.getElementById('btnTextModal');
+  const btnSpecialKeys = document.getElementById('btnSpecialKeys');
+  const specialKeysMenu = document.getElementById('specialKeysMenu');
+  const btnSettings = document.getElementById('btnSettings');
+  const settingsMenu = document.getElementById('settingsMenu');
+  const qualitySlider = document.getElementById('qualitySlider');
+  const qualityVal = document.getElementById('qualityVal');
+  const fpsSelect = document.getElementById('fpsSelect');
+  const fitModeSelect = document.getElementById('fitModeSelect');
+  const btnFullscreen = document.getElementById('btnFullscreen');
+  const btnDisconnect = document.getElementById('btnDisconnect');
+  const viewportContainer = document.getElementById('viewportContainer');
+  const remoteCanvas = document.getElementById('remoteCanvas');
+  const ctx = remoteCanvas.getContext('2d', { alpha: false });
+  const loadingOverlay = document.getElementById('loadingOverlay');
+
+  // Text Modal
+  const textModal = document.getElementById('textModal');
+  const remoteTextInput = document.getElementById('remoteTextInput');
+  const btnSendText = document.getElementById('btnSendText');
+  const btnCancelText = document.getElementById('btnCancelText');
+
+  // Mobile keys
+  const mobileRibbon = document.getElementById('mobileRibbon');
+  const btnMobileKeyboard = document.getElementById('btnMobileKeyboard');
+
+  // =============================================================
+  // Internal State
+  // =============================================================
+  let hostWs = null; // Background host monitor socket
+  let clientWs = null;
+  let lanPeersCache = []; // Client remote control socket
+  let isConnected = false;
+  let hostScreenWidth = 1366;
+  let hostScreenHeight = 768;
+  let fitMode = 'contain';
+  let activeProfile = 'full';
+  let activeIncomingRequestId = null;
+  let incomingTimerInterval = null;
+  let audioCtx = null;
+  let ringtoneTimer = null;
+
+  // Stream Metrics
+  let frameCount = 0;
+  let totalBytesReceived = 0;
+  let lastMetricTime = performance.now();
+  let pingInterval = null;
+
+  // =============================================================
+  // Web Audio Ringtone (AnyDesk Chime Alert)
+  // =============================================================
+  function playChimeNote(freq, startTime, duration) {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) audioCtx = new AudioContextClass();
+    }
+    if (!audioCtx) return;
+
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    gain.gain.setValueAtTime(0.001, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.2, startTime + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start(startTime);
+    osc.stop(startTime + duration);
+  }
+
+  function startRingtone() {
+    stopRingtone();
+    const playTune = () => {
+      try {
+        const now = audioCtx ? audioCtx.currentTime : 0;
+        playChimeNote(523.25, now + 0.0, 0.22); // C5
+        playChimeNote(659.25, now + 0.25, 0.22); // E5
+        playChimeNote(783.99, now + 0.50, 0.35); // G5
+      } catch (e) {
+        // Audio might require user gesture
+      }
+    };
+
+    playTune();
+    ringtoneTimer = setInterval(playTune, 2500);
+  }
+
+  function stopRingtone() {
+    if (ringtoneTimer) {
+      clearInterval(ringtoneTimer);
+      ringtoneTimer = null;
+    }
+  }
+
+  // =============================================================
+  // 1. Initial Host Info & Unique Device Identification
+  // =============================================================
+  let hostInfo = null;
+  let isHostMachine = false;
+
+  function getOrCreateClientDeviceId() {
+    let id = localStorage.getItem('anypc_client_device_id');
+    if (!id) {
+      const p1 = Math.floor(100 + Math.random() * 900);
+      const p2 = Math.floor(100 + Math.random() * 900);
+      id = `ANYPC-${p1}-${p2}`;
+      localStorage.setItem('anypc_client_device_id', id);
+    }
+    return id;
+  }
+
+  function detectDeviceName() {
+    const ua = navigator.userAgent;
+    if (/mobile|iphone|ipod|android.*mobile/i.test(ua)) return 'Celular Móvil';
+    if (/ipad|tablet/i.test(ua)) return 'Tablet';
+    if (/macintosh|mac os x/i.test(ua)) return 'MacBook / Mac';
+    if (/windows/i.test(ua)) return 'Laptop Windows';
+    if (/linux/i.test(ua)) return 'Laptop Linux';
+    return 'Laptop / Navegador Remoto';
+  }
+
+  function publishSelfToCloudBrowser(info) {
+    if (!info || !info.deviceId) return;
+    try {
+      const clean = String(info.deviceId).toUpperCase().replace(/^ANYPC[-_\s]*/i, '').replace(/[^A-Z0-9]/g, '');
+      if (!clean) return;
+      const lanIps = Array.isArray(info.lanIps) ? info.lanIps.map(x => (typeof x === 'string' ? x : x.address)).filter(Boolean) : [];
+      const payload = {
+        id: info.deviceId,
+        name: info.deviceName || 'PC Anfitriona',
+        tunnelUrl: info.publicTunnelUrl || '',
+        localUrl: lanIps.length > 0 ? `http://${lanIps[0]}:${info.port || 5050}` : '',
+        lanIps,
+        port: info.port || 5050,
+        ts: Date.now()
+      };
+      fetch(`https://myanypc.vercel.app/api/peer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+      fetch(`https://ntfy.sh/anypc_peer_v2_${clean}`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
+  async function lookupCloudPeerFromBrowser(cleanId) {
+    if (!cleanId || cleanId.length < 4) return null;
+    // 1. Try Vercel Serverless Registry first
+    try {
+      const vCtrl = new AbortController();
+      const vTimer = setTimeout(() => vCtrl.abort(), 4000);
+      const vRes = await fetch(`https://myanypc.vercel.app/api/peer?id=${cleanId}`, { signal: vCtrl.signal });
+      clearTimeout(vTimer);
+      if (vRes.ok) {
+        const vData = await vRes.json();
+        if (vData && vData.found && vData.peer) {
+          return vData.peer;
+        }
+      }
+    } catch (e) {}
+
+    // 2. Fallback to ntfy.sh
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch(`https://ntfy.sh/anypc_peer_v2_${cleanId}/json?poll=1&since=30m`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const text = await res.text();
+      const lines = text.trim().split('\n').filter(Boolean);
+      let newest = null;
+      let newestWithTunnel = null;
+      const nowMs = Date.now();
+      for (const line of lines) {
+        try {
+          const evt = JSON.parse(line);
+          if (evt && evt.message) {
+            const msg = JSON.parse(evt.message);
+            if (msg && msg.id) {
+              const msgTime = msg.ts || (evt.time * 1000);
+              if (Math.abs(nowMs - msgTime) < 900000) {
+                newest = msg;
+                if (msg.tunnelUrl) newestWithTunnel = msg;
+              }
+            }
+          }
+        } catch (e) {}
+      }
+      const chosen = newestWithTunnel || newest;
+      if (chosen && newest && (!chosen.lanIps || chosen.lanIps.length === 0) && newest.lanIps) {
+        chosen.lanIps = newest.lanIps;
+      }
+      return chosen;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function setupPureVisitorOrMobileView() {
+    const myLaptopId = getOrCreateClientDeviceId();
+    const myDeviceName = detectDeviceName();
+    hostDeviceId.textContent = myLaptopId;
+    hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
+    hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
+    if (globalStatusText) {
+      globalStatusText.textContent = 'Listo (v3.4.0 • App Móvil / Web Cloud)';
+    }
+    const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
+    if (thisDeskHeader) {
+      thisDeskHeader.innerHTML = `
+        <h2>Tu Dispositivo (${myDeviceName})</h2>
+        <p>Tu código único para conectarte a cualquier PC o Laptop con AnyPC</p>
+      `;
+    }
+    const codeLabel = document.querySelector('.this-desk-card .code-label');
+    if (codeLabel) {
+      codeLabel.textContent = 'TU CÓDIGO DE IDENTIFICACIÓN:';
+    }
+    if (btnInstallAnyPC && /mobile|iphone|ipod|ipad|android/i.test(navigator.userAgent)) {
+      btnInstallAnyPC.classList.add('hidden');
+    }
+    if (btnNavKeySettings) {
+      btnNavKeySettings.classList.add('hidden');
+    }
+    const cardFooter = document.querySelector('.this-desk-card .desk-card-footer');
+    if (cardFooter) {
+      cardFooter.classList.add('hidden');
+    }
+  }
+
+  async function fetchHostInfo() {
+    try {
+      const res = await fetch('/api/info');
+      if (!res.ok) {
+        setupPureVisitorOrMobileView();
+        return;
+      }
+      if (res.ok) {
+        hostInfo = await res.json();
+        isHostMachine = hostInfo.isLocalHost === true || 
+                        window.location.hostname === 'localhost' || 
+                        window.location.hostname === '127.0.0.1';
+
+        if (isHostMachine) {
+          // You are on the Host PC (DESKTOP-37BDKT7)
+          initHostMonitor();
+          publishSelfToCloudBrowser(hostInfo);
+          setInterval(() => { if (hostInfo) publishSelfToCloudBrowser(hostInfo); }, 180000);
+          hostDeviceId.textContent = hostInfo.deviceId;
+          hostNameVal.textContent = hostInfo.deviceName;
+          tbHostName.textContent = hostInfo.deviceName;
+          if (globalStatusText) {
+            globalStatusText.textContent = hostInfo.publicTunnelUrl
+              ? 'Listo (v3.4.0 • Cloud + Wi-Fi Activo)'
+              : 'Listo (v3.4.0 • Wi-Fi Activo)';
+          }
+          if (hostInfo.screen) {
+            hostScreenWidth = hostInfo.screen.width;
+            hostScreenHeight = hostInfo.screen.height;
+            hostResVal.textContent = `${hostScreenWidth} x ${hostScreenHeight} px`;
+          }
+          updateHostSecurityBadges(Boolean(hostInfo.hasMasterPassword));
+          updateAutostartBadge(Boolean(hostInfo.autostart));
+          if (tempPinDisplay && hostInfo.temporaryPin) {
+            tempPinDisplay.textContent = hostInfo.temporaryPin;
+          }
+          if (thisDeskPinVal && hostInfo.temporaryPin) {
+            thisDeskPinVal.textContent = hostInfo.temporaryPin;
+          }
+          syncSecurityModalUI();
+        } else {
+          // You are visiting from ANOTHER LAPTOP or DEVICE!
+          const myLaptopId = getOrCreateClientDeviceId();
+          const myDeviceName = detectDeviceName();
+
+          // Card 1: Shows THIS LAPTOP'S own unique AnyPC ID!
+          hostDeviceId.textContent = myLaptopId;
+          hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
+          tbHostName.textContent = hostInfo.deviceName || 'PC Anfitriona';
+          hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
+          if (thisDeskPinVal) thisDeskPinVal.textContent = 'Cliente Remoto';
+
+          // Adapt Card 1 Header & Label
+          const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
+          if (thisDeskHeader) {
+            thisDeskHeader.innerHTML = `
+              <h2>Tu Puesto de Trabajo (Esta Laptop)</h2>
+              <p>Tu código único asignado para identificarte en la red AnyPC</p>
+            `;
+          }
+          const codeLabel = document.querySelector('.this-desk-card .code-label');
+          if (codeLabel) {
+            codeLabel.textContent = 'CÓDIGO DE ESTA LAPTOP / DISPOSITIVO:';
+          }
+
+          // Adapt Card 2 Header: Focus on the remote desktop server!
+          const otherDeskHeader = document.querySelector('.other-desk-card .header-titles');
+          if (otherDeskHeader) {
+            otherDeskHeader.innerHTML = `
+              <h2>Equipo Destino a Controlar</h2>
+              <p>Conectado a la PC anfitriona (${hostInfo.deviceName})</p>
+            `;
+          }
+
+          // Pre-populate remoteTargetInput with the Host PC's info
+          if (remoteTargetInput) {
+            remoteTargetInput.value = `${hostInfo.deviceId} (${hostInfo.deviceName})`;
+            remoteTargetInput.style.backgroundColor = 'rgba(59, 130, 246, 0.08)';
+            remoteTargetInput.style.borderColor = 'rgba(59, 130, 246, 0.35)';
+          }
+
+          const fieldExplanation = document.querySelector('.field-explanation');
+          if (fieldExplanation) {
+            fieldExplanation.innerHTML = `💡 <strong>Destino:</strong> ${hostInfo.deviceName} (<code>${hostInfo.deviceId}</code>). Si no tienes la clave, pulsa <strong>"Solicitar Permiso al Anfitrión"</strong> y saldrá un aviso en la pantalla de la PC para autorizarte.`;
+          }
+
+          const fieldHint = document.querySelector('.field-hint');
+          if (fieldHint) {
+            fieldHint.textContent = `Servidor anfitrión conectado: ${hostInfo.deviceName} (${hostInfo.deviceId})`;
+          }
+        }
+      }
+    } catch (err) {
+      setupPureVisitorOrMobileView();
+    }
+  }
+
+  fetchHostInfo();
+
+  // Copy ID
+  btnCopyId.addEventListener('click', () => {
+    navigator.clipboard.writeText(hostDeviceId.textContent.trim()).then(() => {
+      copyIdText.textContent = '¡Copiado!';
+      setTimeout(() => { copyIdText.textContent = 'Copiar'; }, 2000);
+    });
+  });
+
+  // Share Link
+  btnShareLink.addEventListener('click', () => {
+    let link = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : window.location.href;
+    if (link.endsWith('/')) link = link.slice(0, -1);
+    navigator.clipboard.writeText(link).then(() => {
+      btnShareLink.querySelector('span').textContent = '¡Copiado! ' + link;
+      setTimeout(() => {
+        btnShareLink.querySelector('span').textContent = 'Copiar Enlace de Acceso Público';
+      }, 3500);
+    });
+  });
+
+  // Toggle Password Visibility
+  btnTogglePin.addEventListener('click', () => {
+    pinInput.type = pinInput.type === 'password' ? 'text' : 'password';
+  });
+
+  // Toggle Unattended Password Section
+  const btnToggleUnattended = document.getElementById('btnToggleUnattended');
+  const unattendedPwdContainer = document.getElementById('unattendedPwdContainer');
+  const toggleArrow = document.getElementById('toggleArrow');
+  if (btnToggleUnattended && unattendedPwdContainer) {
+    btnToggleUnattended.addEventListener('click', () => {
+      const isHidden = unattendedPwdContainer.classList.toggle('hidden');
+      if (toggleArrow) toggleArrow.textContent = isHidden ? '▾' : '▴';
+      if (!isHidden && pinInput) {
+        pinInput.focus();
+      } else if (isHidden && pinInput) {
+        pinInput.value = '';
+      }
+    });
+  }
+
+  // =============================================================
+  // 2. Background Host Monitor Socket
+  // =============================================================
+  function initHostMonitor() {
+    if (hostWs && (hostWs.readyState === WebSocket.OPEN || hostWs.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const monitorWsUrl = `${protocol}//${window.location.host}`;
+
+    try {
+      hostWs = new WebSocket(monitorWsUrl);
+
+      hostWs.onopen = () => {
+        hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
+        globalStatusText.textContent = 'Listo para conectarse';
+      };
+
+      hostWs.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+
+          // Incoming Connection Request from a remote visitor
+          if (msg.type === 'incoming_request') {
+            showIncomingRequestModal(msg);
+          } else if (msg.type === 'incoming_request_expired' || msg.type === 'incoming_request_cancelled') {
+            hideIncomingRequestModal();
+          } else if (msg.type === 'active_session_started' || msg.type === 'session_started') {
+            showHostActiveBanner(msg);
+            openAnyDeskHostSession(msg);
+          } else if (msg.type === 'active_session_ended' || msg.type === 'session_ended') {
+            hideHostActiveBanner();
+            closeAnyDeskHostSession();
+          } else if (msg.type === 'chat_message') {
+            appendChatMessage(msg);
+          } else if (msg.type === 'file_transfer') {
+            appendFileTransfer(msg);
+          } else if (msg.type === 'tunnel_ready' && msg.publicTunnelUrl) {
+            if (hostInfo) {
+              hostInfo.publicTunnelUrl = msg.publicTunnelUrl;
+              publishSelfToCloudBrowser(hostInfo);
+            }
+            if (globalStatusText) {
+              globalStatusText.textContent = 'Listo (v3.3.6 • Cloud + Wi-Fi Activo)';
+            }
+          }
+        } catch (e) {
+          // Non-JSON or binary
+        }
+      };
+
+      hostWs.onclose = () => {
+        globalStatusText.textContent = 'Reconectando monitor...';
+        setTimeout(initHostMonitor, 3000);
+      };
+
+      hostWs.onerror = () => {
+        globalStatusText.textContent = 'Sin conexión al agente';
+      };
+    } catch (e) {
+      console.warn('Host monitor error:', e);
+    }
+  }
+
+  if (isHostMachine) initHostMonitor();
+
+  // Host Incoming Request Handlers
+  function showIncomingRequestModal(req) {
+    // Safety check: a browser waiting for host response should NEVER see incoming modal!
+    if (!waitingModal.classList.contains('hidden')) {
+      return;
+    }
+
+    activeIncomingRequestId = req.requestId;
+    const rawName = req.clientName || 'Dispositivo Remoto';
+    const cId = req.clientDeviceId || (rawName.match(/ANYPC-[0-9A-Z-]+/i) ? rawName.match(/ANYPC-[0-9A-Z-]+/i)[0] : '');
+    const cleanName = rawName.replace(/\s*\(ANYPC-[0-9A-Z-]+\)\s*$/i, '').trim() || rawName;
+
+    visitorNameVal.textContent = cleanName;
+    const visitorIdBadge = document.getElementById('visitorIdBadge');
+    if (visitorIdBadge) {
+      visitorIdBadge.textContent = cId || 'ANYPC-REMOTE';
+    }
+    visitorIpVal.textContent = req.clientIp || 'Red Cloudflare / Externa';
+    visitorProfileVal.textContent = req.profile === 'view_only' 
+      ? 'Solo Ver Pantalla (Sin control de ratón ni teclado)' 
+      : 'Control Total de Ratón, Teclado y Pantalla';
+
+    // Also register this visitor into Recent Sessions & suggestion pill
+    if (cId && cId.startsWith('ANYPC-')) {
+      addRecentSession({
+        id: cId,
+        name: cleanName,
+        url: req.tunnelUrl || '',
+        isOnline: true
+      });
+      if (typeof updateSmartPeerSuggestions === 'function') updateSmartPeerSuggestions();
+    }
+
+    incomingModal.classList.remove('hidden');
+    startRingtone();
+
+    // 35-second visual countdown
+    let secondsLeft = 35;
+    incomingSecondsLeft.textContent = secondsLeft;
+    incomingTimerProgress.style.width = '100%';
+
+    if (incomingTimerInterval) clearInterval(incomingTimerInterval);
+    incomingTimerInterval = setInterval(() => {
+      secondsLeft--;
+      incomingSecondsLeft.textContent = Math.max(0, secondsLeft);
+      const pct = (secondsLeft / 35) * 100;
+      incomingTimerProgress.style.width = `${pct}%`;
+
+      if (secondsLeft <= 0) {
+        clearInterval(incomingTimerInterval);
+        hideIncomingRequestModal();
+      }
+    }, 1000);
+  }
+
+  function hideIncomingRequestModal() {
+    stopRingtone();
+    if (incomingTimerInterval) clearInterval(incomingTimerInterval);
+    incomingModal.classList.add('hidden');
+    activeIncomingRequestId = null;
+  }
+
+  btnAcceptIncoming.addEventListener('click', () => {
+    if (!activeIncomingRequestId || !hostWs) return;
+    hostWs.send(JSON.stringify({
+      type: 'respond_consent',
+      requestId: activeIncomingRequestId,
+      action: 'accept',
+      accept: true
+    }));
+    hideIncomingRequestModal();
+  });
+
+  btnRejectIncoming.addEventListener('click', () => {
+    if (!activeIncomingRequestId || !hostWs) return;
+    hostWs.send(JSON.stringify({
+      type: 'respond_consent',
+      requestId: activeIncomingRequestId,
+      action: 'reject',
+      accept: false
+    }));
+    hideIncomingRequestModal();
+  });
+
+  // Host Active Session Banner
+  function showHostActiveBanner(session) {
+    hostActiveDesc.textContent = `Conexión activa desde ${session.visitorIp || 'Remoto'} (${session.profile || 'full'})`;
+    hostActiveBanner.classList.remove('hidden');
+  }
+
+  function hideHostActiveBanner() {
+    hostActiveBanner.classList.add('hidden');
+  }
+
+  btnHostTerminateSession.addEventListener('click', () => {
+    if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify({ type: 'terminate_sessions' }));
+    }
+    hideHostActiveBanner();
+  });
+
+  // =============================================================
+  // 3. Client Connection Workflow (AnyDesk-style LAN + Internet ID)
+  // =============================================================
+  function normalizeAnyPcId(raw) {
+    if (!raw) return '';
+    // Strip parenthetical hostnames like "ANYPC-508-376 (DESKTOP-XYZ)"
+    const mainPart = String(raw).split('(')[0].trim();
+    return mainPart.toUpperCase().replace(/^ANYPC[-_\s]*/i, '').replace(/[^A-Z0-9]/g, '');
+  }
+
+  async function resolveTargetUrl(rawInput) {
+    const input = (rawInput || '').trim();
+
+    // 1. If visiting from a remote browser directly on a Host's tunnel (!isHostMachine && hostInfo) and targeting this host's ID or empty:
+    if (!isHostMachine && hostInfo) {
+      const hostClean = normalizeAnyPcId(hostInfo.deviceId);
+      const inputClean = normalizeAnyPcId(input);
+      if (!input || (hostClean && inputClean === hostClean) || input.includes(hostInfo.deviceId)) {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return { url: `${proto}//${window.location.host}` };
+      }
+    }
+
+    if (!input) {
+      return { error: 'Por favor escribe el código AnyPC (ej: ANYPC-870-997) o enlace de la otra PC.' };
+    }
+
+    // 2. Full URL (http://, https://, ws://, wss://):
+    if (/^(https?|wss?):\/\//i.test(input)) {
+      try {
+        const u = new URL(input);
+        const proto = (u.protocol === 'https:' || u.protocol === 'wss:') ? 'wss:' : 'ws:';
+        return { url: `${proto}//${u.host}` };
+      } catch (e) {
+        return { error: 'El enlace ingresado no tiene un formato válido.' };
+      }
+    }
+
+    // 3. Domain (.trycloudflare.com) or IP:PORT (e.g. 192.168.1.55 or 192.168.1.55:5050):
+    if ((input.includes('.') || input.includes(':')) && !/^ANYPC/i.test(input)) {
+      const clean = input.replace(/^(https?|wss?):\/\//i, '').replace(/\/+$/, '');
+      if (clean.includes('trycloudflare.com')) {
+        return { url: `wss://${clean}` };
+      }
+      const hasPort = clean.includes(':');
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return { url: `${proto}//${hasPort ? clean : clean + ':5050'}` };
+    }
+
+    const inputClean = normalizeAnyPcId(input);
+    const candidateUrls = [];
+    const addCandidate = (u) => {
+      if (u && !candidateUrls.includes(u)) candidateUrls.push(u);
+    };
+
+    // 4. Check LAN Peers Cache (Discovered via Wi-Fi / Ethernet UDP 5055)
+    if (lanPeersCache && lanPeersCache.length > 0) {
+      const lanMatch = lanPeersCache.find(p =>
+        normalizeAnyPcId(p.id) === inputClean ||
+        (p.name && p.name.toLowerCase() === input.toLowerCase())
+      );
+      if (lanMatch && lanMatch.ip) {
+        addCandidate(`ws://${lanMatch.ip}:${lanMatch.port || 5050}`);
+      }
+    }
+
+    // 5. Query Server Lookup API + Direct Browser Cloud Lookup (ntfy.sh)
+    if (inputClean.length >= 4) {
+      try {
+        const res = await fetch(`/api/peers/lookup?id=${encodeURIComponent(inputClean)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.found) {
+            if (Array.isArray(data.candidateUrls)) data.candidateUrls.forEach(addCandidate);
+            if (data.url) addCandidate(data.url);
+          }
+        }
+      } catch (e) {}
+
+      // Also check directly from browser to ntfy.sh in case local backend lookup timed out or lacked tunnelUrl
+      const hasTunnelCandidate = candidateUrls.some(u => u.includes('trycloudflare.com'));
+      if (!hasTunnelCandidate) {
+        const cloudPeer = await lookupCloudPeerFromBrowser(inputClean);
+        if (cloudPeer) {
+          if (Array.isArray(cloudPeer.lanIps)) {
+            for (const ip of cloudPeer.lanIps) {
+              const cleanIp = typeof ip === 'string' ? ip : ip.address;
+              if (cleanIp && !String(cleanIp).startsWith('192.168.56.')) {
+                addCandidate(`ws://${cleanIp}:${cloudPeer.port || 5050}`);
+              }
+            }
+          }
+          if (cloudPeer.tunnelUrl) {
+            addCandidate(cloudPeer.tunnelUrl.replace(/^http/i, 'ws'));
+          }
+        }
+      }
+    }
+
+    if (candidateUrls.length > 0) {
+      // If running over HTTPS (e.g. myanypc.vercel.app mobile app), filter/prioritize wss:// tunnels (browsers block ws:// on https pages)
+      if (window.location.protocol === 'https:') {
+        const wssOnly = candidateUrls.filter(u => u.startsWith('wss://'));
+        if (wssOnly.length > 0) {
+          return { url: wssOnly[0], candidateUrls: wssOnly };
+        }
+      } else {
+        // If running over HTTP, prioritize direct LAN (1-2ms latency) before Cloudflare Tunnel
+        candidateUrls.sort((a, b) => {
+          const aIsTunnel = a.includes('trycloudflare.com') ? 1 : 0;
+          const bIsTunnel = b.includes('trycloudflare.com') ? 1 : 0;
+          return aIsTunnel - bIsTunnel;
+        });
+      }
+      return { url: candidateUrls[0], candidateUrls };
+    }
+
+    // 6. Check Saved Devices in Address Book & Recent Sessions
+    const saved = getSavedDevices();
+    const match = saved.find(d =>
+      (d.name && d.name.toLowerCase() === input.toLowerCase()) ||
+      (d.id && normalizeAnyPcId(d.id) === inputClean) ||
+      (d.url && d.url.includes(input))
+    );
+    if (match && match.url) {
+      return resolveTargetUrl(match.url);
+    }
+
+    const recent = typeof getRecentSessions === 'function' ? getRecentSessions() : [];
+    const recentMatch = recent.find(r =>
+      (r.id && normalizeAnyPcId(r.id) === inputClean) ||
+      (r.name && r.name.toLowerCase() === input.toLowerCase())
+    );
+    if (recentMatch && recentMatch.url && recentMatch.url.includes('.')) {
+      return resolveTargetUrl(recentMatch.url);
+    }
+
+    // 7. If on remote visitor browser directly on a Host's tunnel and nothing else matched, fallback to current host
+    if (!isHostMachine && hostInfo) {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return { url: `${proto}//${window.location.host}` };
+    }
+
+    return {
+      error: `No se encontró el equipo "${input}" en línea por Internet ni en red local. Verifica el código exacto que aparece en la pantalla de la otra laptop (en la tarjeta izquierda: "Este Puesto de Trabajo") y que AnyPC esté abierto en ella.`
+    };
+  }
+
+  function isConnectingToSelf(rawInput) {
+    const input = (rawInput || '').trim().toLowerCase();
+    if (!input) return false;
+
+    const inputClean = normalizeAnyPcId(input);
+
+    if (isHostMachine) {
+      // Sitting on Host PC: block connecting to self
+      const myIdClean = (hostInfo && hostInfo.deviceId) ? normalizeAnyPcId(hostInfo.deviceId) : '';
+      if (myIdClean && inputClean === myIdClean) return true;
+      if (input === 'localhost' || input === '127.0.0.1' || input.startsWith('localhost:') || input.startsWith('127.0.0.1:')) return true;
+      if (input.includes(window.location.host.toLowerCase())) return true;
+      if (hostInfo && hostInfo.publicTunnelUrl) {
+        try {
+          const tHost = new URL(hostInfo.publicTunnelUrl).host.toLowerCase();
+          if (input.includes(tHost)) return true;
+        } catch (e) {}
+      }
+      return false;
+    } else {
+      // Remote visitor on Laptop: connecting to hostInfo is DESIRED!
+      // Only block if visitor types their own client ID
+      const myClientClean = normalizeAnyPcId(getOrCreateClientDeviceId());
+      if (myClientClean && inputClean === myClientClean) return true;
+      return false;
+    }
+  }
+
+  async function startClientSession(authPayload, isConsentMode) {
+    hideAuthError();
+
+    const rawTarget = (remoteTargetInput.value || '').trim();
+    if (isConnectingToSelf(rawTarget)) {
+      showAuthError('⚠️ ¡Atención! Estás intentando conectarte a esta misma PC (' + (hostInfo ? hostInfo.deviceId : 'local') + '). Conectarte a ti mismo generaría una pantalla infinita. Para controlar otra PC o Laptop, escribe el código de esa otra PC o selecciónala en la lista.');
+      resetClientButtons();
+      waitingModal.classList.add('hidden');
+      return;
+    }
+
+    btnConnect.disabled = true;
+    btnConnect.querySelector('.btn-text').textContent = 'Buscando PC...';
+
+    const target = await resolveTargetUrl(rawTarget);
+
+    if (target.error) {
+      showAuthError(target.error);
+      resetClientButtons();
+      waitingModal.classList.add('hidden');
+      return;
+    }
+
+    const candidateUrls = (Array.isArray(target.candidateUrls) && target.candidateUrls.length > 0)
+      ? target.candidateUrls
+      : [target.url];
+
+    if (clientWs) {
+      try { clientWs.close(); } catch (e) {}
+    }
+
+    if (isConsentMode) {
+      waitingModal.classList.remove('hidden');
+    } else {
+      btnConnect.disabled = true;
+      btnConnect.querySelector('.btn-text').textContent = 'Conectando...';
+    }
+
+    function tryConnectCandidate(index) {
+      if (index >= candidateUrls.length) {
+        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC.');
+        resetClientButtons();
+        waitingModal.classList.add('hidden');
+        return;
+      }
+
+      const currentUrl = candidateUrls[index];
+      let opened = false;
+      let fallbackTriggered = false;
+
+      const tryNext = () => {
+        if (fallbackTriggered || opened) return;
+        fallbackTriggered = true;
+        try { if (wsAttempt) wsAttempt.close(); } catch (e) {}
+        tryConnectCandidate(index + 1);
+      };
+
+      let wsAttempt = null;
+      const isLanCandidate = !currentUrl.includes('trycloudflare.com');
+      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 1200 : 6500;
+      const connectTimeout = setTimeout(() => {
+        if (!opened && index + 1 < candidateUrls.length) {
+          tryNext();
+        }
+      }, timeoutMs);
+
+      try {
+        wsAttempt = new WebSocket(currentUrl);
+        wsAttempt.binaryType = 'arraybuffer';
+        clientWs = wsAttempt;
+
+        wsAttempt.onopen = () => {
+          if (fallbackTriggered) {
+            try { wsAttempt.close(); } catch (e) {}
+            return;
+          }
+          opened = true;
+          clearTimeout(connectTimeout);
+          wsAttempt.send(JSON.stringify(authPayload));
+        };
+
+        wsAttempt.onmessage = handleClientServerMessage;
+
+        wsAttempt.onerror = (err) => {
+          clearTimeout(connectTimeout);
+          if (!opened && index + 1 < candidateUrls.length) {
+            tryNext();
+            return;
+          }
+          if (!opened) {
+            console.error('Client WS Error:', err);
+            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC.');
+            resetClientButtons();
+            waitingModal.classList.add('hidden');
+          }
+        };
+
+        wsAttempt.onclose = () => {
+          clearTimeout(connectTimeout);
+          if (!opened && !fallbackTriggered && index + 1 < candidateUrls.length) {
+            tryNext();
+            return;
+          }
+          if (opened) {
+            handleClientDisconnect();
+          }
+        };
+      } catch (err) {
+        clearTimeout(connectTimeout);
+        if (index + 1 < candidateUrls.length) {
+          tryNext();
+        } else {
+          showAuthError('Dirección o URL inválida.');
+          resetClientButtons();
+          waitingModal.classList.add('hidden');
+        }
+      }
+    }
+
+    tryConnectCandidate(0);
+  }
+
+  // Connect (AnyDesk-style: With typed or remembered password = direct access, Without password = request consent + show password box in modal)
+  let pendingPasswordToSave = '';
+  let pendingRememberFlag = false;
+  let usedRememberedPassword = false;
+
+  const rememberPwdMainChk = document.getElementById('rememberPwdMainChk');
+  const btnClearSavedPwd = document.getElementById('btnClearSavedPwd');
+  const waitingPwdInput = document.getElementById('waitingPwdInput');
+  const waitingRememberPwd = document.getElementById('waitingRememberPwd');
+  const waitingPwdError = document.getElementById('waitingPwdError');
+  const waitingPwdTitle = document.getElementById('waitingPwdTitle');
+  const btnSubmitWaitingPwd = document.getElementById('btnSubmitWaitingPwd');
+
+  function syncSavedPwdUI() {
+    if (window.AnyPCPasswordVault && remoteTargetInput) {
+      window.AnyPCPasswordVault.updateTargetSavedBadge(remoteTargetInput.value);
+    }
+  }
+
+  if (remoteTargetInput) {
+    remoteTargetInput.addEventListener('input', syncSavedPwdUI);
+    remoteTargetInput.addEventListener('change', syncSavedPwdUI);
+  }
+
+  if (btnClearSavedPwd) {
+    btnClearSavedPwd.addEventListener('click', () => {
+      if (window.AnyPCPasswordVault && remoteTargetInput) {
+        window.AnyPCPasswordVault.removePassword(remoteTargetInput.value);
+        syncSavedPwdUI();
+      }
+      if (unattendedPwdContainer) unattendedPwdContainer.classList.remove('hidden');
+      if (pinInput) {
+        pinInput.value = '';
+        pinInput.focus();
+      }
+    });
+  }
+
+  function submitWaitingModalPassword() {
+    if (!waitingPwdInput) return;
+    const pwd = waitingPwdInput.value.trim();
+    if (!pwd) {
+      if (waitingPwdError) {
+        waitingPwdError.textContent = 'Escribe la contraseña de acceso no presencial de esa PC.';
+        waitingPwdError.classList.remove('hidden');
+      }
+      waitingPwdInput.focus();
+      return;
+    }
+    if (waitingPwdError) waitingPwdError.classList.add('hidden');
+    pendingPasswordToSave = pwd;
+    pendingRememberFlag = waitingRememberPwd ? waitingRememberPwd.checked : true;
+    usedRememberedPassword = false;
+
+    const myId = getOrCreateClientDeviceId();
+    const myDeviceName = detectDeviceName();
+    const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+    const profile = document.querySelector('input[name="permProfile"]:checked').value;
+
+    if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify({
+        type: 'auth',
+        key: pwd,
+        clientName: `${myDeviceName} (${myId})`,
+        clientDeviceId: myId,
+        tunnelUrl: myTunnelUrl,
+        profile: profile
+      }));
+    } else {
+      startClientSession({
+        type: 'auth',
+        key: pwd,
+        clientName: `${myDeviceName} (${myId})`,
+        clientDeviceId: myId,
+        tunnelUrl: myTunnelUrl,
+        profile: profile
+      }, false);
+    }
+  }
+
+  if (btnSubmitWaitingPwd) {
+    btnSubmitWaitingPwd.addEventListener('click', submitWaitingModalPassword);
+  }
+  if (waitingPwdInput) {
+    waitingPwdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitWaitingModalPassword();
+      }
+    });
+  }
+
+  btnConnect.addEventListener('click', () => {
+    const rawTarget = (remoteTargetInput ? remoteTargetInput.value : '').trim();
+    const typedKey = pinInput.value.trim();
+    const savedKey = (!typedKey && window.AnyPCPasswordVault)
+      ? window.AnyPCPasswordVault.getPassword(rawTarget)
+      : '';
+    const key = typedKey || savedKey;
+
+    const profile = document.querySelector('input[name="permProfile"]:checked').value;
+    activeProfile = profile;
+
+    const myId = getOrCreateClientDeviceId();
+    const myDeviceName = detectDeviceName();
+    const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+
+    if (waitingPwdInput) waitingPwdInput.value = '';
+    if (waitingPwdError) waitingPwdError.classList.add('hidden');
+    if (waitingPwdTitle) waitingPwdTitle.textContent = 'Ingresar con Clave de Acceso No Presencial';
+
+    if (!key) {
+      pendingPasswordToSave = '';
+      pendingRememberFlag = false;
+      usedRememberedPassword = false;
+      // Flow 1 (AnyDesk Standard): Request consent on host screen AND display password input in waitingModal
+      startClientSession({
+        type: 'request_consent',
+        clientName: `${myDeviceName} (${myId})`,
+        clientDeviceId: myId,
+        tunnelUrl: myTunnelUrl,
+        profile: profile
+      }, true);
+      setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 120);
+      return;
+    }
+
+    // Flow 2 (Unattended Access with typed or remembered password): Connect directly without waiting!
+    pendingPasswordToSave = key;
+    pendingRememberFlag = typedKey ? (rememberPwdMainChk ? rememberPwdMainChk.checked : true) : true;
+    usedRememberedPassword = Boolean(!typedKey && savedKey);
+
+    startClientSession({
+      type: 'auth',
+      key: key,
+      clientName: `${myDeviceName} (${myId})`,
+      clientDeviceId: myId,
+      tunnelUrl: myTunnelUrl,
+      profile: profile
+    }, false);
+  });
+
+  // Enter key support for quick connection
+  if (remoteTargetInput) {
+    remoteTargetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        btnConnect.click();
+      }
+    });
+  }
+  if (pinInput) {
+    pinInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        btnConnect.click();
+      }
+    });
+  }
+
+  // Request Consent from Host without Password
+  if (btnRequestConsent) btnRequestConsent.addEventListener('click', () => {
+    const profile = document.querySelector('input[name="permProfile"]:checked').value;
+    activeProfile = profile;
+
+    const myId = getOrCreateClientDeviceId();
+    const myDeviceName = detectDeviceName();
+
+    const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+
+    startClientSession({
+      type: 'request_consent',
+      clientName: `${myDeviceName} (${myId})`,
+      clientDeviceId: myId,
+      tunnelUrl: myTunnelUrl,
+      profile: profile
+    }, true);
+  });
+
+  // Cancel Waiting
+  btnCancelWaiting.addEventListener('click', () => {
+    waitingModal.classList.add('hidden');
+    if (clientWs) {
+      clientWs.close();
+    }
+    resetClientButtons();
+  });
+
+  function handleClientServerMessage(event) {
+    if (typeof event.data === 'string') {
+      try {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === 'auth_ok') {
+          waitingModal.classList.add('hidden');
+          if (pendingPasswordToSave && pendingRememberFlag && window.AnyPCPasswordVault) {
+            const targetIdToSave = msg.deviceId || (remoteTargetInput ? remoteTargetInput.value : '');
+            window.AnyPCPasswordVault.savePassword(targetIdToSave, pendingPasswordToSave);
+            if (remoteTargetInput) window.AnyPCPasswordVault.savePassword(remoteTargetInput.value, pendingPasswordToSave);
+            syncSavedPwdUI();
+          }
+          pendingPasswordToSave = '';
+          onClientAuthSuccess(msg);
+        } else if (msg.type === 'waiting_for_host') {
+          // Host is being notified; if host has a master password, highlight and focus the password box
+          waitingModal.classList.remove('hidden');
+          if (msg.hasMasterPassword && waitingPwdTitle) {
+            waitingPwdTitle.textContent = '🔑 Este equipo tiene Clave de Acceso No Presencial (Ingresa aquí):';
+          }
+          setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 80);
+        } else if (msg.type === 'auth_fail_inline') {
+          // Wrong password entered inside waitingModal -> show inline error without closing connection!
+          if (waitingPwdError) {
+            waitingPwdError.textContent = msg.error || 'Contraseña incorrecta. Verifica la clave de esa PC.';
+            waitingPwdError.classList.remove('hidden');
+          }
+          if (waitingPwdInput) waitingPwdInput.select();
+        } else if (msg.type === 'auth_fail' || msg.type === 'consent_timeout') {
+          if (msg.type === 'auth_fail' && usedRememberedPassword && window.AnyPCPasswordVault) {
+            // Remote PC changed its password! Clear old remembered password and prompt for the new one inside waitingModal
+            const rawTarget = remoteTargetInput ? remoteTargetInput.value : '';
+            window.AnyPCPasswordVault.removePassword(rawTarget);
+            syncSavedPwdUI();
+            usedRememberedPassword = false;
+            pendingPasswordToSave = '';
+            if (clientWs) { try { clientWs.close(); } catch (e) {} }
+            const myId = getOrCreateClientDeviceId();
+            const myDeviceName = detectDeviceName();
+            const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
+            const profile = document.querySelector('input[name="permProfile"]:checked').value;
+            startClientSession({
+              type: 'request_consent',
+              clientName: `${myDeviceName} (${myId})`,
+              clientDeviceId: myId,
+              tunnelUrl: myTunnelUrl,
+              profile: profile
+            }, true);
+            if (waitingPwdTitle) {
+              waitingPwdTitle.textContent = '🔄 La clave de esa PC cambió. Ingresa la nueva contraseña:';
+            }
+            if (waitingPwdError) {
+              waitingPwdError.textContent = 'La clave anterior ya no es válida porque fue modificada en la PC remota. Escribe la nueva clave:';
+              waitingPwdError.classList.remove('hidden');
+            }
+            setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 150);
+            return;
+          }
+          waitingModal.classList.add('hidden');
+          showAuthError(msg.error || 'La conexión fue rechazada.');
+          resetClientButtons();
+          if (clientWs) clientWs.close();
+        } else if (msg.type === 'session_terminated') {
+          handleClientDisconnect();
+          showNoticeModal('Sesión Remota Finalizada', msg.error || 'El anfitrión ha cerrado la sesión remota.', '🔌');
+        } else if (msg.type === 'permissions_updated') {
+          applyClientPermissionsUpdate(msg);
+        } else if (msg.type === 'chat_message') {
+          appendChatMessage(msg);
+        } else if (msg.type === 'file_transfer') {
+          appendFileTransfer(msg);
+        } else if (msg.type === 'file_transfer_blocked') {
+          showNoticeModal('Transferencia Bloqueada', msg.error || 'El anfitrión ha desactivado la transferencia de archivos.', '🛡️');
+        } else if (msg.type === 'pong') {
+          const now = performance.now();
+          const latency = Math.max(1, Math.round(now - (msg.clientTime || msg.time || now)));
+          hudPing.textContent = `${latency} ms`;
+        }
+      } catch (e) {
+        console.error('JSON parse error:', e);
+      }
+      return;
+    }
+
+    if (event.data instanceof Blob) {
+      event.data.arrayBuffer().then(buf => handleFrameData(buf));
+      return;
+    }
+
+    if (event.data instanceof ArrayBuffer) {
+      handleFrameData(event.data);
+      return;
+    }
+  }
+
+  function onClientAuthSuccess(msg) {
+    isConnected = true;
+    activeProfile = msg.profile || activeProfile || 'full';
+    if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
+    authPortal.classList.add('hidden');
+    remoteWorkspace.classList.remove('hidden');
+
+    tbHostName.textContent = msg.deviceName || 'PC Remota';
+    tbProfileBadge.textContent = activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL';
+    tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : '#06b6d4';
+
+    if (msg.deviceId) {
+      addRecentSession({
+        id: msg.deviceId,
+        name: msg.deviceName || 'PC Remota',
+        url: remoteTargetInput ? remoteTargetInput.value.trim() : '',
+        isOnline: true
+      });
+    }
+
+    if (msg.screen) {
+      hostScreenWidth = msg.screen.width;
+      hostScreenHeight = msg.screen.height;
+    }
+
+    remoteCanvas.width = hostScreenWidth;
+    remoteCanvas.height = hostScreenHeight;
+    updateCanvasLayout();
+
+    if (pingInterval) clearInterval(pingInterval);
+    pingInterval = setInterval(() => {
+      if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'ping', clientTime: performance.now(), time: performance.now() }));
+      }
+    }, 2000);
+
+    clientWs.send(JSON.stringify({ type: 'ping', clientTime: performance.now(), time: performance.now() }));
+    remoteCanvas.focus();
+
+    // Trigger initial frame capture with fast low-latency quality
+    clientWs.send(JSON.stringify({ type: 'set_quality', quality: 52 }));
+  }
+
+  function handleClientDisconnect() {
+    isConnected = false;
+    if (pingInterval) clearInterval(pingInterval);
+    loadingOverlay.classList.remove('hidden');
+    const privOverlay = document.getElementById('privacyPauseOverlay');
+    if (privOverlay) privOverlay.classList.add('hidden');
+    const cDrawer = document.getElementById('clientChatDrawer');
+    if (cDrawer) cDrawer.classList.add('hidden');
+    authPortal.classList.remove('hidden');
+    remoteWorkspace.classList.add('hidden');
+    waitingModal.classList.add('hidden');
+    resetClientButtons();
+  }
+
+  function resetClientButtons() {
+    btnConnect.disabled = false;
+    btnConnect.querySelector('.btn-text').textContent = '🚀 Conectar';
+    if (btnRequestConsent) btnRequestConsent.disabled = false;
+  }
+
+  function showAuthError(msg) {
+    if (msg.includes('no está asociado a una dirección') || msg.includes('no está asociado')) {
+      const hostCode = hostInfo ? hostInfo.deviceId : 'ANYPC-508-376';
+      authErrorMsg.innerHTML = `
+        <div>${msg}</div>
+        <div style="margin-top:12px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.15); text-align:center;">
+          <span style="font-size:0.85rem; color:#cbd5e1; display:block; margin-bottom:6px;">¿Deseas conectarte a tu PC de escritorio anfitriona?</span>
+          <button type="button" id="btnFixTargetHost" class="btn-primary" style="padding:8px 16px; font-size:0.9rem; cursor:pointer;">
+            👉 Conectar a ${hostCode} (Tu PC de Escritorio)
+          </button>
+        </div>
+      `;
+      authErrorMsg.classList.remove('hidden');
+      const btnFix = document.getElementById('btnFixTargetHost');
+      if (btnFix) {
+        btnFix.addEventListener('click', () => {
+          remoteTargetInput.value = hostCode;
+          authErrorMsg.classList.add('hidden');
+          btnRequestConsent.click();
+        });
+      }
+      return;
+    }
+
+    authErrorMsg.textContent = msg;
+    authErrorMsg.classList.remove('hidden');
+  }
+
+  function hideAuthError() {
+    authErrorMsg.classList.add('hidden');
+  }
+
+  btnDisconnect.addEventListener('click', () => {
+    if (clientWs) clientWs.close();
+  });
+
+  btnSwitchDevice.addEventListener('click', () => {
+    if (clientWs) clientWs.close();
+    handleClientDisconnect();
+  });
+
+  // =============================================================
+  // 4. Saved Devices (Address Book)
+  // =============================================================
+  function getSavedDevices() {
+    try {
+      const list = JSON.parse(localStorage.getItem('anypc_saved_devices') || '[]');
+      if (!Array.isArray(list)) return [];
+      const cleaned = list.filter(d => !(d && d.url && d.url.includes('chelsea-actor')));
+      if (cleaned.length !== list.length) {
+        localStorage.setItem('anypc_saved_devices', JSON.stringify(cleaned));
+      }
+      return cleaned;
+    } catch {
+      return [];
+    }
+  }
+
+  function saveDevices(list) {
+    localStorage.setItem('anypc_saved_devices', JSON.stringify(list));
+    renderSavedDevices();
+  }
+
+  function renderSavedDevices() {
+    const list = getSavedDevices();
+    savedDevicesList.innerHTML = '';
+
+    if (list.length === 0) {
+      savedDevicesList.innerHTML = '<span class="field-hint">No hay laptops guardadas aún. Escribe arriba y pulsa Guardar.</span>';
+      return;
+    }
+
+    list.forEach((dev, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'device-chip';
+      chip.innerHTML = `
+        <span class="chip-name">💻 ${dev.name}</span>
+        <button type="button" class="btn-chip-del" title="Eliminar">&times;</button>
+      `;
+
+      chip.addEventListener('click', () => {
+        remoteTargetInput.value = dev.url;
+      });
+
+      chip.querySelector('.btn-chip-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cur = getSavedDevices();
+        cur.splice(idx, 1);
+        saveDevices(cur);
+      });
+
+      savedDevicesList.appendChild(chip);
+    });
+  }
+
+  btnSaveDevice.addEventListener('click', () => {
+    const url = remoteTargetInput.value.trim();
+    const name = deviceNameInput.value.trim() || 'Laptop / PC Remota';
+    if (!url) return;
+
+    const list = getSavedDevices();
+    list.push({ name, url });
+    saveDevices(list);
+    deviceNameInput.value = '';
+  });
+
+  renderSavedDevices();
+
+  // =============================================================
+  // 5. Canvas Video Frame Decoding & Layout (Zero-Queue GPU Pipeline)
+  // =============================================================
+  let isDecodingFrame = false;
+  let latestFrameBuffer = null;
+
+  function handleFrameData(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    if (view.byteLength < 10 || view.getUint8(0) !== 0x01) return;
+
+    frameCount++;
+    totalBytesReceived += arrayBuffer.byteLength;
+    updateFpsAndBitrate();
+
+    // Always keep only the newest frame; drop any stale intermediate frame if GPU decoder is busy
+    latestFrameBuffer = arrayBuffer;
+    if (!isDecodingFrame) {
+      pumpNextFrame();
+    }
+  }
+
+  function pumpNextFrame() {
+    if (!latestFrameBuffer) {
+      isDecodingFrame = false;
+      return;
+    }
+    isDecodingFrame = true;
+    const buf = latestFrameBuffer;
+    latestFrameBuffer = null;
+
+    const jpegBytes = new Uint8Array(buf, 9);
+    const blob = new Blob([jpegBytes], { type: 'image/jpeg' });
+
+    if (typeof window.createImageBitmap === 'function') {
+      createImageBitmap(blob).then((bitmap) => {
+        ctx.drawImage(bitmap, 0, 0, remoteCanvas.width, remoteCanvas.height);
+        bitmap.close();
+        loadingOverlay.classList.add('hidden');
+        pumpNextFrame();
+      }).catch(() => {
+        pumpNextFrame();
+      });
+    } else {
+      const imgUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, remoteCanvas.width, remoteCanvas.height);
+        URL.revokeObjectURL(imgUrl);
+        loadingOverlay.classList.add('hidden');
+        pumpNextFrame();
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(imgUrl);
+        pumpNextFrame();
+      };
+      img.src = imgUrl;
+    }
+  }
+
+  function updateFpsAndBitrate() {
+    const now = performance.now();
+    const elapsed = now - lastMetricTime;
+    if (elapsed >= 1000) {
+      const fps = Math.round((frameCount * 1000) / elapsed);
+      const kbps = Math.round((totalBytesReceived * 8) / (elapsed * 1024));
+      hudFps.textContent = fps;
+      hudBitrate.textContent = `${kbps} KB/s`;
+
+      frameCount = 0;
+      totalBytesReceived = 0;
+      lastMetricTime = now;
+    }
+  }
+
+  function updateCanvasLayout() {
+    const containerW = viewportContainer.clientWidth;
+    const containerH = viewportContainer.clientHeight;
+
+    if (fitMode === 'contain') {
+      const scale = Math.min(containerW / hostScreenWidth, containerH / hostScreenHeight);
+      const w = Math.round(hostScreenWidth * scale);
+      const h = Math.round(hostScreenHeight * scale);
+      remoteCanvas.style.width = `${w}px`;
+      remoteCanvas.style.height = `${h}px`;
+    } else {
+      remoteCanvas.style.width = `${hostScreenWidth}px`;
+      remoteCanvas.style.height = `${hostScreenHeight}px`;
+    }
+  }
+
+  window.addEventListener('resize', updateCanvasLayout);
+
+  // =============================================================
+  // 6. User Inputs (Mouse, Keyboard, Wheel)
+  // =============================================================
+  function mapCoords(clientX, clientY) {
+    const rect = remoteCanvas.getBoundingClientRect();
+    const relX = (clientX - rect.left) / rect.width;
+    const relY = (clientY - rect.top) / rect.height;
+    return {
+      x: Math.max(0, Math.min(hostScreenWidth, Math.round(relX * hostScreenWidth))),
+      y: Math.max(0, Math.min(hostScreenHeight, Math.round(relY * hostScreenHeight)))
+    };
+  }
+
+  let lastMoveTime = 0;
+  let lastSentX = -1;
+  let lastSentY = -1;
+  let pendingMoveTimer = null;
+
+  function flushMouseMove(x, y) {
+    if (!isConnected || !clientWs || clientWs.readyState !== WebSocket.OPEN) return;
+    if (clientWs.bufferedAmount > 32768) return;
+    if (x === lastSentX && y === lastSentY) return;
+    lastSentX = x;
+    lastSentY = y;
+    lastMoveTime = performance.now();
+    clientWs.send(JSON.stringify({ type: 'move', x, y }));
+  }
+
+  remoteCanvas.addEventListener('mousemove', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    const { x, y } = mapCoords(e.clientX, e.clientY);
+    if (x === lastSentX && y === lastSentY) return;
+
+    const now = performance.now();
+    if (now - lastMoveTime >= 12) {
+      if (pendingMoveTimer) {
+        clearTimeout(pendingMoveTimer);
+        pendingMoveTimer = null;
+      }
+      flushMouseMove(x, y);
+    } else if (!pendingMoveTimer) {
+      pendingMoveTimer = setTimeout(() => {
+        pendingMoveTimer = null;
+        flushMouseMove(x, y);
+      }, 12);
+    }
+  });
+
+  remoteCanvas.addEventListener('mousedown', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    e.preventDefault();
+    remoteCanvas.focus();
+    const { x, y } = mapCoords(e.clientX, e.clientY);
+    clientWs.send(JSON.stringify({ type: 'mouse', action: 'down', btn: e.button, x, y }));
+  });
+
+  remoteCanvas.addEventListener('mouseup', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    e.preventDefault();
+    const { x, y } = mapCoords(e.clientX, e.clientY);
+    clientWs.send(JSON.stringify({ type: 'mouse', action: 'up', btn: e.button, x, y }));
+  });
+
+  remoteCanvas.addEventListener('dblclick', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    e.preventDefault();
+    const { x, y } = mapCoords(e.clientX, e.clientY);
+    clientWs.send(JSON.stringify({ type: 'mouse', action: 'dblclick', x, y }));
+  });
+
+  remoteCanvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  remoteCanvas.addEventListener('wheel', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    e.preventDefault();
+    clientWs.send(JSON.stringify({ type: 'wheel', deltaY: e.deltaY }));
+  }, { passive: false });
+
+  // Key map for Win32 Virtual Key Codes
+  const KEY_MAP = {
+    Backspace: 8, Tab: 9, Enter: 13, ShiftLeft: 16, ShiftRight: 16,
+    ControlLeft: 17, ControlRight: 17, AltLeft: 18, AltRight: 18,
+    Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35, Home: 36,
+    ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+    Delete: 46, MetaLeft: 91, MetaRight: 92
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    if (document.activeElement === remoteTextInput || document.activeElement.tagName === 'INPUT') return;
+
+    const vk = KEY_MAP[e.code] || e.keyCode;
+    if (vk) {
+      e.preventDefault();
+      clientWs.send(JSON.stringify({ type: 'key', action: 'down', vk }));
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (!isConnected || activeProfile === 'view_only') return;
+    if (document.activeElement === remoteTextInput || document.activeElement.tagName === 'INPUT') return;
+
+    const vk = KEY_MAP[e.code] || e.keyCode;
+    if (vk) {
+      e.preventDefault();
+      clientWs.send(JSON.stringify({ type: 'key', action: 'up', vk }));
+    }
+  });
+
+  // =============================================================
+  // 7. Security Modal (Create/Change Password & Regenerate PIN)
+  // =============================================================
+  const toggleAutostart = document.getElementById('toggleAutostart');
+  const autostartStatusBadge = document.getElementById('autostartStatusBadge');
+  const secPasswordTitle = document.getElementById('secPasswordTitle');
+  const btnRemovePassword = document.getElementById('btnRemovePassword');
+  const btnInstallAnyPC = document.getElementById('btnInstallAnyPC');
+  const lblInstallAnyPC = document.getElementById('lblInstallAnyPC');
+
+  function updateHostSecurityBadges(hasPassword) {
+    const accessSecurityVal = document.getElementById('accessSecurityVal');
+    const unattendedAccessVal = document.getElementById('unattendedAccessVal');
+    if (hasPassword) {
+      if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Confirmación o Clave Privada';
+      if (unattendedAccessVal) {
+        unattendedAccessVal.textContent = '🟢 Activado con Clave Privada';
+        unattendedAccessVal.className = 'meta-val text-green';
+      }
+      if (btnOpenKeyModalCard) {
+        btnOpenKeyModalCard.textContent = '⚙️ Cambiar o Quitar Clave de Acceso No Presencial';
+      }
+    } else {
+      if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Requiere Confirmación en Pantalla';
+      if (unattendedAccessVal) {
+        unattendedAccessVal.textContent = '⚪ Sin clave (Desactivado)';
+        unattendedAccessVal.className = 'meta-val text-muted';
+      }
+      if (btnOpenKeyModalCard) {
+        btnOpenKeyModalCard.textContent = '⚙️ Configurar Clave de Acceso No Presencial';
+      }
+    }
+  }
+
+  function syncSecurityModalUI() {
+    const hasPwd = Boolean(hostInfo && hostInfo.hasMasterPassword);
+    const currentKeyGroup = document.getElementById('secCurrentKeyGroup') || (secCurrentKey ? secCurrentKey.closest('.form-group') : null);
+    if (currentKeyGroup) {
+      if (hasPwd) {
+        currentKeyGroup.classList.remove('hidden');
+      } else {
+        currentKeyGroup.classList.add('hidden');
+      }
+    }
+    if (secPasswordTitle) {
+      secPasswordTitle.textContent = hasPwd ? 'Cambiar Contraseña de Acceso No Presencial' : 'Crear Contraseña de Acceso No Presencial';
+    }
+    if (btnSaveNewPassword) {
+      btnSaveNewPassword.textContent = hasPwd ? 'Guardar Nueva Contraseña' : 'Activar Contraseña';
+    }
+    if (btnRemovePassword) {
+      if (hasPwd) {
+        btnRemovePassword.classList.remove('hidden');
+      } else {
+        btnRemovePassword.classList.add('hidden');
+      }
+    }
+    if (tempPinDisplay && hostInfo && hostInfo.temporaryPin) {
+      tempPinDisplay.textContent = hostInfo.temporaryPin;
+    }
+  }
+
+  function updateAutostartBadge(enabled) {
+    const autostartCardVal = document.getElementById('autostartCardVal');
+    if (autostartCardVal) {
+      if (enabled) {
+        autostartCardVal.textContent = '🟢 Activo en 2do Plano (Al encender PC)';
+        autostartCardVal.className = 'meta-val text-green';
+      } else {
+        autostartCardVal.textContent = '⚪ Manual (Clic en Instalar)';
+        autostartCardVal.className = 'meta-val text-muted';
+      }
+    }
+    if (lblInstallAnyPC && isHostMachine) {
+      lblInstallAnyPC.textContent = enabled ? '✅ Activo en 2do Plano' : '⚡ Instalar AnyPC';
+    }
+    if (toggleAutostart) {
+      toggleAutostart.checked = Boolean(enabled);
+    }
+    if (!autostartStatusBadge) return;
+    if (enabled) {
+      autostartStatusBadge.textContent = '🟢 Estado: Activo (AnyPC iniciará en segundo plano al encender Windows)';
+      autostartStatusBadge.classList.add('active');
+      autostartStatusBadge.style.color = '#34d399';
+    } else {
+      autostartStatusBadge.textContent = '⚪ Estado: Desactivado (Inicio manual únicamente)';
+      autostartStatusBadge.classList.remove('active');
+      autostartStatusBadge.style.color = '#94a3b8';
+    }
+  }
+
+  async function loadAutostartState() {
+    try {
+      const res = await fetch('/api/settings/autostart');
+      const data = await res.json();
+      if (toggleAutostart) toggleAutostart.checked = Boolean(data.enabled);
+      updateAutostartBadge(Boolean(data.enabled));
+    } catch (e) {}
+  }
+
+  if (toggleAutostart) {
+    toggleAutostart.addEventListener('change', async () => {
+      try {
+        const res = await fetch('/api/settings/autostart', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: toggleAutostart.checked })
+        });
+        const data = await res.json();
+        updateAutostartBadge(Boolean(data.enabled));
+      } catch (e) {
+        showNoticeModal('Aviso de Configuración', 'No se pudo actualizar el estado de inicio automático.', '⚠️');
+      }
+    });
+  }
+
+  // Install AnyPC Button (Desktop & Start Menu Shortcut + Autostart like AnyDesk)
+  if (btnInstallAnyPC) {
+    btnInstallAnyPC.addEventListener('click', async () => {
+      if (!isHostMachine) {
+        window.location.href = '/AnyPC.exe';
+        return;
+      }
+      try {
+        if (lblInstallAnyPC) lblInstallAnyPC.textContent = 'Instalando...';
+        const res = await fetch('/api/settings/install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (hostInfo) hostInfo.autostart = true;
+          updateAutostartBadge(true);
+          if (lblInstallAnyPC) lblInstallAnyPC.textContent = '✅ ¡Instalado en 2do Plano!';
+          setTimeout(() => {
+            if (lblInstallAnyPC) lblInstallAnyPC.textContent = '✅ Activo en 2do Plano';
+          }, 4000);
+          if (hostInfo && !hostInfo.hasMasterPassword) {
+            openSecModal();
+            secSuccessMsg.textContent = '✅ ¡AnyPC quedó configurado en 2do plano al encender la PC! Ahora crea tu Contraseña de Acceso No Presencial abajo para conectarte sin necesidad de aceptar en pantalla.';
+            secSuccessMsg.classList.remove('hidden');
+          }
+        } else {
+          if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
+          showNoticeModal('Instalación', data.error || 'No se pudo completar la instalación.', '⚠️');
+        }
+      } catch (e) {
+        if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
+      }
+    });
+  }
+
+  const openSecModal = () => {
+    syncSecurityModalUI();
+    securityModal.classList.remove('hidden');
+    secErrorMsg.classList.add('hidden');
+    secSuccessMsg.classList.add('hidden');
+    secCurrentKey.value = '';
+    secNewPassword.value = '';
+    loadAutostartState();
+    setTimeout(() => {
+      if (hostInfo && hostInfo.hasMasterPassword) {
+        secCurrentKey.focus();
+      } else {
+        secNewPassword.focus();
+      }
+    }, 50);
+  };
+
+  if (btnNavKeySettings) btnNavKeySettings.addEventListener('click', openSecModal);
+  if (btnOpenKeyModalCard) btnOpenKeyModalCard.addEventListener('click', openSecModal);
+
+  btnCloseSecurityModal.addEventListener('click', () => {
+    securityModal.classList.add('hidden');
+  });
+
+  btnSaveNewPassword.addEventListener('click', async () => {
+    secErrorMsg.classList.add('hidden');
+    secSuccessMsg.classList.add('hidden');
+
+    const hasExisting = Boolean(hostInfo && hostInfo.hasMasterPassword);
+    const currentKey = secCurrentKey.value.trim();
+    const newPassword = secNewPassword.value.trim();
+
+    if (hasExisting && !currentKey) {
+      secErrorMsg.textContent = 'Por favor ingresa tu clave o PIN actual.';
+      secErrorMsg.classList.remove('hidden');
+      return;
+    }
+
+    if (!newPassword || newPassword.length < 6) {
+      secErrorMsg.textContent = 'La nueva contraseña debe tener al menos 6 caracteres.';
+      secErrorMsg.classList.remove('hidden');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/settings/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentKey, newPassword })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (hostInfo) {
+          hostInfo.hasMasterPassword = true;
+          hostInfo.autostart = true;
+        }
+        updateHostSecurityBadges(true);
+        updateAutostartBadge(true);
+        syncSecurityModalUI();
+        secSuccessMsg.textContent = '✅ ' + data.message;
+        secSuccessMsg.classList.remove('hidden');
+        secCurrentKey.value = '';
+        secNewPassword.value = '';
+        setTimeout(() => securityModal.classList.add('hidden'), 1800);
+      } else {
+        secErrorMsg.textContent = data.error || 'Error al guardar contraseña.';
+        secErrorMsg.classList.remove('hidden');
+      }
+    } catch {
+      secErrorMsg.textContent = 'Error de conexión con el servidor.';
+      secErrorMsg.classList.remove('hidden');
+    }
+  });
+
+  if (btnRemovePassword) {
+    btnRemovePassword.addEventListener('click', async () => {
+      secErrorMsg.classList.add('hidden');
+      secSuccessMsg.classList.add('hidden');
+      const currentKey = secCurrentKey.value.trim();
+
+      try {
+        const res = await fetch('/api/settings/remove-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentKey })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          if (hostInfo) hostInfo.hasMasterPassword = false;
+          updateHostSecurityBadges(false);
+          syncSecurityModalUI();
+          secSuccessMsg.textContent = '✅ Clave desactivada. Ahora solo se permite acceso con confirmación en pantalla.';
+          secSuccessMsg.classList.remove('hidden');
+        } else {
+          secErrorMsg.textContent = data.error || 'No se pudo quitar la contraseña.';
+          secErrorMsg.classList.remove('hidden');
+        }
+      } catch {
+        secErrorMsg.textContent = 'Error de conexión con el servidor.';
+        secErrorMsg.classList.remove('hidden');
+      }
+    });
+  }
+
+  btnRegeneratePin.addEventListener('click', async () => {
+    secErrorMsg.classList.add('hidden');
+    secSuccessMsg.classList.add('hidden');
+    const currentKey = secCurrentKey.value.trim() || pinInput.value.trim();
+
+    try {
+      const res = await fetch('/api/settings/regenerate-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentKey })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (hostInfo) hostInfo.temporaryPin = data.newPin;
+        tempPinDisplay.textContent = data.newPin;
+        if (thisDeskPinVal) thisDeskPinVal.textContent = data.newPin;
+        secSuccessMsg.textContent = '✅ Nuevo PIN de soporte generado: ' + data.newPin;
+        secSuccessMsg.classList.remove('hidden');
+      } else {
+        secErrorMsg.textContent = data.error || 'Error al regenerar PIN.';
+        secErrorMsg.classList.remove('hidden');
+      }
+    } catch {
+      secErrorMsg.textContent = 'Error de conexión.';
+      secErrorMsg.classList.remove('hidden');
+    }
+  });
+
+  // =============================================================
+  // 8. Toolbar Controls & Menus
+  // =============================================================
+  btnSpecialKeys.addEventListener('click', (e) => {
+    e.stopPropagation();
+    specialKeysMenu.classList.toggle('hidden');
+    settingsMenu.classList.add('hidden');
+  });
+
+  specialKeysMenu.querySelectorAll('.menu-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.action;
+      if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'shortcut', action }));
+      }
+      specialKeysMenu.classList.add('hidden');
+    });
+  });
+
+  btnSettings.addEventListener('click', (e) => {
+    e.stopPropagation();
+    settingsMenu.classList.toggle('hidden');
+    specialKeysMenu.classList.add('hidden');
+  });
+
+  document.addEventListener('click', () => {
+    specialKeysMenu.classList.add('hidden');
+    settingsMenu.classList.add('hidden');
+  });
+
+  qualitySlider.addEventListener('input', () => {
+    qualityVal.textContent = `${qualitySlider.value}%`;
+    if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify({ type: 'settings', quality: qualitySlider.value }));
+    }
+  });
+
+  fpsSelect.addEventListener('change', () => {
+    if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify({ type: 'settings', fps: fpsSelect.value }));
+    }
+  });
+
+  fitModeSelect.addEventListener('change', () => {
+    fitMode = fitModeSelect.value;
+    updateCanvasLayout();
+  });
+
+  btnFullscreen.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  });
+
+  // Text Injection Modal
+  btnTextModal.addEventListener('click', () => {
+    textModal.classList.remove('hidden');
+    remoteTextInput.focus();
+  });
+
+  btnCancelText.addEventListener('click', () => {
+    textModal.classList.add('hidden');
+  });
+
+  btnSendText.addEventListener('click', () => {
+    const text = remoteTextInput.value;
+    if (text && clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify({ type: 'text', text }));
+      remoteTextInput.value = '';
+      textModal.classList.add('hidden');
+    }
+  });
+
+  // =============================================================
+  // CUSTOM NOTICE MODAL, THEME SWITCHER, LIVE PERMISSIONS & CHAT/FILES
+  // =============================================================
+  const customNoticeModal = document.getElementById('customNoticeModal');
+  const noticeModalIcon = document.getElementById('noticeModalIcon');
+  const noticeModalTitle = document.getElementById('noticeModalTitle');
+  const noticeModalMessage = document.getElementById('noticeModalMessage');
+  const btnCloseNoticeModal = document.getElementById('btnCloseNoticeModal');
+
+  function showNoticeModal(title, message, icon = '🔌') {
+    if (!customNoticeModal) return;
+    if (noticeModalIcon) noticeModalIcon.textContent = icon;
+    if (noticeModalTitle) noticeModalTitle.textContent = title || 'Aviso de AnyPC';
+    if (noticeModalMessage) noticeModalMessage.textContent = message || '';
+    customNoticeModal.classList.remove('hidden');
+  }
+
+  if (btnCloseNoticeModal) {
+    btnCloseNoticeModal.addEventListener('click', () => {
+      customNoticeModal.classList.add('hidden');
+    });
+  }
+
+  // Visual Style / Theme Switcher (Aurora Cyber / Ejecutivo Claro / Obsidian)
+  const btnThemeSwitcher = document.getElementById('btnThemeSwitcher');
+  const lblThemeSwitcher = document.getElementById('lblThemeSwitcher');
+  const THEMES = [
+    { cls: 'theme-aurora', label: '🎨 Estilo: Aurora' },
+    { cls: 'theme-light', label: '☀️ Estilo: Claro' },
+    { cls: 'theme-dark', label: '🌑 Estilo: Obsidian' }
+  ];
+
+  function applyThemeClass(cls) {
+    THEMES.forEach(t => document.body.classList.remove(t.cls));
+    const match = THEMES.find(t => t.cls === cls) || THEMES[0];
+    document.body.classList.add(match.cls);
+    if (lblThemeSwitcher) lblThemeSwitcher.textContent = match.label;
+    localStorage.setItem('anypc_visual_theme', match.cls);
+  }
+
+  const savedTheme = localStorage.getItem('anypc_visual_theme') || 'theme-aurora';
+  applyThemeClass(savedTheme);
+
+  if (btnThemeSwitcher) {
+    btnThemeSwitcher.addEventListener('click', () => {
+      const cur = localStorage.getItem('anypc_visual_theme') || 'theme-aurora';
+      const idx = THEMES.findIndex(t => t.cls === cur);
+      const next = THEMES[(idx + 1) % THEMES.length];
+      applyThemeClass(next.cls);
+    });
+  }
+
+  // =============================================================
+  // ANYDESK HOST SESSION PANEL (ONLY FOR HOST!) & CLIENT DRAWER
+  // =============================================================
+  const anydeskHostSessionModal = document.getElementById('anydeskHostSessionModal');
+  const btnHostToggleSessionPanel = document.getElementById('btnHostToggleSessionPanel');
+  const hswHeaderId = document.getElementById('hswHeaderId');
+  const hswClientName = document.getElementById('hswClientName');
+  const hswClientId = document.getElementById('hswClientId');
+  const hswDurationClock = document.getElementById('hswDurationClock');
+  const hswProfilePill = document.getElementById('hswProfilePill');
+  const hswProfileSelect = document.getElementById('hswProfileSelect');
+  const hswPermStatusHint = document.getElementById('hswPermStatusHint');
+  const hswEvReqTime = document.getElementById('hswEvReqTime');
+  const hswEvStartTime = document.getElementById('hswEvStartTime');
+  const hswHistoryList = document.getElementById('hswHistoryList');
+  const btnHswHistoryToggle = document.getElementById('btnHswHistoryToggle');
+  const tabHswChat = document.getElementById('tabHswChat');
+  const tabHswTransfer = document.getElementById('tabHswTransfer');
+  const tabHswLog = document.getElementById('tabHswLog');
+  const hswChatPane = document.getElementById('hswChatPane');
+  const hswTransferPane = document.getElementById('hswTransferPane');
+  const hswLogPane = document.getElementById('hswLogPane');
+  const hswChatStream = document.getElementById('hswChatStream');
+  const hswChatMsgInput = document.getElementById('hswChatMsgInput');
+  const btnHswSendChatMsg = document.getElementById('btnHswSendChatMsg');
+  const btnHswSelectFile = document.getElementById('btnHswSelectFile');
+  const hswFileInput = document.getElementById('hswFileInput');
+  const hswFileList = document.getElementById('hswFileList');
+  const btnHswFinalizar = document.getElementById('btnHswFinalizar');
+  const btnHswMinimize = document.getElementById('btnHswMinimize');
+
+  // Permission toggle buttons on Host
+  const permBtnInput = document.getElementById('permBtnInput');
+  const permBtnClipboard = document.getElementById('permBtnClipboard');
+  const permBtnFiles = document.getElementById('permBtnFiles');
+  const permBtnShortcuts = document.getElementById('permBtnShortcuts');
+  const permBtnDisplay = document.getElementById('permBtnDisplay');
+
+  let hostPermissions = {
+    input: true,
+    clipboard: true,
+    files: true,
+    shortcuts: true,
+    display: true
+  };
+
+  // Client Drawer elements (Only for Client!)
+  const btnClientChatDrawer = document.getElementById('btnClientChatDrawer');
+  const clientChatBadge = document.getElementById('clientChatBadge');
+  const clientChatDrawer = document.getElementById('clientChatDrawer');
+  const btnCloseClientChat = document.getElementById('btnCloseClientChat');
+  const tabCcdChat = document.getElementById('tabCcdChat');
+  const tabCcdFiles = document.getElementById('tabCcdFiles');
+  const ccdChatPane = document.getElementById('ccdChatPane');
+  const ccdFilesPane = document.getElementById('ccdFilesPane');
+  const ccdChatStream = document.getElementById('ccdChatStream');
+  const ccdChatInput = document.getElementById('ccdChatInput');
+  const btnCcdSendChat = document.getElementById('btnCcdSendChat');
+  const btnCcdSelectFile = document.getElementById('btnCcdSelectFile');
+  const ccdFileInput = document.getElementById('ccdFileInput');
+  const ccdFileList = document.getElementById('ccdFileList');
+  const privacyPauseOverlay = document.getElementById('privacyPauseOverlay');
+  let unreadClientMsgs = 0;
+
+  let hswTimerInterval = null;
+  let hswSessionStartMs = 0;
+
+  function logHostSessionEvent(icon, text) {
+    if (!hswHistoryList) return;
+    const row = document.createElement('div');
+    row.className = 'hsw-ev-entry';
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    row.innerHTML = `<span class="hsw-ev-ico">${icon}</span><span class="hsw-ev-txt">${escapeHtml(text)}</span><span class="hsw-ev-stamp">${stamp}</span>`;
+    hswHistoryList.appendChild(row);
+  }
+
+  function syncHostPermButtonsUI() {
+    if (permBtnInput) permBtnInput.classList.toggle('active', hostPermissions.input);
+    if (permBtnClipboard) permBtnClipboard.classList.toggle('active', hostPermissions.clipboard);
+    if (permBtnFiles) permBtnFiles.classList.toggle('active', hostPermissions.files);
+    if (permBtnShortcuts) permBtnShortcuts.classList.toggle('active', hostPermissions.shortcuts);
+    if (permBtnDisplay) permBtnDisplay.classList.toggle('active', hostPermissions.display);
+
+    const isViewOnly = !hostPermissions.input;
+    if (hswProfileSelect) hswProfileSelect.value = isViewOnly ? 'view_only' : 'full';
+    if (hswProfilePill) hswProfilePill.textContent = isViewOnly ? 'Solo Ver' : 'Control Total';
+
+    if (hswPermStatusHint) {
+      if (!hostPermissions.display) {
+        hswPermStatusHint.textContent = '🔒 Pantalla en pausa por privacidad';
+        hswPermStatusHint.style.color = '#f59e0b';
+      } else if (isViewOnly) {
+        hswPermStatusHint.textContent = '👁️ Modo Solo Lectura (Ratón/Teclado bloqueados)';
+        hswPermStatusHint.style.color = '#38bdf8';
+      } else {
+        const activeCount = Object.values(hostPermissions).filter(Boolean).length;
+        hswPermStatusHint.textContent = `✔ ${activeCount}/5 permisos habilitados`;
+        hswPermStatusHint.style.color = '#34d399';
+      }
+    }
+  }
+
+  function pushHostPermissionsToServer(reasonText) {
+    syncHostPermButtonsUI();
+    if (reasonText) logHostSessionEvent('🛡️', reasonText);
+    if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify({
+        type: 'update_permissions',
+        profile: hostPermissions.input ? 'full' : 'view_only',
+        permissions: hostPermissions
+      }));
+    }
+  }
+
+  if (permBtnInput) {
+    permBtnInput.addEventListener('click', () => {
+      hostPermissions.input = !hostPermissions.input;
+      pushHostPermissionsToServer(hostPermissions.input ? 'Ratón y teclado habilitados' : 'Ratón y teclado bloqueados');
+    });
+  }
+  if (permBtnClipboard) {
+    permBtnClipboard.addEventListener('click', () => {
+      hostPermissions.clipboard = !hostPermissions.clipboard;
+      pushHostPermissionsToServer(hostPermissions.clipboard ? 'Portapapeles habilitado' : 'Portapapeles bloqueado');
+    });
+  }
+  if (permBtnFiles) {
+    permBtnFiles.addEventListener('click', () => {
+      hostPermissions.files = !hostPermissions.files;
+      pushHostPermissionsToServer(hostPermissions.files ? 'Transferencia de archivos activa' : 'Transferencia de archivos bloqueada');
+    });
+  }
+  if (permBtnShortcuts) {
+    permBtnShortcuts.addEventListener('click', () => {
+      hostPermissions.shortcuts = !hostPermissions.shortcuts;
+      pushHostPermissionsToServer(hostPermissions.shortcuts ? 'Atajos de Windows permitidos' : 'Atajos de Windows bloqueados');
+    });
+  }
+  if (permBtnDisplay) {
+    permBtnDisplay.addEventListener('click', () => {
+      hostPermissions.display = !hostPermissions.display;
+      pushHostPermissionsToServer(hostPermissions.display ? 'Transmisión de pantalla reanudada' : 'Pantalla pausada por privacidad');
+    });
+  }
+
+  if (hswProfileSelect) {
+    hswProfileSelect.addEventListener('change', () => {
+      const full = hswProfileSelect.value === 'full';
+      hostPermissions.input = full;
+      hostPermissions.clipboard = full;
+      hostPermissions.shortcuts = full;
+      pushHostPermissionsToServer(full ? 'Perfil cambiado a Control Total' : 'Perfil cambiado a Solo Ver');
+    });
+  }
+
+  if (btnHswHistoryToggle && hswHistoryList) {
+    btnHswHistoryToggle.addEventListener('click', () => {
+      hswHistoryList.classList.toggle('hidden');
+    });
+  }
+
+  // Host Segmented Tabs: Chat vs File Transfer vs Event Log
+  function switchHostTab(activeTab, activePane) {
+    [tabHswChat, tabHswTransfer, tabHswLog].forEach(t => {
+      if (t) t.classList.toggle('active', t === activeTab);
+    });
+    [hswChatPane, hswTransferPane, hswLogPane].forEach(p => {
+      if (p) p.classList.toggle('hidden', p !== activePane);
+    });
+  }
+  if (tabHswChat) tabHswChat.addEventListener('click', () => switchHostTab(tabHswChat, hswChatPane));
+  if (tabHswTransfer) tabHswTransfer.addEventListener('click', () => switchHostTab(tabHswTransfer, hswTransferPane));
+  if (tabHswLog) tabHswLog.addEventListener('click', () => switchHostTab(tabHswLog, hswLogPane));
+
+  // Client Drawer Tabs: Chat vs File Transfer
+  if (btnClientChatDrawer && clientChatDrawer) {
+    btnClientChatDrawer.addEventListener('click', () => {
+      clientChatDrawer.classList.toggle('hidden');
+      if (!clientChatDrawer.classList.contains('hidden')) {
+        unreadClientMsgs = 0;
+        if (clientChatBadge) clientChatBadge.classList.add('hidden');
+      }
+    });
+  }
+  if (btnCloseClientChat && clientChatDrawer) {
+    btnCloseClientChat.addEventListener('click', () => {
+      clientChatDrawer.classList.add('hidden');
+    });
+  }
+  if (tabCcdChat && tabCcdFiles && ccdChatPane && ccdFilesPane) {
+    tabCcdChat.addEventListener('click', () => {
+      tabCcdChat.classList.add('active');
+      tabCcdFiles.classList.remove('active');
+      ccdChatPane.classList.remove('hidden');
+      ccdFilesPane.classList.add('hidden');
+    });
+    tabCcdFiles.addEventListener('click', () => {
+      tabCcdFiles.classList.add('active');
+      tabCcdChat.classList.remove('active');
+      ccdFilesPane.classList.remove('hidden');
+      ccdChatPane.classList.add('hidden');
+    });
+  }
+
+  function applyClientPermissionsUpdate(msg) {
+    if (msg.profile) activeProfile = msg.profile;
+    const perms = msg.permissions || {};
+    if (perms.input === false) activeProfile = 'view_only';
+    else if (perms.input === true) activeProfile = 'full';
+
+    if (tbProfileBadge) {
+      if (perms.display === false) {
+        tbProfileBadge.textContent = 'PAUSADO';
+        tbProfileBadge.style.color = '#ef4444';
+      } else {
+        tbProfileBadge.textContent = activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL';
+        tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : '#06b6d4';
+      }
+    }
+    if (privacyPauseOverlay) {
+      if (perms.display === false) privacyPauseOverlay.classList.remove('hidden');
+      else privacyPauseOverlay.classList.add('hidden');
+    }
+    if (btnTextModal) btnTextModal.disabled = perms.clipboard === false;
+    if (btnSpecialKeys) btnSpecialKeys.disabled = perms.shortcuts === false;
+  }
+
+  function openAnyDeskHostSession(session) {
+    // STRICT GUARD: Never open the Host Permission Panel on the Client viewer!
+    if (!anydeskHostSessionModal || !isHostMachine || isConnected) return;
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const cId = session.clientDeviceId || session.visitorId || 'ANYPC-REMOTE';
+    const rawName = session.clientName || session.visitorName || 'Laptop Remota';
+    const cName = rawName.replace(/\s*\(ANYPC-[0-9A-Z-]+\)\s*$/i, '').trim() || rawName;
+    const cIp = session.clientIp || session.visitorIp || '';
+
+    const isFull = session.profile !== 'view_only';
+    hostPermissions = {
+      input: isFull,
+      clipboard: isFull,
+      files: true,
+      shortcuts: isFull,
+      display: true
+    };
+    syncHostPermButtonsUI();
+
+    if (hswHeaderId) hswHeaderId.textContent = cId;
+    if (hswClientName) hswClientName.textContent = cName;
+    if (hswClientId) hswClientId.textContent = cId;
+    if (hswEvReqTime) hswEvReqTime.textContent = timeStr;
+    if (hswEvStartTime) hswEvStartTime.textContent = timeStr;
+
+    // Start timer counter
+    hswSessionStartMs = Date.now();
+    if (hswTimerInterval) clearInterval(hswTimerInterval);
+    hswTimerInterval = setInterval(() => {
+      const elapsedSec = Math.floor((Date.now() - hswSessionStartMs) / 1000);
+      const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
+      const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
+      const secs = String(elapsedSec % 60).padStart(2, '0');
+      if (hswDurationClock) hswDurationClock.textContent = `${hrs}:${mins}:${secs}`;
+    }, 1000);
+
+    anydeskHostSessionModal.classList.remove('hidden');
+
+    // Also record into Recent Sessions as an active host session
+    const visitorTunnel = session.tunnelUrl || session.publicTunnelUrl || '';
+    addRecentSession({
+      id: cId,
+      name: cName,
+      url: visitorTunnel || (cIp && cIp.includes('.') && !cIp.startsWith('127.') ? `http://${cIp}:5050` : ''),
+      isOnline: true
+    });
+  }
+
+  function closeAnyDeskHostSession() {
+    if (hswTimerInterval) clearInterval(hswTimerInterval);
+    if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
+  }
+
+  if (btnHostToggleSessionPanel && anydeskHostSessionModal) {
+    btnHostToggleSessionPanel.addEventListener('click', () => {
+      if (anydeskHostSessionModal.classList.contains('hidden')) {
+        anydeskHostSessionModal.classList.remove('hidden');
+        anydeskHostSessionModal.classList.remove('minimized');
+      } else {
+        anydeskHostSessionModal.classList.toggle('minimized');
+      }
+    });
+  }
+
+  if (btnHswFinalizar) {
+    btnHswFinalizar.addEventListener('click', () => {
+      if (hostWs && hostWs.readyState === WebSocket.OPEN) {
+        hostWs.send(JSON.stringify({ type: 'terminate_sessions' }));
+      }
+      closeAnyDeskHostSession();
+      hideHostActiveBanner();
+    });
+  }
+
+  if (btnHswMinimize) {
+    btnHswMinimize.addEventListener('click', () => {
+      if (anydeskHostSessionModal) anydeskHostSessionModal.classList.toggle('minimized');
+    });
+  }
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function renderChatBubbleInto(container, msg) {
+    if (!container) return;
+    const emptyMsg = container.querySelector('.hsw-chat-empty');
+    if (emptyMsg) emptyMsg.remove();
+
+    const bubble = document.createElement('div');
+    const isMine = msg.sender === 'Yo';
+    bubble.className = `hsw-bubble ${isMine ? 'mine' : 'theirs'}`;
+    bubble.innerHTML = `
+      <div><strong>${escapeHtml(msg.sender)}:</strong> ${escapeHtml(msg.text)}</div>
+      <span class="hsw-bubble-time">${msg.time || ''}</span>
+    `;
+    container.appendChild(bubble);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  // Real-time Chat (Separated between Host Panel and Client Drawer!)
+  function appendChatMessage(msg) {
+    if (isConnected) {
+      // We are on the Client viewing the remote screen -> use Client Drawer ONLY!
+      renderChatBubbleInto(ccdChatStream, msg);
+      if (clientChatDrawer && clientChatDrawer.classList.contains('hidden') && msg.sender !== 'Yo') {
+        unreadClientMsgs++;
+        if (clientChatBadge) {
+          clientChatBadge.textContent = String(unreadClientMsgs);
+          clientChatBadge.classList.remove('hidden');
+        }
+      }
+    } else if (isHostMachine) {
+      // We are on the Host PC -> use Host Session Panel
+      renderChatBubbleInto(hswChatStream, msg);
+      if (anydeskHostSessionModal) {
+        anydeskHostSessionModal.classList.remove('hidden');
+        anydeskHostSessionModal.classList.remove('minimized');
+      }
+    }
+  }
+
+  function sendChatFromInput(inputEl) {
+    if (!inputEl) return;
+    const txt = inputEl.value.trim();
+    if (!txt) return;
+
+    const payload = {
+      type: 'chat_message',
+      text: txt,
+      sender: isConnected ? detectDeviceName() : (hostInfo ? hostInfo.deviceName : 'Anfitrión')
+    };
+
+    if (isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify(payload));
+    } else if (isHostMachine && hostWs && hostWs.readyState === WebSocket.OPEN) {
+      hostWs.send(JSON.stringify(payload));
+    }
+
+    appendChatMessage({
+      sender: 'Yo',
+      text: txt,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
+    inputEl.value = '';
+  }
+
+  if (btnHswSendChatMsg) btnHswSendChatMsg.addEventListener('click', () => sendChatFromInput(hswChatMsgInput));
+  if (hswChatMsgInput) {
+    hswChatMsgInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatFromInput(hswChatMsgInput);
+      }
+    });
+  }
+
+  if (btnCcdSendChat) btnCcdSendChat.addEventListener('click', () => sendChatFromInput(ccdChatInput));
+  if (ccdChatInput) {
+    ccdChatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatFromInput(ccdChatInput);
+      }
+    });
+  }
+
+  // Real-Time File Transfer (Host <-> Client)
+  function formatFileBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${b} B`;
+    if (b < 1048576) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / 1048576).toFixed(2)} MB`;
+  }
+
+  function renderFileCardInto(listEl, msg) {
+    if (!listEl) return;
+    const empty = listEl.querySelector('.hsw-chat-empty');
+    if (empty) empty.remove();
+
+    const item = document.createElement('div');
+    item.className = 'file-item-card';
+    item.innerHTML = `
+      <div class="file-item-meta">
+        <span class="file-item-name" title="${escapeHtml(msg.fileName)}">📄 ${escapeHtml(msg.fileName)}</span>
+        <span class="file-item-sub">${escapeHtml(msg.sender)} • ${formatFileBytes(msg.fileSize)} • ${msg.time || ''}</span>
+      </div>
+      <a class="btn-file-dl" href="${msg.dataUrl}" download="${escapeHtml(msg.fileName)}">📥 Guardar</a>
+    `;
+    listEl.prepend(item);
+  }
+
+  function appendFileTransfer(msg) {
+    if (isConnected) {
+      renderFileCardInto(ccdFileList, msg);
+      if (clientChatDrawer) clientChatDrawer.classList.remove('hidden');
+      if (tabCcdFiles) tabCcdFiles.click();
+    } else if (isHostMachine) {
+      renderFileCardInto(hswFileList, msg);
+      logHostSessionEvent('📁', `Archivo: ${msg.fileName} (${formatFileBytes(msg.fileSize)})`);
+      if (anydeskHostSessionModal) {
+        anydeskHostSessionModal.classList.remove('hidden');
+        anydeskHostSessionModal.classList.remove('minimized');
+      }
+      if (tabHswTransfer) tabHswTransfer.click();
+    }
+  }
+
+  function handleFileSelection(fileInputEl) {
+    if (!fileInputEl || !fileInputEl.files || fileInputEl.files.length === 0) return;
+    const file = fileInputEl.files[0];
+    if (file.size > 20 * 1024 * 1024) {
+      showNoticeModal('Archivo demasiado grande', 'Por favor selecciona un archivo menor a 20 MB para transferencia directa.', '📁');
+      fileInputEl.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const payload = {
+        type: 'file_transfer',
+        sender: isConnected ? detectDeviceName() : (hostInfo ? hostInfo.deviceName : 'Anfitrión'),
+        fileName: file.name,
+        fileSize: file.size,
+        dataUrl: reader.result,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      if (isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify(payload));
+      } else if (isHostMachine && hostWs && hostWs.readyState === WebSocket.OPEN) {
+        hostWs.send(JSON.stringify(payload));
+      }
+      appendFileTransfer({ ...payload, sender: 'Yo' });
+      fileInputEl.value = '';
+    };
+    reader.readAsDataURL(file);
+  }
+
+  if (btnHswSelectFile && hswFileInput) {
+    btnHswSelectFile.addEventListener('click', () => hswFileInput.click());
+    hswFileInput.addEventListener('change', () => handleFileSelection(hswFileInput));
+  }
+  if (btnCcdSelectFile && ccdFileInput) {
+    btnCcdSelectFile.addEventListener('click', () => ccdFileInput.click());
+    ccdFileInput.addEventListener('change', () => handleFileSelection(ccdFileInput));
+  }
+
+  // =============================================================
+  // ANYDESK SESIONES RECIENTES GRID (FOTO 2) + DELETE OPTION
+  // =============================================================
+  let activeRecentTab = 'recent'; // 'recent' | 'favorites' | 'lan'
+  const recentTabEls = document.querySelectorAll('.recent-tabs-nav .r-tab');
+  const btnClearRecentSessions = document.getElementById('btnClearRecentSessions');
+  const dismissedLanIds = new Set();
+
+  recentTabEls.forEach((tabEl, idx) => {
+    tabEl.addEventListener('click', () => {
+      recentTabEls.forEach(t => t.classList.remove('active'));
+      tabEl.classList.add('active');
+      activeRecentTab = idx === 1 ? 'favorites' : (idx === 2 ? 'lan' : 'recent');
+      renderRecentSessions();
+    });
+  });
+
+  const DEMO_NAMES = new Set(['Laptop HP (Oficina)', 'PC Principal (Escritorio)', 'PC Casa (Servidor)', 'Laptop Soporte IT']);
+  const DEMO_IDS = new Set(['557384111', '1487868448', '1206717715']);
+
+  function getRecentSessions() {
+    try {
+      const raw = localStorage.getItem('anypc_recent_sessions_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          // Filter out legacy hardcoded demo items automatically
+          return parsed.filter(item => {
+            const cId = normalizeAnyPcId(item.id);
+            if (DEMO_IDS.has(cId)) return false;
+            if (DEMO_NAMES.has(item.name) && !item.lastSeen) return false;
+            return true;
+          });
+        }
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function saveRecentSessions(list) {
+    try {
+      localStorage.setItem('anypc_recent_sessions_v2', JSON.stringify(list));
+      renderRecentSessions();
+    } catch (e) {}
+  }
+
+  function removeRecentSessionById(idToRemove) {
+    const targetClean = normalizeAnyPcId(idToRemove);
+    dismissedLanIds.add(targetClean);
+    const list = getRecentSessions().filter(item => normalizeAnyPcId(item.id) !== targetClean);
+    saveRecentSessions(list);
+  }
+
+  if (btnClearRecentSessions) {
+    btnClearRecentSessions.addEventListener('click', () => {
+      const current = getRecentSessions();
+      current.forEach(item => dismissedLanIds.add(normalizeAnyPcId(item.id)));
+      saveRecentSessions([]);
+    });
+  }
+
+  function addRecentSession(dev) {
+    if (!dev || !dev.id) return;
+    const list = getRecentSessions();
+    const cleanId = normalizeAnyPcId(dev.id);
+    dismissedLanIds.delete(cleanId);
+    const idx = list.findIndex(d => normalizeAnyPcId(d.id) === cleanId);
+    if (idx >= 0) {
+      list[idx].isOnline = dev.isOnline !== undefined ? dev.isOnline : true;
+      list[idx].lastSeen = Date.now();
+      if (dev.name) list[idx].name = dev.name;
+      if (dev.url) list[idx].url = dev.url;
+      if (dev.isLan !== undefined) list[idx].isLan = dev.isLan;
+    } else {
+      list.unshift({
+        id: dev.id,
+        name: dev.name || 'PC Remota',
+        url: dev.url || '',
+        isOnline: dev.isOnline !== undefined ? dev.isOnline : true,
+        isLan: Boolean(dev.isLan),
+        isFavorite: false,
+        lastSeen: Date.now()
+      });
+    }
+    saveRecentSessions(list.slice(0, 12));
+  }
+
+  async function checkLanPeersOnlineStatus() {
+    try {
+      const res = await fetch('/api/lan_peers');
+      if (res.ok) {
+        const data = await res.json();
+        const activeLan = data.peers || [];
+        lanPeersCache = activeLan;
+
+        const list = getRecentSessions();
+        let changed = false;
+
+        // Add or update newly discovered Wi-Fi peers automatically (unless user deleted them)
+        activeLan.forEach(peer => {
+          const peerClean = normalizeAnyPcId(peer.id);
+          if (dismissedLanIds.has(peerClean)) return;
+
+          const existing = list.find(item => normalizeAnyPcId(item.id) === peerClean);
+          const peerUrl = `http://${peer.ip}:${peer.port || 5050}`;
+          if (existing) {
+            if (!existing.isOnline || existing.url !== peerUrl || !existing.isLan) {
+              existing.isOnline = true;
+              existing.isLan = true;
+              existing.url = peerUrl;
+              if (peer.name) existing.name = peer.name;
+              changed = true;
+            }
+          } else {
+            list.unshift({
+              id: peer.id,
+              name: peer.name || 'PC en Red Wi-Fi',
+              url: peerUrl,
+              isOnline: true,
+              isLan: true,
+              isFavorite: false,
+              lastSeen: Date.now()
+            });
+            changed = true;
+          }
+        });
+
+        if (changed) {
+          saveRecentSessions(list.slice(0, 12));
+        } else if (activeRecentTab === 'lan') {
+          renderRecentSessions();
+        }
+      }
+    } catch (e) {}
+  }
+
+  function renderRecentSessions() {
+    const grid = document.getElementById('recentCardsGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const allList = getRecentSessions();
+
+    let list = allList;
+    if (activeRecentTab === 'favorites') {
+      list = allList.filter(i => i.isFavorite);
+    } else if (activeRecentTab === 'lan') {
+      list = allList.filter(i => i.isLan);
+    }
+
+    if (list.length === 0) {
+      grid.innerHTML = `<div style="grid-column: 1 / -1; color: #94a3b8; font-size: 0.88rem; padding: 14px 4px;">${
+        activeRecentTab === 'lan'
+          ? 'Buscando otras PCs con AnyPC abierto en tu misma red Wi-Fi / Ethernet (Puerto UDP 5055)...'
+          : (activeRecentTab === 'favorites' ? 'Aún no has marcado equipos como favoritos (haz clic en ☆ en una tarjeta).' : 'No hay equipos recientes guardados. Al conectarte a una PC aparecerá aquí.')
+      }</div>`;
+      return;
+    }
+
+    list.forEach(item => {
+      const card = document.createElement('div');
+      card.className = 'recent-card';
+      card.title = `Clic para seleccionar ${item.name} (${item.id}) — Doble clic para Conectar`;
+
+      card.innerHTML = `
+        <div class="rc-screen-mockup">
+          <span class="rc-status-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea / Activa' : 'Desconectada / Inactiva'}"></span>
+          <span class="rc-star-icon" title="Marcar / Desmarcar Favorito">${item.isFavorite ? '★' : '☆'}</span>
+          <svg class="rc-monitor-svg" viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </div>
+        <div class="rc-card-footer">
+          <div class="rc-id-row">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+              <line x1="8" y1="21" x2="16" y2="21"></line>
+            </svg>
+            <span>${escapeHtml(item.id)}</span>
+          </div>
+          <button type="button" class="rc-delete-btn" title="Eliminar este equipo de la lista" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:6px; padding:2px 7px; font-size:0.78rem; cursor:pointer; line-height:1.2;">✕</button>
+        </div>
+        <div class="rc-card-name">${escapeHtml(item.name)}${item.isLan ? ' <small style="color:#22c55e;">(Wi-Fi)</small>' : ''}</div>
+      `;
+
+      const starBtn = card.querySelector('.rc-star-icon');
+      if (starBtn) {
+        starBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const full = getRecentSessions();
+          const target = full.find(x => normalizeAnyPcId(x.id) === normalizeAnyPcId(item.id));
+          if (target) {
+            target.isFavorite = !target.isFavorite;
+            saveRecentSessions(full);
+          }
+        });
+      }
+
+      const delBtn = card.querySelector('.rc-delete-btn');
+      if (delBtn) {
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeRecentSessionById(item.id);
+        });
+      }
+
+      card.addEventListener('click', () => {
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.id || item.url;
+          syncSavedPwdUI();
+          remoteTargetInput.focus();
+        }
+      });
+
+      card.addEventListener('dblclick', () => {
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.id || item.url;
+          syncSavedPwdUI();
+          btnConnect.click();
+        }
+      });
+
+      grid.appendChild(card);
+    });
+
+    updateSmartPeerSuggestions();
+  }
+
+  function updateSmartPeerSuggestions() {
+    const container = document.getElementById('smartPeerSuggestions');
+    if (!container) return;
+    const all = getRecentSessions();
+    const myIdClean = hostInfo && hostInfo.deviceId ? normalizeAnyPcId(hostInfo.deviceId) : '';
+    const valid = all.filter(item => {
+      const c = normalizeAnyPcId(item.id);
+      return c && c !== myIdClean;
+    });
+
+    if (valid.length === 0) {
+      container.classList.add('hidden');
+      container.innerHTML = '';
+      return;
+    }
+
+    container.classList.remove('hidden');
+    container.innerHTML = `<span style="font-size:0.78rem; color:#94a3b8; font-weight:500;">💡 Sugerencia rápida:</span>`;
+    valid.slice(0, 3).forEach(item => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'btn-suggestion-chip';
+      chip.style.cssText = 'background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.3); color: #60a5fa; border-radius: 999px; padding: 2px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;';
+      chip.innerHTML = `💻 ${escapeHtml(item.name || 'Laptop')} <span style="font-family:monospace; color:#93c5fd;">(${escapeHtml(item.id)})</span>`;
+      chip.addEventListener('click', () => {
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.id;
+          syncSavedPwdUI();
+          remoteTargetInput.focus();
+        }
+      });
+      container.appendChild(chip);
+    });
+  }
+
+  window.AnyPCShowNotice = showNoticeModal;
+
+  if (window.AnyPCMobileTouch) {
+    window.AnyPCMobileTouch.initPwaInstall();
+    window.AnyPCMobileTouch.initCanvasTouchControls({
+      isConnected: () => isConnected,
+      getProfile: () => activeProfile,
+      mapCoords,
+      flushMove: flushMouseMove,
+      sendWs: (payload) => {
+        if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+          clientWs.send(JSON.stringify(payload));
+        }
+      }
+    });
+  }
+
+  renderRecentSessions();
+  checkLanPeersOnlineStatus();
+  setInterval(checkLanPeersOnlineStatus, 4000);
+
+})();

@@ -1,0 +1,477 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace AnyPCApp
+{
+    static partial class NativeServer
+    {
+        static void BroadcastToHostMonitors(object msgObj)
+        {
+            string str = json.Serialize(msgObj);
+            foreach (var c in clients.Values)
+            {
+                if (c.IsHostMonitor) c.SendText(str);
+            }
+        }
+
+        static void HandleWebSocketClient(TcpClient tcp, Stream stream, string clientIp, bool isLocal)
+        {
+            var client = new WsClient { Stream = stream, Ip = clientIp, IsLocal = isLocal };
+            clients[client.Id] = client;
+
+            try
+            {
+                while (tcp.Connected)
+                {
+                    int b0 = stream.ReadByte();
+                    int b1 = stream.ReadByte();
+                    if (b0 == -1 || b1 == -1) break;
+
+                    int opcode = b0 & 0x0F;
+                    if (opcode == 0x08) break; // Close
+
+                    bool masked = (b1 & 0x80) != 0;
+                    long payloadLen = b1 & 0x7F;
+                    if (payloadLen == 126)
+                    {
+                        payloadLen = (stream.ReadByte() << 8) | stream.ReadByte();
+                    }
+                    else if (payloadLen == 127)
+                    {
+                        payloadLen = 0;
+                        for (int i = 0; i < 8; i++) payloadLen = (payloadLen << 8) | (uint)stream.ReadByte();
+                    }
+
+                    byte[] mask = new byte[4];
+                    if (masked)
+                    {
+                        for (int i = 0; i < 4; i++) mask[i] = (byte)stream.ReadByte();
+                    }
+
+                    if (payloadLen > 30000000) break;
+                    byte[] payload = new byte[payloadLen];
+                    int read = 0;
+                    while (read < payloadLen)
+                    {
+                        int r = stream.Read(payload, read, (int)payloadLen - read);
+                        if (r <= 0) break;
+                        read += r;
+                    }
+
+                    if (masked)
+                    {
+                        for (int i = 0; i < payload.Length; i++) payload[i] ^= mask[i % 4];
+                    }
+
+                    if (opcode == 0x01) // Text frame
+                    {
+                        string text = Encoding.UTF8.GetString(payload);
+                        ProcessWsMessage(client, text);
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                WsClient removed;
+                clients.TryRemove(client.Id, out removed);
+                if (client.IsAuthenticated)
+                {
+                    BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "active_session_ended" }, { "clientName", client.ClientName } });
+                }
+                if (!string.IsNullOrEmpty(client.RequestId))
+                {
+                    ConsentReq cr;
+                    if (pendingConsents.TryRemove(client.RequestId, out cr))
+                    {
+                        try { cr.TimeoutTimer.Dispose(); } catch { }
+                        BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "incoming_request_cancelled" }, { "requestId", client.RequestId } });
+                    }
+                }
+            }
+        }
+
+        static void ProcessWsMessage(WsClient ws, string rawJson)
+        {
+            var data = json.Deserialize<Dictionary<string, object>>(rawJson);
+            if (data == null || !data.ContainsKey("type")) return;
+            string type = data["type"].ToString();
+
+            if (type == "register_host_monitor")
+            {
+                if (!ws.IsLocal) { ws.SendText(json.Serialize(new { type = "host_monitor_denied" })); return; }
+                ws.IsHostMonitor = true;
+                ws.SendText(json.Serialize(new { type = "host_monitor_registered" }));
+
+                long nowMs = UnixTimeMs();
+                foreach (var kv in pendingConsents)
+                {
+                    var pending = kv.Value;
+                    if (pending != null && pending.Client != null)
+                    {
+                        int elapsedSec = (int)Math.Max(0, (nowMs - pending.CreatedAtMs) / 1000);
+                        int remSec = Math.Max(5, 35 - elapsedSec);
+                        ws.SendText(json.Serialize(new Dictionary<string, object>
+                        {
+                            { "type", "incoming_request" },
+                            { "requestId", pending.RequestId },
+                            { "clientName", pending.Client.ClientName },
+                            { "clientDeviceId", pending.Client.ClientDeviceId },
+                            { "clientIp", pending.Client.Ip },
+                            { "profile", pending.Client.PermissionProfile },
+                            { "timeoutSec", remSec }
+                        }));
+                    }
+                }
+
+                var activeClient = clients.Values.FirstOrDefault(c => c.IsAuthenticated && !c.IsHostMonitor);
+                if (activeClient != null)
+                {
+                    ws.SendText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "active_session_started" },
+                        { "clientName", activeClient.ClientName },
+                        { "visitorName", activeClient.ClientName },
+                        { "clientDeviceId", activeClient.ClientDeviceId },
+                        { "visitorId", activeClient.ClientDeviceId },
+                        { "clientIp", activeClient.Ip },
+                        { "visitorIp", activeClient.Ip },
+                        { "profile", activeClient.PermissionProfile }
+                    }));
+                }
+                return;
+            }
+
+            if (type == "auth")
+            {
+                string key = data.ContainsKey("key") && data["key"] != null ? data["key"].ToString() : "";
+                bool validMaster = !string.IsNullOrEmpty(passwordHash) && HashPassword(key, passwordSalt) == passwordHash;
+                bool validPin = !string.IsNullOrEmpty(temporaryPin) && key == temporaryPin;
+                if (validMaster || validPin)
+                {
+                    if (!string.IsNullOrEmpty(ws.RequestId))
+                    {
+                        ConsentReq cancelledCr;
+                        if (pendingConsents.TryRemove(ws.RequestId, out cancelledCr))
+                        {
+                            try { cancelledCr.TimeoutTimer.Dispose(); } catch { }
+                            BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "incoming_request_cancelled" }, { "requestId", ws.RequestId } });
+                        }
+                    }
+
+                    ws.IsAuthenticated = true;
+                    ws.PermissionProfile = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
+                    ws.ClientName = data.ContainsKey("clientName") && data["clientName"] != null ? data["clientName"].ToString() : "Cliente Remoto";
+                    ws.ClientDeviceId = data.ContainsKey("clientDeviceId") && data["clientDeviceId"] != null ? data["clientDeviceId"].ToString() : "ANYPC-REMOTE";
+
+                    Size scAuth = GetScreenBounds();
+                    ws.SendText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "auth_ok" },
+                        { "deviceId", deviceId },
+                        { "deviceName", deviceName },
+                        { "screen", new Dictionary<string, int> { { "width", scAuth.Width }, { "height", scAuth.Height } } },
+                        { "profile", ws.PermissionProfile }
+                    }));
+
+                    BroadcastToHostMonitors(new Dictionary<string, object>
+                    {
+                        { "type", "active_session_started" },
+                        { "clientName", ws.ClientName },
+                        { "visitorName", ws.ClientName },
+                        { "clientDeviceId", ws.ClientDeviceId },
+                        { "visitorId", ws.ClientDeviceId },
+                        { "clientIp", ws.Ip },
+                        { "visitorIp", ws.Ip },
+                        { "profile", ws.PermissionProfile }
+                    });
+
+                    if (OnSessionStartedNotification != null)
+                    {
+                        OnSessionStartedNotification(ws.ClientName, ws.ClientDeviceId);
+                    }
+                }
+                else
+                {
+                    if (!string.IsNullOrEmpty(ws.RequestId) && pendingConsents.ContainsKey(ws.RequestId))
+                    {
+                        ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "auth_fail_inline" }, { "error", "Contraseña o PIN incorrecto." } }));
+                    }
+                    else
+                    {
+                        ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "auth_fail" }, { "error", "Contraseña o PIN incorrecto." } }));
+                    }
+                }
+                return;
+            }
+
+            if (type == "request_consent")
+            {
+                string reqId = "req_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                ws.RequestId = reqId;
+                ws.ClientName = data.ContainsKey("clientName") && data["clientName"] != null ? data["clientName"].ToString() : "Laptop Remota";
+                ws.ClientDeviceId = data.ContainsKey("clientDeviceId") && data["clientDeviceId"] != null ? data["clientDeviceId"].ToString() : "ANYPC-REMOTE";
+                ws.PermissionProfile = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
+
+                var cr = new ConsentReq { RequestId = reqId, Client = ws, CreatedAtMs = UnixTimeMs() };
+                cr.TimeoutTimer = new System.Threading.Timer(_ =>
+                {
+                    ConsentReq removed;
+                    if (pendingConsents.TryRemove(reqId, out removed))
+                    {
+                        ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "consent_timeout" }, { "error", "El anfitrión no respondió a la solicitud." } }));
+                        BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "incoming_request_expired" }, { "requestId", reqId } });
+                    }
+                }, null, 35000, Timeout.Infinite);
+                pendingConsents[reqId] = cr;
+
+                bool hasMonitor = clients.Values.Any(c => c.IsHostMonitor);
+                BroadcastToHostMonitors(new Dictionary<string, object>
+                {
+                    { "type", "incoming_request" },
+                    { "requestId", reqId },
+                    { "clientName", ws.ClientName },
+                    { "clientDeviceId", ws.ClientDeviceId },
+                    { "clientIp", ws.Ip },
+                    { "profile", ws.PermissionProfile },
+                    { "timeoutSec", 35 }
+                });
+                if (!hasMonitor && OnWakeHostUiRequested != null)
+                {
+                    OnWakeHostUiRequested(ws.ClientName, ws.ClientDeviceId);
+                }
+                ws.SendText(json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "waiting_for_host" },
+                    { "requestId", reqId },
+                    { "hasMasterPassword", !string.IsNullOrEmpty(passwordHash) },
+                    { "deviceId", deviceId },
+                    { "deviceName", deviceName }
+                }));
+                return;
+            }
+
+            if (type == "respond_consent" && ws.IsLocal && ws.IsHostMonitor)
+            {
+                string reqId = data.ContainsKey("requestId") ? data["requestId"].ToString() : "";
+                ConsentReq cr;
+                if (!pendingConsents.TryRemove(reqId, out cr)) return;
+                try { cr.TimeoutTimer.Dispose(); } catch { }
+
+                bool accepted = (data.ContainsKey("action") && data["action"].ToString() == "accept") ||
+                                (data.ContainsKey("accept") && Convert.ToBoolean(data["accept"]));
+                if (accepted)
+                {
+                    cr.Client.IsAuthenticated = true;
+                    Size scConsent = GetScreenBounds();
+                    cr.Client.SendText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "auth_ok" },
+                        { "deviceId", deviceId },
+                        { "deviceName", deviceName },
+                        { "screen", new Dictionary<string, int> { { "width", scConsent.Width }, { "height", scConsent.Height } } },
+                        { "profile", cr.Client.PermissionProfile }
+                    }));
+
+                    BroadcastToHostMonitors(new Dictionary<string, object>
+                    {
+                        { "type", "active_session_started" },
+                        { "clientName", cr.Client.ClientName },
+                        { "visitorName", cr.Client.ClientName },
+                        { "clientDeviceId", cr.Client.ClientDeviceId },
+                        { "visitorId", cr.Client.ClientDeviceId },
+                        { "clientIp", cr.Client.Ip },
+                        { "visitorIp", cr.Client.Ip },
+                        { "profile", cr.Client.PermissionProfile }
+                    });
+                }
+                else
+                {
+                    cr.Client.SendText(json.Serialize(new Dictionary<string, object> { { "type", "auth_fail" }, { "error", "El anfitrión rechazó la solicitud." } }));
+                }
+                return;
+            }
+
+            if (type == "terminate_sessions" && ws.IsLocal)
+            {
+                foreach (var c in clients.Values)
+                {
+                    if (c.Id != ws.Id && c.IsAuthenticated)
+                    {
+                        c.IsAuthenticated = false;
+                        c.SendText(json.Serialize(new Dictionary<string, object> { { "type", "session_terminated" }, { "error", "El anfitrión ha finalizado la sesión." } }));
+                    }
+                }
+                return;
+            }
+
+            if (type == "chat_message")
+            {
+                string msgStr = json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "chat_message" },
+                    { "sender", data.ContainsKey("sender") ? data["sender"].ToString() : "Usuario" },
+                    { "text", data.ContainsKey("text") ? data["text"].ToString() : "" },
+                    { "time", DateTime.Now.ToString("HH:mm") }
+                });
+                foreach (var c in clients.Values)
+                {
+                    if (c.Id != ws.Id && (c.IsHostMonitor || c.IsAuthenticated)) c.SendText(msgStr);
+                }
+                return;
+            }
+
+            if (type == "update_permissions" && ws.IsLocal && ws.IsHostMonitor)
+            {
+                var perms = data.ContainsKey("permissions") && data["permissions"] is Dictionary<string, object>
+                    ? (Dictionary<string, object>)data["permissions"]
+                    : new Dictionary<string, object>();
+                string prof = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
+                foreach (var c in clients.Values)
+                {
+                    if (c.IsAuthenticated && !c.IsHostMonitor)
+                    {
+                        c.PermissionProfile = prof;
+                        if (perms.ContainsKey("input")) c.AllowInput = Convert.ToBoolean(perms["input"]);
+                        if (perms.ContainsKey("clipboard")) c.AllowClipboard = Convert.ToBoolean(perms["clipboard"]);
+                        if (perms.ContainsKey("files")) c.AllowFiles = Convert.ToBoolean(perms["files"]);
+                        if (perms.ContainsKey("shortcuts")) c.AllowShortcuts = Convert.ToBoolean(perms["shortcuts"]);
+                        if (perms.ContainsKey("display")) c.AllowDisplay = Convert.ToBoolean(perms["display"]);
+                        c.SendText(json.Serialize(new Dictionary<string, object>
+                        {
+                            { "type", "permissions_updated" },
+                            { "profile", c.PermissionProfile },
+                            { "permissions", new Dictionary<string, bool>
+                                {
+                                    { "input", c.AllowInput },
+                                    { "clipboard", c.AllowClipboard },
+                                    { "files", c.AllowFiles },
+                                    { "shortcuts", c.AllowShortcuts },
+                                    { "display", c.AllowDisplay }
+                                }
+                            }
+                        }));
+                    }
+                }
+                return;
+            }
+
+            if (type == "file_transfer")
+            {
+                if (!ws.IsHostMonitor && (!ws.IsAuthenticated || !ws.AllowFiles))
+                {
+                    ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "file_transfer_blocked" }, { "error", "El anfitrión ha desactivado la transferencia de archivos." } }));
+                    return;
+                }
+                string fileMsg = json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "file_transfer" },
+                    { "sender", data.ContainsKey("sender") ? data["sender"].ToString() : "Usuario" },
+                    { "fileName", data.ContainsKey("fileName") ? data["fileName"].ToString() : "archivo" },
+                    { "fileSize", data.ContainsKey("fileSize") ? data["fileSize"] : 0 },
+                    { "dataUrl", data.ContainsKey("dataUrl") ? data["dataUrl"].ToString() : "" },
+                    { "time", DateTime.Now.ToString("HH:mm") }
+                });
+                foreach (var c in clients.Values)
+                {
+                    if (c.Id != ws.Id && (c.IsHostMonitor || c.IsAuthenticated)) c.SendText(fileMsg);
+                }
+                return;
+            }
+
+            if (type == "ping")
+            {
+                ws.SendText(json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "pong" },
+                    { "clientTime", data.ContainsKey("clientTime") ? data["clientTime"] : 0 }
+                }));
+                return;
+            }
+
+            if (!ws.IsAuthenticated) return;
+
+            if (type == "text" && data.ContainsKey("text"))
+            {
+                if (!ws.AllowClipboard) return;
+                try { SendKeys.SendWait(data["text"].ToString()); } catch { }
+                return;
+            }
+            else if (type == "shortcut")
+            {
+                if (!ws.AllowShortcuts) return;
+                string sc = (data.ContainsKey("action") ? data["action"].ToString() : (data.ContainsKey("name") ? data["name"].ToString() : "")).ToLowerInvariant();
+                if (sc == "lock") LockWorkStation();
+                else if (sc == "taskmgr") SendKeyCombo(0x11, 0x10, 0x1B);
+                else if (sc == "desktop") SendKeyCombo(0x5B, 0x44);
+                else if (sc == "alttab") SendKeyCombo(0x12, 0x09);
+                else if (sc == "esc") SendKeyCombo(0x1B);
+                return;
+            }
+            else if (type == "set_quality" && data.ContainsKey("quality"))
+            {
+                currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
+                return;
+            }
+            else if (type == "settings")
+            {
+                if (data.ContainsKey("quality")) currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
+                if (data.ContainsKey("fps")) targetFps = Math.Max(5, Math.Min(60, Convert.ToInt32(data["fps"])));
+                return;
+            }
+
+            if (ws.PermissionProfile == "view_only" || !ws.AllowInput) return;
+
+            if (type == "move" || type == "mouse_move")
+            {
+                SetCursorPos(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
+            }
+            else if (type == "mouse")
+            {
+                if (data.ContainsKey("x") && data.ContainsKey("y"))
+                    SetCursorPos(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
+                int btn = data.ContainsKey("btn") ? Convert.ToInt32(data["btn"]) : 0;
+                string act = data.ContainsKey("action") ? data["action"].ToString() : "";
+                if (act == "down")
+                {
+                    if (btn == 0) SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
+                    else if (btn == 2) SendMouseFlags(MOUSEEVENTF_RIGHTDOWN);
+                    else if (btn == 1) SendMouseFlags(MOUSEEVENTF_MIDDLEDOWN);
+                }
+                else if (act == "up")
+                {
+                    if (btn == 0) SendMouseFlags(MOUSEEVENTF_LEFTUP);
+                    else if (btn == 2) SendMouseFlags(MOUSEEVENTF_RIGHTUP);
+                    else if (btn == 1) SendMouseFlags(MOUSEEVENTF_MIDDLEUP);
+                }
+                else if (act == "dblclick")
+                {
+                    SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
+                    SendMouseFlags(MOUSEEVENTF_LEFTUP);
+                    Thread.Sleep(25);
+                    SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
+                    SendMouseFlags(MOUSEEVENTF_LEFTUP);
+                }
+            }
+            else if (type == "wheel")
+            {
+                int dy = data.ContainsKey("deltaY") ? Convert.ToInt32(data["deltaY"]) : 0;
+                int winDelta = dy > 0 ? -120 : (dy < 0 ? 120 : 0);
+                if (winDelta != 0) SendMouseFlags(MOUSEEVENTF_WHEEL, winDelta);
+            }
+            else if (type == "key")
+            {
+                ushort vk = Convert.ToUInt16(data["vk"]);
+                string act = data.ContainsKey("action") ? data["action"].ToString() : "";
+                SendKey(vk, act == "up");
+            }
+        }
+    }
+}

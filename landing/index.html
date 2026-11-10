@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AnyPC Enterprise — Escritorio Remoto Rápido, Privado y Ligero</title>
-  <meta name="description" content="Descarga AnyPC Enterprise v3.3.6. Escritorio remoto de ultra baja latencia (60 FPS), cliente web sin instalación obligatoria, cifrado PBKDF2 y portable en solo 80 KB.">
+  <meta name="description" content="Descarga AnyPC Enterprise v3.4.0. Escritorio remoto de ultra baja latencia (60 FPS), App Móvil PWA, cifrado PBKDF2 y portable en solo 85 KB.">
   <meta name="keywords" content="escritorio remoto, anydesk alternativa, remote desktop, anypc, control remoto windows, portable remote desktop">
   <meta name="author" content="AnyPC Enterprise">
   <meta name="theme-color" content="#070a12">
@@ -40,7 +40,7 @@
         <img src="app-icon.png" alt="AnyPC Logo" class="brand-logo" width="38" height="38">
         <div class="brand-meta">
           <span class="brand-title">AnyPC</span>
-          <span class="brand-tag">v3.3.6 Enterprise</span>
+          <span class="brand-tag">v3.4.0 Enterprise</span>
         </div>
       </a>
 
@@ -53,7 +53,10 @@
       </nav>
 
       <div class="nav-cta-group" style="display:flex; gap:8px;">
-        <a href="downloads/AnyPC.exe?v=3.3.6" class="btn-nav-download" download title="Descargar Ejecutable Directo AnyPC.exe">
+        <a href="app/index.html" class="btn-nav-download" style="background:rgba(16,185,129,0.16);border-color:rgba(16,185,129,0.45);color:#34d399;" title="Abrir App Móvil / Web Client">
+          <span>📱 Abrir App Móvil / Web</span>
+        </a>
+        <a href="downloads/AnyPC.exe?v=3.4.0" class="btn-nav-download" download title="Descargar Ejecutable Directo AnyPC.exe">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="7 10 12 15 17 10"></polyline>
@@ -61,7 +64,7 @@
           </svg>
           <span>Descargar AnyPC.exe</span>
         </a>
-        <a href="downloads/anypc-laptop.zip?v=3.3.6" class="btn-nav-download" download title="Descargar AnyPC Portable (.ZIP con solo AnyPC.exe)">
+        <a href="downloads/anypc-laptop.zip?v=3.4.0" class="btn-nav-download" download title="Descargar AnyPC Portable (.ZIP con solo AnyPC.exe)">
           <span>.ZIP</span>
         </a>
       </div>
@@ -76,8 +79,8 @@
         <div class="hero-badge-wrap">
           <div class="hero-badge">
             <span class="pulsing-dot"></span>
-            <span>Versión v3.3.6 Oficialmente Disponible</span>
-            <span class="badge-pill">Portable 80 KB</span>
+            <span>Versión v3.4.0 Oficialmente Disponible</span>
+            <span class="badge-pill">Portable 85 KB + App Móvil</span>
           </div>
         </div>
 
@@ -93,7 +96,7 @@
 
         <!-- CTA Buttons -->
         <div class="hero-actions">
-          <a href="downloads/anypc-laptop.zip?v=3.3.6" class="btn-primary-hero" download id="heroDownloadBtn">
+          <a href="downloads/anypc-laptop.zip?v=3.4.0" class="btn-primary-hero" download id="heroDownloadBtn">
             <div class="btn-icon-box">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -102,17 +105,13 @@
               </svg>
             </div>
             <div class="btn-label-group">
-              <span class="btn-main-label">Descargar AnyPC Portable (v3.3.6)</span>
-              <span class="btn-sub-label">Windows 64-bit • Con Instalador ⚡ + Cloud + Wi-Fi</span>
+              <span class="btn-main-label">Descargar AnyPC Portable (v3.4.0)</span>
+              <span class="btn-sub-label">Windows 64-bit • Con Instalador ⚡ + 2do Plano + Clave Guardada</span>
             </div>
           </a>
 
-          <a href="#how-it-works" class="btn-secondary-hero">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="10"></circle>
-              <polygon points="10 8 16 12 10 16 10 8"></polygon>
-            </svg>
-            <span>Ver Modo de Uso</span>
+          <a href="app/index.html" class="btn-secondary-hero" style="border-color:rgba(16,185,129,0.5);color:#34d399;">
+            <span>📱 Abrir App para Celular / Web</span>
           </a>
         </div>
 
@@ -140,7 +139,7 @@
         <div class="sha-verify-card">
           <div class="sha-info">
             <span class="sha-tag">SHA-256 VERIFICADO:</span>
-            <code class="sha-code" id="shaCode">64F487933E4F2760E02F7660D2277D70983AA668C3A1A104C424E58AA9DBA6E1</code>
+            <code class="sha-code" id="shaCode">3BA3FC02FB512780B3A80453292102E7AB34A56DD2D85D06F524F4F4DD214795</code>
           </div>
           <button type="button" class="btn-copy-sha" id="btnCopySha" title="Copiar Hash SHA-256">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
@@ -162,7 +161,7 @@
               </div>
               <div class="window-title-bar">
                 <span class="window-status-pill">● En línea</span>
-                <span>AnyPC Enterprise v3.3.6 — Panel de Control</span>
+                <span>AnyPC Enterprise v3.4.0 — Panel de Control</span>
               </div>
               <div class="window-actions">
                 <span class="fps-badge">60 FPS</span>
@@ -491,7 +490,7 @@
         <p class="final-cta-desc">Descarga AnyPC Portable ahora o comparte el enlace directo con tu equipo.</p>
         
         <div class="hero-actions justify-center">
-          <a href="downloads/anypc-laptop.zip?v=3.3.6" class="btn-primary-hero" download>
+          <a href="downloads/anypc-laptop.zip?v=3.4.0" class="btn-primary-hero" download>
             <div class="btn-icon-box">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -500,8 +499,8 @@
               </svg>
             </div>
             <div class="btn-label-group">
-              <span class="btn-main-label">Descargar AnyPC Portable (v3.3.6)</span>
-              <span class="btn-sub-label">80 KB • Compatible con Windows 7, 8, 10 y 11</span>
+              <span class="btn-main-label">Descargar AnyPC Portable (v3.4.0)</span>
+              <span class="btn-sub-label">85 KB • Compatible con Windows 7, 8, 10 y 11</span>
             </div>
           </a>
         </div>
@@ -522,9 +521,10 @@
 
       <div class="footer-links">
         <div class="footer-col">
-          <span class="footer-heading">Descargas</span>
-          <a href="downloads/anypc-laptop.zip?v=3.3.6" download>AnyPC Portable (.zip)</a>
-          <a href="downloads/AnyPC.exe?v=3.3.6" download>Ejecutable AnyPC (.exe)</a>
+          <span class="footer-heading">Descargas y Apps</span>
+          <a href="downloads/anypc-laptop.zip?v=3.4.0" download>AnyPC Portable (.zip)</a>
+          <a href="downloads/AnyPC.exe?v=3.4.0" download>Ejecutable AnyPC (.exe)</a>
+          <a href="app/index.html">App Móvil / Cliente Web</a>
         </div>
 
         <div class="footer-col">

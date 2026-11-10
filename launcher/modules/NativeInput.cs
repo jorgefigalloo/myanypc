@@ -1,0 +1,209 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace AnyPCApp
+{
+    static partial class NativeServer
+    {
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int X, int Y);
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+        [DllImport("user32.dll")] static extern bool LockWorkStation();
+
+        const uint INPUT_MOUSE = 0;
+        const uint INPUT_KEYBOARD = 1;
+        const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+        const uint MOUSEEVENTF_LEFTUP = 0x0004;
+        const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+        const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+        const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
+        const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
+        const uint MOUSEEVENTF_WHEEL = 0x0800;
+        const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+        const uint KEYEVENTF_KEYUP = 0x0002;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MOUSEINPUT
+        {
+            public int dx;
+            public int dy;
+            public uint mouseData;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT
+        {
+            public ushort wVk;
+            public ushort wScan;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct HARDWAREINPUT
+        {
+            public uint uMsg;
+            public ushort wParamL;
+            public ushort wParamH;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        struct INPUT_UNION
+        {
+            [FieldOffset(0)] public MOUSEINPUT mi;
+            [FieldOffset(0)] public KEYBDINPUT ki;
+            [FieldOffset(0)] public HARDWAREINPUT hi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUT
+        {
+            public uint type;
+            public INPUT_UNION U;
+        }
+
+        static void SendMouseFlags(uint flags, int wheelDelta = 0)
+        {
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].U.mi.dwFlags = flags;
+            inp[0].U.mi.mouseData = unchecked((uint)wheelDelta);
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        static void SendKey(ushort vk, bool keyUp)
+        {
+            bool isExt = (vk >= 0x21 && vk <= 0x2E) || vk == 0x5B || vk == 0x5C || vk == 0x5D || vk == 0x6F || vk == 0xA3 || vk == 0xA5;
+            uint flags = (keyUp ? KEYEVENTF_KEYUP : 0u) | (isExt ? KEYEVENTF_EXTENDEDKEY : 0u);
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_KEYBOARD;
+            inp[0].U.ki.wVk = vk;
+            inp[0].U.ki.dwFlags = flags;
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        static void SendKeyCombo(params ushort[] vks)
+        {
+            foreach (ushort vk in vks) SendKey(vk, false);
+            Thread.Sleep(25);
+            for (int i = vks.Length - 1; i >= 0; i--) SendKey(vks[i], true);
+        }
+
+        static Size GetScreenBounds()
+        {
+            try
+            {
+                Rectangle b = Screen.PrimaryScreen.Bounds;
+                return new Size(b.Width, b.Height);
+            }
+            catch
+            {
+                return new Size(1366, 768);
+            }
+        }
+
+        static Bitmap reusableScreenBmp = null;
+        static Graphics reusableScreenGfx = null;
+        static Bitmap reusableScaledBmp = null;
+        static Graphics reusableScaledGfx = null;
+        static int cachedW = 0, cachedH = 0, cachedOutW = 0, cachedOutH = 0;
+        static readonly MemoryStream reusableMs = new MemoryStream(131072);
+        static readonly EncoderParameters reusableEp = new EncoderParameters(1);
+
+        static void CaptureLoop()
+        {
+            while (!isStopping)
+            {
+                int delay = Math.Max(15, 1000 / Math.Max(5, Math.Min(60, targetFps)));
+                try
+                {
+                    var authed = clients.Values.Where(c => c.IsAuthenticated && c.AllowDisplay && c.IsSendingFrame == 0).ToList();
+                    if (authed.Count > 0)
+                    {
+                        byte[] jpeg = CaptureScreenJpeg(currentQuality);
+                        if (jpeg != null && jpeg.Length > 0)
+                        {
+                            byte[] frame = new byte[9 + jpeg.Length];
+                            frame[0] = 0x01;
+                            byte[] tsBytes = BitConverter.GetBytes(UnixTimeMs());
+                            Buffer.BlockCopy(tsBytes, 0, frame, 1, 8);
+                            Buffer.BlockCopy(jpeg, 0, frame, 9, jpeg.Length);
+
+                            foreach (var c in authed) c.SendBinary(frame);
+                        }
+                    }
+                }
+                catch { }
+                Thread.Sleep(delay);
+            }
+        }
+
+        static byte[] CaptureScreenJpeg(int quality)
+        {
+            Size sc = GetScreenBounds();
+            int w = sc.Width;
+            int h = sc.Height;
+            if (w <= 0 || h <= 0) return null;
+
+            int maxW = quality >= 80 ? w : 1280;
+            int outW = w > maxW ? maxW : w;
+            int outH = w > maxW ? (int)Math.Round((double)h * maxW / w) : h;
+
+            try
+            {
+                if (reusableScreenBmp == null || cachedW != w || cachedH != h)
+                {
+                    if (reusableScreenGfx != null) reusableScreenGfx.Dispose();
+                    if (reusableScreenBmp != null) reusableScreenBmp.Dispose();
+                    reusableScreenBmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+                    reusableScreenGfx = Graphics.FromImage(reusableScreenBmp);
+                    cachedW = w;
+                    cachedH = h;
+                }
+
+                reusableScreenGfx.CopyFromScreen(0, 0, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+
+                Bitmap targetBmp = reusableScreenBmp;
+                if (outW != w || outH != h)
+                {
+                    if (reusableScaledBmp == null || cachedOutW != outW || cachedOutH != outH)
+                    {
+                        if (reusableScaledGfx != null) reusableScaledGfx.Dispose();
+                        if (reusableScaledBmp != null) reusableScaledBmp.Dispose();
+                        reusableScaledBmp = new Bitmap(outW, outH, PixelFormat.Format24bppRgb);
+                        reusableScaledGfx = Graphics.FromImage(reusableScaledBmp);
+                        reusableScaledGfx.CompositingMode = CompositingMode.SourceCopy;
+                        reusableScaledGfx.CompositingQuality = CompositingQuality.HighSpeed;
+                        reusableScaledGfx.InterpolationMode = InterpolationMode.Bilinear;
+                        reusableScaledGfx.SmoothingMode = SmoothingMode.None;
+                        reusableScaledGfx.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+                        cachedOutW = outW;
+                        cachedOutH = outH;
+                    }
+                    reusableScaledGfx.DrawImage(reusableScreenBmp, 0, 0, outW, outH);
+                    targetBmp = reusableScaledBmp;
+                }
+
+                reusableMs.Position = 0;
+                reusableMs.SetLength(0);
+                reusableEp.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+                targetBmp.Save(reusableMs, jpegEncoder, reusableEp);
+                return reusableMs.ToArray();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+}

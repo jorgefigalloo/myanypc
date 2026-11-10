@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AnyPC Enterprise v3.4.0 - Control Remoto Web y Móvil</title>
+  <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#070a12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="style.css?v=3.4.0">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%233b82f6'><rect x='2' y='3' width='20' height='14' rx='2'/><path d='M8 21h8m-4-4v4'/></svg>">
+</head>
+<body class="theme-aurora">
+
+  <!-- ================= TOP NAVBAR ================= -->
+  <nav class="any-navbar">
+    <div class="nav-brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+          <line x1="8" y1="21" x2="16" y2="21"></line>
+          <line x1="12" y1="17" x2="12" y2="21"></line>
+          <circle cx="12" cy="10" r="3" fill="#3b82f6"></circle>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">AnyPC</span>
+        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.4.0 Enterprise</span>
+      </div>
+    </div>
+
+    <div class="nav-status">
+      <span class="status-indicator-dot online"></span>
+      <span class="status-indicator-text" id="globalStatusText">Listo para conectarse</span>
+    </div>
+
+    <div class="nav-actions">
+      <button type="button" id="btnInstallMobilePwa" class="nav-btn hidden" title="Instalar App AnyPC en tu Celular (Android / iPhone)" style="border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.16); color: #60a5fa;"><span>📱 Instalar App Celular</span></button>
+      <button type="button" id="btnThemeSwitcher" class="nav-btn" title="Cambiar Estilo Visual (Aurora Cyber / Ejecutivo Claro / Obsidian)"><span id="lblThemeSwitcher">🎨 Estilo: Aurora</span></button>
+      <button type="button" id="btnInstallAnyPC" class="nav-btn" title="Instalar acceso directo en Escritorio y Menú Inicio (Estilo AnyDesk)" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v13"></path><polyline points="7 10 12 15 17 10"></polyline><rect x="3" y="17" width="18" height="4" rx="1"></rect></svg><span id="lblInstallAnyPC">⚡ Instalar AnyPC</span></button>
+      <a href="/AnyPC.exe" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>📦 Descargar para otra Laptop</span>
+      </a>
+      <button type="button" id="btnNavKeySettings" class="nav-btn" title="Seguridad y Claves">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <span>Seguridad</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ================= HOST ACTIVE SESSION BANNER ================= -->
+  <aside id="hostActiveBanner" class="host-active-banner hidden">
+    <div class="banner-content">
+      <span class="pulse-ring"></span>
+      <div class="banner-info">
+        <span class="banner-title">🔴 SESIÓN REMOTA EN CURSO</span>
+        <span class="banner-desc" id="hostActiveDesc">Un usuario está conectado a tu pantalla</span>
+      </div>
+      <button type="button" id="btnHostToggleSessionPanel" class="nav-btn" style="background:rgba(255,255,255,0.15); color:#fff; border-color:rgba(255,255,255,0.3);">⚙️ Permisos y Chat</button>
+      <button type="button" id="btnHostTerminateSession" class="btn-terminate-session">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="15" y1="9" x2="9" y2="15"></line>
+          <line x1="9" y1="9" x2="15" y2="15"></line>
+        </svg>
+        <span>🛑 Expulsar / Desconectar</span>
+      </button>
+    </div>
+  </aside>
+
+  
+  <!-- ================= ANYPC CYBER-GLASS HOST COMMAND CENTER ================= -->
+  <div id="anydeskHostSessionModal" class="hsw-floating-window hidden">
+    <div class="hsw-card animate-pop">
+      <!-- Top Cyber-Glass Header -->
+      <div class="hsw-titlebar">
+        <div class="hsw-title-left">
+          <span class="hsw-cyber-dot"></span>
+          <span class="hsw-logo-badge">🛡️ Centro de Control AnyPC</span>
+          <span class="hsw-session-target-id hidden" id="hswHeaderId">ANYPC</span>
+        </div>
+        <div class="hsw-win-actions">
+          <span class="hsw-clock-pill" title="Duración de la sesión en vivo">⏱️ <span id="hswDurationClock">00:00:00</span></span>
+          <button type="button" id="btnHswMinimize" class="hsw-win-btn" title="Minimizar panel">—</button>
+        </div>
+      </div>
+
+      <!-- Visitor Identity & Quick Disconnect Banner -->
+      <div class="hsw-visitor-banner">
+        <div class="hsw-holo-avatar">💻</div>
+        <div class="hsw-avatar-meta">
+          <div class="hsw-client-title" id="hswClientName">Laptop Remota</div>
+          <div class="hsw-client-sub-row">
+            <span class="hsw-client-sub" id="hswClientId">ANYPC-000-000</span>
+            <span class="hsw-tls-tag" title="Sesión cifrada punto a punto">🔒 Cifrado</span>
+          </div>
+        </div>
+        <button type="button" id="btnHswFinalizar" class="hsw-btn-finalizar" title="Cerrar inmediatamente la sesión remota">
+          🛑 Desconectar
+        </button>
+      </div>
+
+      <!-- Live Permission Matrix (2-Column Labeled Toggle Switches) -->
+      <div class="hsw-perms-card">
+        <div class="hsw-perms-header">
+          <select id="hswProfileSelect" class="hsw-profile-select">
+            <option value="full">🎮 Modo: Control Total</option>
+            <option value="view_only">👁️ Modo: Solo Lectura</option>
+          </select>
+          <div class="hsw-profile-pill hidden" id="hswProfilePill">Control Total</div>
+          <span id="hswPermStatusHint" class="hsw-perm-status-pill">✔ 5/5 activos</span>
+        </div>
+
+        <div class="hsw-perm-grid">
+          <button type="button" id="permBtnInput" class="hsw-picon active" title="Activar o bloquear Ratón y Teclado del visitante">
+            <span class="p-ico">🖱️</span>
+            <span class="p-txt">Ratón y Teclado</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnClipboard" class="hsw-picon active" title="Activar o bloquear Portapapeles y Texto">
+            <span class="p-ico">📋</span>
+            <span class="p-txt">Portapapeles</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnFiles" class="hsw-picon active" title="Activar o bloquear Transferencia de Archivos">
+            <span class="p-ico">📁</span>
+            <span class="p-txt">Archivos</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnShortcuts" class="hsw-picon active" title="Activar o bloquear Atajos de Windows">
+            <span class="p-ico">🛡️</span>
+            <span class="p-txt">Atajos Win</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnDisplay" class="hsw-picon hsw-picon-wide active" title="Pausar o reanudar la transmisión de tu pantalla por privacidad">
+            <span class="p-ico">👁️</span>
+            <span class="p-txt">Compartir Pantalla (Clic para Modo Privacidad)</span>
+            <span class="p-dot"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3-Pill Segmented Navigation Bar -->
+      <div class="hsw-tabs-bar">
+        <button type="button" class="hsw-tab-item active" id="tabHswChat">💬 Chat en Vivo</button>
+        <button type="button" class="hsw-tab-item" id="tabHswTransfer">📂 Archivos</button>
+        <button type="button" class="hsw-tab-item" id="tabHswLog">📜 Bitácora</button>
+      </div>
+
+      <!-- Tab Content Area -->
+      <div class="hsw-tab-body">
+        <!-- Tab 1: Live Chat -->
+        <div id="hswChatPane" class="hsw-chat-pane">
+          <div class="hsw-chat-box" id="hswChatStream">
+            <div class="hsw-chat-empty">Escribe un mensaje para conversar en tiempo real con el equipo conectado...</div>
+          </div>
+          <div class="hsw-chat-input-row">
+            <input type="text" id="hswChatMsgInput" placeholder="Escribe un mensaje..." autocomplete="off">
+            <button type="button" id="btnHswSendChatMsg" class="hsw-btn-send" title="Enviar mensaje">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 2: File Transfer -->
+        <div id="hswTransferPane" class="hsw-transfer-pane hidden">
+          <div class="hsw-transfer-actions">
+            <input type="file" id="hswFileInput" class="hidden">
+            <button type="button" id="btnHswSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem;">📤 Enviar Archivo a la otra PC</button>
+          </div>
+          <div id="hswFileList" class="hsw-file-list">
+            <div class="hsw-chat-empty">Aún no se han transferido archivos en esta sesión.</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Session Event Log -->
+        <div id="hswLogPane" class="hsw-events-stream hidden">
+          <div id="hswHistoryList">
+            <div class="hsw-ev-entry">
+              <span class="hsw-ev-ico">⌛</span>
+              <span class="hsw-ev-txt">Solicitud de acceso recibida</span>
+              <span class="hsw-ev-stamp" id="hswEvReqTime">18:51</span>
+            </div>
+            <div class="hsw-ev-entry">
+              <span class="hsw-ev-ico green">✔</span>
+              <span class="hsw-ev-txt">Túnel remoto establecido</span>
+              <span class="hsw-ev-stamp" id="hswEvStartTime">18:54</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MAIN ANYDESK-STYLE DASHBOARD ================= -->
+
+  <main id="authPortal" class="portal-container">
+    <div class="glow-orb orb-1"></div>
+    <div class="glow-orb orb-2"></div>
+
+    <div class="anydesk-dashboard">
+
+      <!-- ================= CARD 1: ESTE PUESTO DE TRABAJO ================= -->
+      <section class="desk-card this-desk-card">
+        <div class="card-header">
+          <div class="header-icon-box blue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+              <line x1="8" y1="21" x2="16" y2="21"></line>
+              <line x1="12" y1="17" x2="12" y2="21"></line>
+            </svg>
+          </div>
+          <div class="header-titles">
+            <h2>Este Puesto de Trabajo</h2>
+            <p>Comparte este código para que se conecten a esta PC</p>
+          </div>
+        </div>
+
+        <div class="device-code-box">
+          <span class="code-label">TU CÓDIGO DE ACCESO:</span>
+          <div class="code-number-row">
+            <span class="code-digits" id="hostDeviceId">ANYPC-508-376</span>
+            <button type="button" id="btnCopyId" class="btn-copy-code" title="Copiar código">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span id="copyIdText">Copiar</span>
+            </button>
+          </div>
+          <div class="code-actions-row">
+            <button type="button" id="btnShareLink" class="btn-share-link">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+              <span>Copiar Enlace de Acceso Público</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Host Specs / Access Info -->
+        <div class="desk-meta-list">
+          <div class="meta-item">
+            <span class="meta-label">Dispositivo:</span>
+            <span class="meta-val" id="hostNameVal">DESKTOP-37BDKT7</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Resolución:</span>
+            <span class="meta-val" id="hostResVal">1366 x 768 px</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Modo de Acceso:</span>
+            <span class="meta-val text-green" id="accessSecurityVal">🛡️ Confirmación en Pantalla</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Acceso No Presencial:</span>
+            <span class="meta-val text-muted" id="unattendedAccessVal">⚪ Sin clave (Desactivado)</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Segundo Plano (Windows):</span>
+            <span class="meta-val text-muted" id="autostartCardVal">⚪ Manual (Clic en Instalar)</span>
+          </div>
+        </div>
+        <div class="desk-card-footer">
+          <button type="button" id="btnOpenKeyModalCard" class="btn-secondary-link">⚙️ Configurar Clave de Acceso No Presencial</button>
+        </div>
+      </section>
+
+      <!-- ================= CARD 2: OTRO PUESTO DE TRABAJO ================= -->
+      <section class="desk-card other-desk-card">
+        <div class="card-header">
+          <div class="header-icon-box green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+              <line x1="2" y1="20" x2="22" y2="20"></line>
+            </svg>
+          </div>
+          <div class="header-titles">
+            <h2>Otro Puesto de Trabajo</h2>
+            <p>Conéctate a otra PC, laptop o a este mismo equipo</p>
+          </div>
+        </div>
+
+        <form id="connectForm" class="connect-form" onsubmit="return false;">
+          <!-- Target ID or URL -->
+          <div class="form-group">
+            <label for="remoteTargetInput" class="field-label">Código o Enlace de la PC Remota:</label>
+            <div class="input-with-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="2" y1="12" x2="22" y2="12"></line>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+              </svg>
+              <input 
+                type="text" 
+                id="remoteTargetInput" 
+                placeholder="ANYPC-508-376 o https://laptop.trycloudflare.com" 
+                autocomplete="off"
+              >
+            </div>
+            <span class="field-hint">Ingresa el código que aparece en la pantalla de la otra Laptop (ej: <strong>ANYPC-870-997</strong>)</span>
+            <div id="savedPwdBadgeRow" class="hidden" style="margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span id="savedPwdBadgeText" style="font-size: 0.82rem; color: #34d399; font-weight: 600;">🔑 Contraseña guardada para este equipo (Conexión directa)</span>
+              <button type="button" id="btnClearSavedPwd" style="background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.35); color: #fca5a5; border-radius: 6px; padding: 3px 8px; font-size: 0.76rem; cursor: pointer;">Cambiar / Olvidar</button>
+            </div>
+            <div id="smartPeerSuggestions" class="smart-peer-suggestions hidden" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;"></div>
+          </div>
+
+          <!-- Optional Unattended Password Toggle (AnyDesk style) -->
+          <div class="form-group unattended-pwd-group">
+            <button type="button" id="btnToggleUnattended" class="btn-link-toggle">
+              <span class="toggle-icon">🔒</span>
+              <span class="toggle-text">¿Ingresar con clave de acceso no presencial? (Opcional)</span>
+              <span class="toggle-arrow" id="toggleArrow">▾</span>
+            </button>
+            <div id="unattendedPwdContainer" class="unattended-pwd-container hidden">
+              <div class="input-with-icon" style="margin-top: 8px;">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+                <input 
+                  type="password" 
+                  id="pinInput" 
+                  placeholder="Escribe la clave configurada en la otra PC" 
+                  autocomplete="off"
+                >
+                <button type="button" id="btnTogglePin" class="btn-addon-eye" title="Mostrar/Ocultar clave">
+                  <svg id="eyeIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; margin-top:8px; font-size:0.84rem; color:#cbd5e1; cursor:pointer;">
+                <input type="checkbox" id="rememberPwdMainChk" checked style="width:16px; height:16px; accent-color:#10b981; cursor:pointer;">
+                <span>Recordar contraseña para este equipo</span>
+              </label>
+              <span class="field-hint" style="margin-top: 6px; font-size: 0.78rem;">
+                Si la otra PC no tiene clave configurada, déjalo vacío y pulsa <strong>Conectar</strong> para solicitar confirmación o ingresar la clave en la siguiente ventana.
+              </span>
+            </div>
+          </div>
+
+          <!-- Session Mode (Full Control vs View Only) -->
+          <div class="form-group">
+            <span class="field-label">Permisos de la sesión:</span>
+            <div class="profile-chips">
+              <label class="profile-chip">
+                <input type="radio" name="permProfile" value="full" checked>
+                <span class="chip-box">
+                  <strong>🎮 Control Total</strong>
+                  <small>Ratón, teclado y pantalla</small>
+                </span>
+              </label>
+              <label class="profile-chip">
+                <input type="radio" name="permProfile" value="view_only">
+                <span class="chip-box">
+                  <strong>👁️ Solo Ver</strong>
+                  <small>Solo ver la pantalla</small>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div id="authErrorMsg" class="auth-error-msg hidden"></div>
+
+          <!-- Main Actions -->
+          <div class="connect-actions-grid" style="grid-template-columns: 1fr;">
+            <button type="button" id="btnConnect" class="btn-primary-connect" style="width:100%; justify-content:center;">
+              <span class="btn-text">🚀 Conectar</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Saved / Recent Devices (Address Book) -->
+          <div class="saved-devices-section">
+            <div class="saved-header">
+              <span class="saved-title">Libreta de Equipos Guardados:</span>
+            </div>
+            <div class="add-device-compact">
+              <input type="text" id="deviceNameInput" placeholder="Nombre (ej. Mi Laptop HP)">
+              <button type="button" id="btnSaveDevice" class="btn-save-device">💾 Guardar Actual</button>
+            </div>
+            <div id="savedDevicesList" class="saved-devices-list">
+              <!-- Dynamically populated -->
+            </div>
+          </div>
+        </form>
+      </section>
+
+    
+      <!-- ================= ANYDESK SESIONES RECIENTES (FOTO 2) ================= -->
+      <section class="recent-sessions-panel">
+        <div class="recent-sessions-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div class="recent-tabs-nav">
+            <span class="r-tab active">Sesiones Recientes</span>
+            <span class="r-tab">Favoritos</span>
+            <span class="r-tab">Descubierto por Wi-Fi</span>
+          </div>
+          <button type="button" id="btnClearRecentSessions" class="btn-secondary-link" style="font-size:0.8rem; padding:4px 10px; opacity:0.85;" title="Vaciar historial de equipos recientes">
+            🗑️ Limpiar lista
+          </button>
+        </div>
+
+        <div class="recent-cards-grid" id="recentCardsGrid">
+          <!-- Dynamically populated cards with Green/Red status dots matching Foto 2 -->
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ================= INCOMING CONNECTION REQUEST MODAL (ON HOST PC) ================= -->
+  <div id="incomingModal" class="modal-backdrop incoming-modal-backdrop hidden">
+    <div class="modal-card incoming-card animate-pop">
+      <div class="incoming-bell-ring">
+        <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#3b82f6" stroke-width="2">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+        </svg>
+      </div>
+
+      <h3 class="incoming-title">🔔 Solicitud de Conexión Entrante</h3>
+      <p class="incoming-subtitle">Un dispositivo remoto desea conectarse y controlar esta PC:</p>
+
+      <div class="visitor-details-box">
+        <div class="detail-row">
+          <span class="d-label">Dispositivo:</span>
+          <span class="d-val bold" id="visitorNameVal">Laptop / Navegador Remoto</span>
+        </div>
+        <div class="detail-row">
+          <span class="d-label">Código del Equipo:</span>
+          <span class="d-val code-badge" id="visitorIdBadge">ANYPC-911-951</span>
+        </div>
+        <div class="detail-row">
+          <span class="d-label">Dirección IP:</span>
+          <span class="d-val code-font" id="visitorIpVal">192.168.1.45</span>
+        </div>
+        <div class="detail-row">
+          <span class="d-label">Permisos:</span>
+          <span class="d-val highlight" id="visitorProfileVal">Control total de ratón y teclado</span>
+        </div>
+      </div>
+
+      <div class="timer-countdown-bar">
+        <div id="incomingTimerProgress" class="timer-fill"></div>
+      </div>
+      <p class="timer-text">Responde en los próximos <span id="incomingSecondsLeft">35</span> segundos</p>
+
+      <div class="incoming-actions">
+        <button type="button" id="btnAcceptIncoming" class="btn-accept">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          <span>ACEPTAR CONEXIÓN</span>
+        </button>
+        <button type="button" id="btnRejectIncoming" class="btn-reject">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+          <span>RECHAZAR</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= WAITING FOR HOST CONSENT MODAL (ON VISITOR PC) ================= -->
+  <div id="waitingModal" class="modal-backdrop hidden">
+    <div class="modal-card waiting-card">
+      <div class="radar-spinner">
+        <div class="radar-wave"></div>
+        <div class="radar-wave"></div>
+        <div class="radar-core">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"></path>
+          </svg>
+        </div>
+      </div>
+
+      <h3>Esperando Autorización</h3>
+      <p class="waiting-instruction">
+        Se ha enviado una solicitud a la pantalla de la PC de destino.<br>
+        <strong>Pide a la persona frente a la PC que presione [ ACEPTAR ].</strong>
+      </p>
+
+      <div class="waiting-timer-tag">
+        <span class="pulse-dot"></span>
+        <span>Esperando respuesta del anfitrión...</span>
+      </div>
+
+      <!-- AnyDesk-style Direct Password Entry inside Waiting Modal -->
+      <div id="waitingPasswordBox" style="margin: 14px 0; padding: 14px; border-radius: 12px; background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(59, 130, 246, 0.45); text-align: left;">
+        <div style="font-weight: 600; font-size: 0.9rem; color: #f8fafc; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+          <span>🔑</span>
+          <span id="waitingPwdTitle">Ingresar con Clave de Acceso No Presencial</span>
+        </div>
+        <div style="margin-bottom: 8px;">
+          <input
+            type="password"
+            id="waitingPwdInput"
+            placeholder="Escribe la contraseña de esta PC..."
+            autocomplete="off"
+            style="width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(148,163,184,0.35); background: rgba(7,10,18,0.9); color: #fff; font-size: 0.92rem; box-sizing: border-box;"
+          >
+        </div>
+        <label style="display: flex; align-items: center; gap: 8px; font-size: 0.84rem; color: #cbd5e1; cursor: pointer; margin-bottom: 10px;">
+          <input type="checkbox" id="waitingRememberPwd" checked style="width: 16px; height: 16px; accent-color: #10b981; cursor: pointer;">
+          <span>Recordar contraseña para este equipo</span>
+        </label>
+        <div id="waitingPwdError" class="auth-error-msg hidden" style="margin-bottom: 8px; font-size: 0.82rem; padding: 6px 10px;"></div>
+        <button type="button" id="btnSubmitWaitingPwd" class="btn-primary" style="width: 100%; padding: 10px; font-weight: 600; font-size: 0.9rem;">
+          🔓 Entrar con Contraseña Ahora
+        </button>
+      </div>
+
+      <button type="button" id="btnCancelWaiting" class="btn-secondary">Cancelar Solicitud</button>
+    </div>
+  </div>
+
+  <!-- ================= REMOTE SESSION VIEWPORT ================= -->
+  <section id="remoteWorkspace" class="workspace-container hidden">
+    
+    <!-- Top HUD & Floating Toolbar -->
+    <header id="floatingToolbar" class="glass-toolbar">
+      <div class="toolbar-drag-handle" title="Barra de herramientas">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+          <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
+        </svg>
+      </div>
+
+      <div class="toolbar-brand">
+        <span class="pulse-dot"></span>
+        <span class="host-pill" id="tbHostName">PC Remota</span>
+        <span class="profile-badge" id="tbProfileBadge">CONTROL</span>
+      </div>
+
+      <!-- Performance HUD -->
+      <div class="perf-hud">
+        <div class="hud-item" title="Latencia Round-Trip (Ping)">
+          <span class="hud-label">PING</span>
+          <span class="hud-val text-green" id="hudPing">-- ms</span>
+        </div>
+        <div class="hud-item" title="Cuadros por segundo reales">
+          <span class="hud-label">FPS</span>
+          <span class="hud-val text-blue" id="hudFps">--</span>
+        </div>
+        <div class="hud-item" title="Tasa de transferencia">
+          <span class="hud-label">RED</span>
+          <span class="hud-val" id="hudBitrate">-- KB/s</span>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="toolbar-actions">
+        <!-- Switch Device Button -->
+        <button id="btnSwitchDevice" class="btn-tb" title="Volver al panel principal">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+          </svg>
+          <span class="btn-lbl">Panel AnyPC</span>
+        </button>
+
+        <!-- Quick Text Sender Modal Trigger -->
+        <button id="btnClientChatDrawer" class="btn-tb" title="Abrir Chat y Transferencia de Archivos con la otra PC"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg><span class="btn-lbl">Chat / Archivos</span><span id="clientChatBadge" class="chat-unread-badge hidden">0</span></button>
+        <button id="btnTextModal" class="btn-tb" title="Enviar texto o portapapeles">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="4 7 4 4 20 4 20 7"></polyline>
+            <line x1="9" y1="20" x2="15" y2="20"></line>
+            <line x1="12" y1="4" x2="12" y2="20"></line>
+          </svg>
+          <span class="btn-lbl">Escribir</span>
+        </button>
+
+        <!-- Special Windows Keys Trigger -->
+        <div class="dropdown-wrapper">
+          <button id="btnSpecialKeys" class="btn-tb" title="Atajos de Windows">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span class="btn-lbl">Atajos Win</span>
+          </button>
+          <div id="specialKeysMenu" class="dropdown-menu hidden">
+            <button class="menu-item" data-action="desktop">Mostrar Escritorio (Win + D)</button>
+            <button class="menu-item" data-action="taskmgr">Administrador de Tareas</button>
+            <button class="menu-item" data-action="alttab">Cambiar Ventana (Alt + Tab)</button>
+            <button class="menu-item" data-action="esc">Tecla Escape (ESC)</button>
+            <div class="menu-divider"></div>
+            <button class="menu-item text-danger" data-action="lock">Bloquear PC (Lock)</button>
+          </div>
+        </div>
+
+        <!-- Settings Dropdown -->
+        <div class="dropdown-wrapper">
+          <button id="btnSettings" class="btn-tb" title="Ajustes de calidad">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span class="btn-lbl">Calidad</span>
+          </button>
+          <div id="settingsMenu" class="dropdown-menu settings-panel hidden">
+            <div class="setting-group">
+              <label for="qualitySlider">Calidad de Imagen: <span id="qualityVal">60%</span></label>
+              <input type="range" id="qualitySlider" min="20" max="95" value="60" step="5">
+            </div>
+            <div class="setting-group">
+              <label for="fpsSelect">FPS Objetivo:</label>
+              <select id="fpsSelect">
+                <option value="15">15 FPS (Bajo consumo)</option>
+                <option value="25">25 FPS (Fluido)</option>
+                <option value="30" selected>30 FPS (Recomendado)</option>
+                <option value="45">45 FPS (Alta tasa)</option>
+                <option value="60">60 FPS (Ultra suave)</option>
+              </select>
+            </div>
+            <div class="setting-group">
+              <label for="fitModeSelect">Ajuste de Pantalla:</label>
+              <select id="fitModeSelect">
+                <option value="contain" selected>Ajustar a ventana (Auto-Fit)</option>
+                <option value="original">Tamaño original (1:1)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fullscreen Button -->
+        <button id="btnFullscreen" class="btn-tb" title="Pantalla completa">
+          <svg id="fsIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+          </svg>
+        </button>
+
+        <!-- Disconnect Button -->
+        <button id="btnDisconnect" class="btn-tb btn-disconnect" title="Desconectar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Remote Screen Canvas Container -->
+    <div id="viewportContainer" class="viewport-wrapper">
+      <canvas id="remoteCanvas" tabindex="0"></canvas>
+      <div id="privacyPauseOverlay" class="loading-overlay hidden" style="background:rgba(7,10,18,0.92); backdrop-filter:blur(12px);"><div style="font-size:2.6rem; margin-bottom:10px;">🔒</div><h3 style="color:#f8fafc; margin-bottom:6px;">Pantalla en Pausa por Privacidad</h3><p style="color:#94a3b8; font-size:0.9rem;">El anfitrión ha pausado temporalmente la visualización de su pantalla.</p></div>
+      <aside id="clientChatDrawer" class="client-chat-drawer hidden"><div class="ccd-header"><span>💬 Chat y Archivos con Anfitrión</span><button type="button" id="btnCloseClientChat" class="btn-close-modal" style="font-size:1.2rem;">&times;</button></div><div class="ccd-tabs"><button type="button" id="tabCcdChat" class="ccd-tab active">Chat</button><button type="button" id="tabCcdFiles" class="ccd-tab">Archivos</button></div><div id="ccdChatPane" class="ccd-pane"><div id="ccdChatStream" class="hsw-chat-box" style="max-height:260px;"><div class="hsw-chat-empty">Escribe un mensaje para el anfitrión...</div></div><div class="hsw-chat-input-row"><input type="text" id="ccdChatInput" placeholder="Escribe un mensaje..." autocomplete="off"><button type="button" id="btnCcdSendChat" class="hsw-btn-send">➤</button></div></div><div id="ccdFilesPane" class="ccd-pane hidden"><input type="file" id="ccdFileInput" class="hidden"><button type="button" id="btnCcdSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem; margin-bottom:10px;">📤 Enviar Archivo al Anfitrión</button><div id="ccdFileList" class="hsw-file-list"><div class="hsw-chat-empty">Sin archivos compartidos aún.</div></div></div></aside>
+      <div id="loadingOverlay" class="loading-overlay">
+        <div class="spinner"></div>
+        <p>Conectando al flujo AnyPC...</p>
+      </div>
+    </div>
+
+    <!-- Quick Text Input Modal -->
+    <div id="textModal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h3>Enviar Texto o Portapapeles a la PC</h3>
+        <p class="modal-desc">Escribe o pega texto para inyectarlo en la computadora:</p>
+        <textarea id="remoteTextInput" rows="4" placeholder="Escribe aquí tu texto, contraseñas, URLs o comandos..."></textarea>
+        <div class="modal-actions">
+          <button id="btnCancelText" class="btn-secondary">Cancelar</button>
+          <button id="btnSendText" class="btn-primary">Enviar a la PC</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Virtual Controls Ribbon -->
+    <div id="mobileRibbon" class="mobile-ribbon">
+      <button class="mobile-key" data-key="win">Win</button>
+      <button class="mobile-key" data-key="tab">Tab</button>
+      <button class="mobile-key" data-key="enter">Enter</button>
+      <button class="mobile-key" data-key="backspace">⌫ Borrar</button>
+      <button class="mobile-key" data-key="rclick">Clic Der</button>
+      <button id="btnMobileKeyboard" class="mobile-key highlight-key">⌨️ Teclado</button>
+    </div>
+  </section>
+
+  <!-- ================= SECURITY & PASSWORD MODAL ================= -->
+  <div id="securityModal" class="modal-backdrop hidden">
+    <div class="modal-card security-modal-card">
+      <div class="modal-header-row">
+        <h3>🔐 Seguridad y Gestión de Claves</h3>
+        <button id="btnCloseSecurityModal" class="btn-close-modal">&times;</button>
+      </div>
+      <p class="modal-desc">Modifica la contraseña maestra de acceso no presencial o genera un nuevo PIN temporal para este dispositivo.</p>
+
+      <div class="security-section">
+        <h4 id="secPasswordTitle">Crear Contraseña de Acceso No Presencial</h4>
+        <div class="form-group">
+          <label for="secCurrentKey" id="secCurrentKeyLabel">Clave o PIN actual:</label>
+          <input type="password" id="secCurrentKey" placeholder="Tu clave o PIN actual">
+        </div>
+        <div class="form-group">
+          <label for="secNewPassword">Nueva Contraseña (mínimo 6 caracteres):</label>
+          <input type="password" id="secNewPassword" placeholder="Nueva contraseña segura">
+        </div>
+        <div id="secErrorMsg" class="auth-error-msg hidden"></div>
+        <div id="secSuccessMsg" class="auth-success-msg hidden"></div>
+        <button type="button" id="btnSaveNewPassword" class="btn-primary">Guardar Contraseña</button>
+        <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(148,163,184,0.15);">
+          <h4 style="margin-bottom: 4px;">🚀 Segundo Plano al Encender la PC (Estilo AnyDesk)</h4>
+          <p class="small-text" style="margin-bottom: 8px;">Inicia AnyPC silenciosamente en la bandeja del sistema (junto al reloj) cuando enciendas Windows, sin abrir ventanas:</p>
+          <label style="display:flex; align-items:center; gap:10px; cursor:pointer; padding:10px 12px; border-radius:10px; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3);">
+            <input type="checkbox" id="toggleAutostart" style="width:18px; height:18px; accent-color:#10b981; cursor:pointer;">
+            <span style="font-weight:600; font-size:0.9rem;">Iniciar AnyPC en segundo plano al encender Windows</span>
+          </label>
+          <div id="autostartStatusBadge" class="small-text" style="margin-top:6px;">Estado: Verificando...</div>
+        </div>
+        <button type="button" id="btnRemovePassword" class="btn-secondary hidden" style="margin-top:8px; width:100%;">🔓 Desactivar Contraseña (Solo Confirmación)</button>
+      </div>
+
+      <div class="modal-divider"></div>
+
+      <div class="security-section">
+        <h4>PIN Temporal de Soporte</h4>
+        <p class="small-text">PIN de 6 dígitos que puedes compartir para dar acceso temporal:</p>
+        <div class="pin-display-row">
+          <span class="temp-pin-badge" id="tempPinDisplay">------</span>
+          <button type="button" id="btnRegeneratePin" class="btn-secondary">🔄 Generar Nuevo PIN</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= CUSTOM IN-APP NOTICE MODAL (NO NATIVE ALERT) ================= -->
+  <div id="customNoticeModal" class="modal-backdrop hidden" style="z-index: 10000;">
+    <div class="modal-card notice-modal-card animate-pop" style="max-width: 420px; text-align: center;">
+      <div id="noticeModalIcon" style="font-size: 2.6rem; margin-bottom: 10px;">🔌</div>
+      <h3 id="noticeModalTitle" style="font-size: 1.2rem; margin-bottom: 8px; color: #f8fafc;">Sesión Remota Finalizada</h3>
+      <p id="noticeModalMessage" class="modal-desc" style="margin-bottom: 20px; font-size: 0.94rem; color: #cbd5e1;">El anfitrión ha cerrado la sesión remota.</p>
+      <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
+    </div>
+  </div>
+  <script src="js/password-vault.js?v=3.4.0"></script>
+  <script src="js/mobile-touch.js?v=3.4.0"></script>
+  <script src="app.js?v=3.4.0"></script>
+</body>
+</html>

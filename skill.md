@@ -11,17 +11,30 @@ Esta skill documenta las reglas, arquitectura y procedimientos estándar para el
 ---
 
 ## 2. Reglas de Arquitectura y Modularidad
-1. **Separación de Responsabilidades:**
-   - `core/config.js`: Persistencia de configuración, hashing PBKDF2 y generación de claves.
-   - `core/security.js`: Rate limiting, auditoría y tokens de sesión.
-   - `core/autostart.js`: Registro de usuario en Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
-   - `core/lan-discovery.js`: Transmisión y recepción de balizas UDP en el puerto `5055` (incluyendo broadcast de subred local).
-   - `core/peer-registry.js`: Directorio híbrido Local + Cloud (`ntfy.sh`) para resolver IDs `ANYPC-XXX-XXX` a través de Internet sin pegar URLs.
-   - `core/tunnel-manager.js`: Orquestador y auto-descargador de `cloudflared.exe` para que cada PC tenga su propio túnel WAN al iniciar.
-   - `core/agent-manager.js`: Spawner y monitor de `NovaDeskAgent.exe`.
-   - `server.js`: Orquestador principal de APIs HTTP y WebSockets.
-2. **Archivos Extensos:**
-   - Si un archivo supera las 300 líneas, debe refactorizarse en módulos independientes dentro de `core/` (backend) o `public/js/` (frontend).
+1. **Separación de Responsabilidades por Carpetas:**
+   - **Backend Node.js (`core/` y `api/`):**
+     - `core/config.js`: Persistencia de configuración, hashing PBKDF2 y generación de claves.
+     - `core/security.js`: Rate limiting, auditoría y tokens de sesión.
+     - `core/autostart.js`: Registro de usuario en Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` con `--silent`).
+     - `core/lan-discovery.js`: Transmisión y recepción de balizas UDP en el puerto `5055` (incluyendo broadcast de subred local).
+     - `core/peer-registry.js`: Directorio híbrido Local + Cloud (`myanypc.vercel.app/api/peer` + `ntfy.sh`) para resolver IDs `ANYPC-XXX-XXX` a través de Internet sin pegar URLs.
+     - `core/tunnel-manager.js`: Orquestador y auto-descargador de `cloudflared.exe` para que cada PC tenga su propio túnel WAN al iniciar.
+     - `core/agent-manager.js`: Spawner y monitor de `NovaDeskAgent.exe`.
+     - `api/peer.js`: Función Serverless en Vercel para el directorio global de equipos.
+   - **Ejecutable Nativo Standalone en C# (`launcher/` y `launcher/modules/`):**
+     - `launcher/AnyPCApp.cs`: Punto de entrada, modo segundo plano (`--silent`), icono de bandeja del sistema (`NotifyIcon`) y estado compartido.
+     - `launcher/modules/NativeInput.cs`: Inyección Win32 (`SendInput`) y captura GDI (`BitBlt`) a 30 FPS.
+     - `launcher/modules/NativeDiscovery.cs`: Configuración local, PBKDF2, UDP 5055, publicación/consulta Cloud y túnel `cloudflared`.
+     - `launcher/modules/NativeHttpServer.cs`: Servidor HTTP en puerto `5050` y entrega de recursos embebidos.
+     - `launcher/modules/NativeWsServer.cs`: Servidor WebSocket RFC 6455, autenticación por clave o consentimiento y streaming binario.
+     - `launcher/modules/NativeInstaller.cs`: Instalación en `%LOCALAPPDATA%\Programs\AnyPC\AnyPC.exe`, accesos directos COM (`IShellLinkW`) y registro `HKCU Run`.
+   - **Frontend Web y App Móvil PWA (`public/` y `public/js/`):**
+     - `public/app.js`: Orquestador principal de conexión, WebSockets, renderizado en Canvas y barra de herramientas.
+     - `public/js/password-vault.js`: Bóveda local de contraseñas recordadas por ID (`ANYPC-XXX-XXX`) con invalidación y actualización automática si el cliente remoto cambia su clave.
+     - `public/js/mobile-touch.js`: Motor de gestos táctiles para celulares (movimiento con 1 dedo, tap clic izquierdo, doble tap doble clic, presión larga clic derecho, scroll con 2 dedos), barra de teclas rápidas (`#mobileRibbon`) e instalador PWA (`manifest.json` + `sw.js`).
+2. **Archivos Extensos y Cero Mocking:**
+   - Si un archivo crece en complejidad, debe dividirse en módulos especializados dentro de `core/`, `launcher/modules/` o `public/js/`.
+   - **Prohibido usar datos simulados (mocking):** Todas las conexiones, resoluciones de IDs, contraseñas y capturas deben operar con datos reales en tiempo real.
 3. **No Depender de Herramientas Externas para Compilación:**
    - Utilizar el compilador nativo de Windows:
      `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`
