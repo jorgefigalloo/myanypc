@@ -28,10 +28,11 @@ Esta skill documenta las reglas, arquitectura y procedimientos estándar para el
      - `launcher/modules/NativeHttpServer.cs`: Servidor HTTP en puerto `5050` y entrega de recursos embebidos.
      - `launcher/modules/NativeWsServer.cs`: Servidor WebSocket RFC 6455, autenticación por clave o consentimiento y streaming binario.
      - `launcher/modules/NativeInstaller.cs`: Instalación en `%LOCALAPPDATA%\Programs\AnyPC\AnyPC.exe`, accesos directos COM (`IShellLinkW`) y registro `HKCU Run`.
-   - **Frontend Web y App Móvil PWA (`public/` y `public/js/`):**
+   - **Frontend Web y App Móvil Dual (PWA + APK Nativo en `public/` y `android/`):**
      - `public/app.js`: Orquestador principal de conexión, WebSockets, renderizado en Canvas y barra de herramientas.
      - `public/js/password-vault.js`: Bóveda local de contraseñas recordadas por ID (`ANYPC-XXX-XXX`) con invalidación y actualización automática si el cliente remoto cambia su clave.
      - `public/js/mobile-touch.js`: Motor de gestos táctiles para celulares (movimiento con 1 dedo, tap clic izquierdo, doble tap doble clic, presión larga clic derecho, scroll con 2 dedos), barra de teclas rápidas (`#mobileRibbon`) e instalador PWA (`manifest.json` + `sw.js`).
+     - `android/src/com/anypc/enterprise/MainActivity.java` y `android/build-apk.ps1`: Módulo nativo Android que compila y firma `AnyPC.apk` (V1+V2+V3 RSA-2048) con soporte simultáneo de Cloud (`wss://`) y Red Local Wi-Fi (`ws://`).
 2. **Archivos Extensos y Cero Mocking:**
    - Si un archivo crece en complejidad, debe dividirse en módulos especializados dentro de `core/`, `launcher/modules/` o `public/js/`.
    - **Prohibido usar datos simulados (mocking):** Todas las conexiones, resoluciones de IDs, contraseñas y capturas deben operar con datos reales en tiempo real.

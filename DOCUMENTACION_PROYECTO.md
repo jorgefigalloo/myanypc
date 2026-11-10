@@ -1,4 +1,4 @@
-﻿# DOCUMENTACIÓN TÉCNICA Y DE ARQUITECTURA - AnyPC Enterprise
+# DOCUMENTACIÓN TÉCNICA Y DE ARQUITECTURA - AnyPC Enterprise
 
 ## 1. Visión General del Proyecto
 **AnyPC Enterprise** es una solución de escritorio remoto ultraligera y de baja latencia inspirada en el flujo de trabajo de AnyDesk y RustDesk. Permite la visualización de pantalla en tiempo real (hasta 30-60 FPS), inyección de eventos de ratón, teclado, atajos del sistema operativo y control desatendido o asistido mediante autorización interactiva.
@@ -45,10 +45,18 @@ anypc/
 │
 ├── landing/                     # Portal de distribución y App Web/Móvil en Vercel
 │   ├── index.html               # Landing Page oficial (https://myanypc.vercel.app)
-│   ├── downloads/               # Ejecutable AnyPC.exe y paquete anypc-laptop.zip
+│   ├── downloads/               # Ejecutable AnyPC.exe, AnyPC.apk y anypc-laptop.zip
 │   └── app/                     # App Web/Móvil PWA alojada en https://myanypc.vercel.app/app
 │
+├── android/                     # Módulo Nativo Android para generar AnyPC.apk
+│   ├── AndroidManifest.xml      # Manifiesto de la App Android (Cloud wss:// y LAN ws://)
+│   ├── build-apk.ps1            # Empaquetador y firmador con Android SDK (aapt2, d8, apksigner)
+│   ├── compile-apk.bat          # Script directo de compilación de APK
+│   └── src/com/anypc/enterprise/
+│       └── MainActivity.java    # Actividad principal Android con aceleración de hardware
+│
 ├── AnyPC.exe                    # Ejecutable de escritorio independiente (344 KB, 100% limpio en AV)
+├── AnyPC.apk                    # Paquete instalador nativo para celulares Android (1.7 MB firmado)
 ├── server.js                    # Punto de entrada orquestador Node.js
 ├── DOCUMENTACION_PROYECTO.md    # Bitácora viva de arquitectura y avances
 └── skill.md                     # Manual operativo y reglas de desarrollo

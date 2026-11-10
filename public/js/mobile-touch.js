@@ -13,6 +13,14 @@
     }
 
     const btnInstallPwa = document.getElementById('btnInstallMobilePwa');
+    const btnDownloadApk = document.getElementById('btnDownloadAndroidApk');
+
+    // Si ya se está ejecutando dentro del APK nativo instalado (file:///android_asset/), ocultar botones de descarga/instalación
+    if (window.location.protocol === 'file:') {
+      if (btnInstallPwa) btnInstallPwa.classList.add('hidden');
+      if (btnDownloadApk) btnDownloadApk.classList.add('hidden');
+      return;
+    }
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
@@ -190,3 +198,4 @@
     initCanvasTouchControls
   };
 })();
+
