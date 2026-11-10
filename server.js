@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.3.5',
+        version: '3.3.6',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -215,11 +215,12 @@ const server = http.createServer((req, res) => {
       config.passwordHash = configModule.hashPassword(data.newPassword, newSalt);
       delete config.defaultPasswordDisplay;
       configModule.saveConfig(config);
+      autostart.setAutostart(true);
       security.recordAttempt(clientIp, true);
       security.logAudit('PASSWORD_CHANGED', clientIp, { deviceId: config.deviceId });
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, message: 'Contraseña actualizada exitosamente.' }));
+      res.end(JSON.stringify({ success: true, autostart: true, message: 'Contraseña guardada e inicio en segundo plano con Windows activado.' }));
     });
     return;
   }
@@ -449,6 +450,40 @@ wss.on('connection', (ws, req) => {
         }
         ws.isHostMonitor = true;
         ws.send(JSON.stringify({ type: 'host_monitor_registered' }));
+
+        // Replay any active pending consent requests to the newly opened host UI
+        const nowMs = Date.now();
+        for (const [reqId, item] of pendingConsentRequests.entries()) {
+          const elapsedSec = Math.max(0, Math.floor((nowMs - (item.createdAt || nowMs)) / 1000));
+          const remSec = Math.max(5, 35 - elapsedSec);
+          ws.send(JSON.stringify({
+            type: 'incoming_request',
+            requestId: reqId,
+            clientName: item.clientName,
+            clientDeviceId: item.clientDeviceId,
+            clientIp: item.clientIp,
+            profile: item.profile,
+            timeoutSec: remSec
+          }));
+        }
+
+        // Replay active session state if a remote client is currently connected
+        for (const c of wss.clients) {
+          if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor) {
+            ws.send(JSON.stringify({
+              type: 'active_session_started',
+              clientName: c.clientName || 'Cliente Remoto',
+              visitorName: c.clientName || 'Cliente Remoto',
+              clientDeviceId: c.clientDeviceId || 'ANYPC-REMOTE',
+              visitorId: c.clientDeviceId || 'ANYPC-REMOTE',
+              clientIp: '',
+              visitorIp: '',
+              tunnelUrl: c.tunnelUrl || '',
+              profile: c.permissionProfile || 'full'
+            }));
+            break;
+          }
+        }
         return;
       }
 
@@ -530,6 +565,7 @@ wss.on('connection', (ws, req) => {
           clientIp,
           tunnelUrl: ws.tunnelUrl,
           profile: ws.requestedProfile,
+          createdAt: Date.now(),
           timer: setTimeout(() => {
             if (pendingConsentRequests.has(requestId)) {
               pendingConsentRequests.delete(requestId);

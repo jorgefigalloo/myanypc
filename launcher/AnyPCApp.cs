@@ -25,15 +25,15 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.3.5.0")]
-[assembly: AssemblyFileVersion("3.3.5.0")]
-[assembly: AssemblyInformationalVersion("3.3.5 Enterprise")]
+[assembly: AssemblyVersion("3.3.6.0")]
+[assembly: AssemblyFileVersion("3.3.6.0")]
+[assembly: AssemblyInformationalVersion("3.3.6 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.3.5";
+        public const string AppVersion = "3.3.6";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -41,6 +41,7 @@ namespace AnyPCApp
         public static readonly string BinDir = Path.Combine(AppDataRoot, "bin");
         public const int DefaultPort = 5050;
         static NotifyIcon trayIcon;
+        static long lastWindowLaunchMs = 0;
 
         [STAThread]
         static void Main(string[] args)
@@ -49,6 +50,11 @@ namespace AnyPCApp
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            bool isSilent = args != null && args.Any(a =>
+                string.Equals(a, "--silent", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--startup", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
 
             // If an older server version is listening on port 5050, request a clean upgrade shutdown
             if (IsPortOpen("127.0.0.1", DefaultPort) && !IsRunningServerCurrent(DefaultPort))
@@ -61,10 +67,10 @@ namespace AnyPCApp
                 }
             }
 
-            // If current server is already active, simply open/focus the UI window
+            // If current server is already active, open/focus the UI window (unless started silently at boot)
             if (IsPortOpen("127.0.0.1", DefaultPort))
             {
-                LaunchAppWindow();
+                if (!isSilent) LaunchAppWindow();
                 return;
             }
 
@@ -93,7 +99,7 @@ namespace AnyPCApp
                         Thread.Sleep(100);
                         if (IsPortOpen("127.0.0.1", DefaultPort)) break;
                     }
-                    LaunchAppWindow();
+                    if (!isSilent) LaunchAppWindow();
                     return;
                 }
                 catch { }
@@ -107,7 +113,7 @@ namespace AnyPCApp
                 if (IsPortOpen("127.0.0.1", DefaultPort)) break;
             }
 
-            LaunchAppWindow();
+            if (!isSilent) LaunchAppWindow();
             RunTrayLoop();
         }
 
@@ -126,18 +132,78 @@ namespace AnyPCApp
             catch { }
 
             ContextMenu menu = new ContextMenu();
-            menu.MenuItems.Add("Abrir Panel AnyPC", (s, e) => LaunchAppWindow());
+            MenuItem idItem = new MenuItem("Código: " + (NativeServer.GetDeviceId() ?? "Cargando..."), (s, e) =>
+            {
+                try
+                {
+                    string devId = NativeServer.GetDeviceId();
+                    if (!string.IsNullOrEmpty(devId)) Clipboard.SetText(devId);
+                }
+                catch { }
+            });
+            MenuItem openItem = new MenuItem("Abrir Panel AnyPC", (s, e) => LaunchAppWindow());
+            openItem.DefaultItem = true;
+            MenuItem autoItem = new MenuItem("Iniciar en 2do plano con Windows", (s, e) =>
+            {
+                bool nextState = !NativeServer.IsAutostartEnabled();
+                NativeServer.SetAutostart(nextState, Assembly.GetExecutingAssembly().Location);
+            });
+            menu.Popup += (s, e) =>
+            {
+                try
+                {
+                    string devId = NativeServer.GetDeviceId();
+                    if (!string.IsNullOrEmpty(devId))
+                        idItem.Text = "Código: " + devId + " (Clic para copiar)";
+                    autoItem.Checked = NativeServer.IsAutostartEnabled();
+                }
+                catch { }
+            };
+
+            menu.MenuItems.Add(idItem);
+            menu.MenuItems.Add(openItem);
+            menu.MenuItems.Add(autoItem);
             menu.MenuItems.Add("-");
-            menu.MenuItems.Add("Salir de AnyPC", (s, e) => ShutdownApplication(ctx));
+            menu.MenuItems.Add("Salir de AnyPC (Cerrar 2do Plano)", (s, e) => ShutdownApplication(ctx));
 
             trayIcon = new NotifyIcon
             {
                 Icon = appIcon,
-                Text = "AnyPC Enterprise v" + AppVersion,
+                Text = "AnyPC Enterprise v" + AppVersion + " (Activo en 2do plano)",
                 ContextMenu = menu,
                 Visible = true
             };
             trayIcon.DoubleClick += (s, e) => LaunchAppWindow();
+            trayIcon.BalloonTipClicked += (s, e) => LaunchAppWindow();
+
+            NativeServer.OnWakeHostUiRequested = (clientName, clientId) =>
+            {
+                try
+                {
+                    if (trayIcon != null)
+                    {
+                        trayIcon.ShowBalloonTip(6000, "Solicitud de Conexión AnyPC",
+                            clientName + " (" + clientId + ") solicita conectarse a esta PC.",
+                            ToolTipIcon.Info);
+                    }
+                }
+                catch { }
+                LaunchAppWindow();
+            };
+
+            NativeServer.OnSessionStartedNotification = (clientName, clientId) =>
+            {
+                try
+                {
+                    if (trayIcon != null)
+                    {
+                        trayIcon.ShowBalloonTip(4000, "Sesión Remota Activa",
+                            clientName + " (" + clientId + ") se ha conectado a esta PC.",
+                            ToolTipIcon.Info);
+                    }
+                }
+                catch { }
+            };
 
             NativeServer.OnShutdownRequested = () =>
             {
@@ -246,8 +312,12 @@ namespace AnyPCApp
             }
         }
 
-        static void LaunchAppWindow()
+        public static void LaunchAppWindow()
         {
+            long now = Environment.TickCount & int.MaxValue;
+            if (Math.Abs(now - lastWindowLaunchMs) < 2500) return;
+            lastWindowLaunchMs = now;
+
             // Use 127.0.0.1 directly to guarantee IPv4 loopback connection (avoids IPv6 localhost ::1 resolution issues)
             string url = "http://127.0.0.1:" + DefaultPort + "/index.html?v=" + AppVersion;
             string[] browserCandidates = new[]
@@ -400,11 +470,15 @@ namespace AnyPCApp
         }
 
         public static Action OnShutdownRequested;
+        public static Action<string, string> OnWakeHostUiRequested;
+        public static Action<string, string> OnSessionStartedNotification;
         static volatile bool isStopping = false;
         static TcpListener activeListener = null;
         static Process activeCloudflared = null;
+        static int isStartingTunnel = 0;
 
         static string deviceId;
+        public static string GetDeviceId() { return deviceId; }
         static string deviceName;
         static string temporaryPin;
         static string passwordHash;
@@ -496,6 +570,7 @@ namespace AnyPCApp
             public string RequestId;
             public WsClient Client;
             public System.Threading.Timer TimeoutTimer;
+            public long CreatedAtMs;
         }
 
         static string ConfigFilePath
@@ -591,11 +666,22 @@ namespace AnyPCApp
             Thread cloudHeartbeat = new Thread(() =>
             {
                 Thread.Sleep(8000);
-                if (!isStopping) PublishToCloud();
+                if (!isStopping) PublishToCloud(true);
+                int tick = 0;
                 while (!isStopping)
                 {
-                    Thread.Sleep(180000);
-                    if (!isStopping) PublishToCloud();
+                    Thread.Sleep(30000);
+                    if (isStopping) break;
+                    tick++;
+                    try
+                    {
+                        if (activeCloudflared == null || activeCloudflared.HasExited || string.IsNullOrEmpty(publicTunnelUrl))
+                        {
+                            StartCloudflaredTunnel();
+                        }
+                    }
+                    catch { }
+                    PublishToCloud(tick % 6 == 0);
                 }
             }) { IsBackground = true };
             cloudHeartbeat.Start();
@@ -716,7 +802,7 @@ namespace AnyPCApp
             return Regex.Replace(main, "[^A-Z0-9]", "");
         }
 
-        static void PublishToCloud()
+        static void PublishToCloud(bool includeNtfy = true)
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -753,17 +839,20 @@ namespace AnyPCApp
                     catch { }
 
                     // 2. Publish to ntfy.sh
-                    try
+                    if (includeNtfy)
                     {
-                        HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
-                        req.Method = "POST";
-                        req.ContentType = "text/plain; charset=utf-8";
-                        req.Headers["Title"] = "AnyPC Peer " + deviceId;
-                        req.Timeout = 6000;
-                        using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
-                        using (WebResponse resp = req.GetResponse()) { }
+                        try
+                        {
+                            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean);
+                            req.Method = "POST";
+                            req.ContentType = "text/plain; charset=utf-8";
+                            req.Headers["Title"] = "AnyPC Peer " + deviceId;
+                            req.Timeout = 6000;
+                            using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                            using (WebResponse resp = req.GetResponse()) { }
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
                 catch { }
             });
@@ -936,6 +1025,13 @@ namespace AnyPCApp
 
         static void StartCloudflaredTunnel()
         {
+            try
+            {
+                if (activeCloudflared != null && !activeCloudflared.HasExited) return;
+            }
+            catch { }
+            if (Interlocked.CompareExchange(ref isStartingTunnel, 1, 0) != 0) return;
+
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
@@ -978,7 +1074,7 @@ namespace AnyPCApp
                         if (m.Success && m.Value != publicTunnelUrl)
                         {
                             publicTunnelUrl = m.Value;
-                            PublishToCloud();
+                            PublishToCloud(true);
                             BroadcastToHostMonitors(new Dictionary<string, object>
                             {
                                 { "type", "tunnel_ready" },
@@ -992,6 +1088,10 @@ namespace AnyPCApp
                     p.BeginErrorReadLine();
                 }
                 catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref isStartingTunnel, 0);
+                }
             });
         }
 
@@ -1270,7 +1370,13 @@ namespace AnyPCApp
                 passwordSalt = Guid.NewGuid().ToString("N");
                 passwordHash = HashPassword(newPwd, passwordSalt);
                 SaveConfig();
-                WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "success", true }, { "message", "Contraseña guardada exitosamente." } });
+                SetAutostart(true, Assembly.GetExecutingAssembly().Location);
+                WriteJsonResponse(stream, 200, new Dictionary<string, object>
+                {
+                    { "success", true },
+                    { "autostart", true },
+                    { "message", "Contraseña guardada e inicio en segundo plano con Windows activado." }
+                });
                 return;
             }
 
@@ -1535,6 +1641,45 @@ namespace AnyPCApp
                 if (!ws.IsLocal) { ws.SendText(json.Serialize(new { type = "host_monitor_denied" })); return; }
                 ws.IsHostMonitor = true;
                 ws.SendText(json.Serialize(new { type = "host_monitor_registered" }));
+
+                // Replay any pending consent requests so a newly woken UI window immediately displays the modal
+                long nowMs = UnixTimeMs();
+                foreach (var kv in pendingConsents)
+                {
+                    var pending = kv.Value;
+                    if (pending != null && pending.Client != null)
+                    {
+                        int elapsedSec = (int)Math.Max(0, (nowMs - pending.CreatedAtMs) / 1000);
+                        int remSec = Math.Max(5, 35 - elapsedSec);
+                        ws.SendText(json.Serialize(new Dictionary<string, object>
+                        {
+                            { "type", "incoming_request" },
+                            { "requestId", pending.RequestId },
+                            { "clientName", pending.Client.ClientName },
+                            { "clientDeviceId", pending.Client.ClientDeviceId },
+                            { "clientIp", pending.Client.Ip },
+                            { "profile", pending.Client.PermissionProfile },
+                            { "timeoutSec", remSec }
+                        }));
+                    }
+                }
+
+                // Replay active session state if an unattended or remote session is already connected
+                var activeClient = clients.Values.FirstOrDefault(c => c.IsAuthenticated && !c.IsHostMonitor);
+                if (activeClient != null)
+                {
+                    ws.SendText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "active_session_started" },
+                        { "clientName", activeClient.ClientName },
+                        { "visitorName", activeClient.ClientName },
+                        { "clientDeviceId", activeClient.ClientDeviceId },
+                        { "visitorId", activeClient.ClientDeviceId },
+                        { "clientIp", activeClient.Ip },
+                        { "visitorIp", activeClient.Ip },
+                        { "profile", activeClient.PermissionProfile }
+                    }));
+                }
                 return;
             }
 
@@ -1571,6 +1716,11 @@ namespace AnyPCApp
                         { "visitorIp", ws.Ip },
                         { "profile", ws.PermissionProfile }
                     });
+
+                    if (OnSessionStartedNotification != null)
+                    {
+                        OnSessionStartedNotification(ws.ClientName, ws.ClientDeviceId);
+                    }
                 }
                 else
                 {
@@ -1587,7 +1737,7 @@ namespace AnyPCApp
                 ws.ClientDeviceId = data.ContainsKey("clientDeviceId") && data["clientDeviceId"] != null ? data["clientDeviceId"].ToString() : "ANYPC-REMOTE";
                 ws.PermissionProfile = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
 
-                var cr = new ConsentReq { RequestId = reqId, Client = ws };
+                var cr = new ConsentReq { RequestId = reqId, Client = ws, CreatedAtMs = UnixTimeMs() };
                 cr.TimeoutTimer = new System.Threading.Timer(_ =>
                 {
                     ConsentReq removed;
@@ -1599,6 +1749,7 @@ namespace AnyPCApp
                 }, null, 35000, Timeout.Infinite);
                 pendingConsents[reqId] = cr;
 
+                bool hasMonitor = clients.Values.Any(c => c.IsHostMonitor);
                 BroadcastToHostMonitors(new Dictionary<string, object>
                 {
                     { "type", "incoming_request" },
@@ -1609,6 +1760,10 @@ namespace AnyPCApp
                     { "profile", ws.PermissionProfile },
                     { "timeoutSec", 35 }
                 });
+                if (!hasMonitor && OnWakeHostUiRequested != null)
+                {
+                    OnWakeHostUiRequested(ws.ClientName, ws.ClientDeviceId);
+                }
                 ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "waiting_for_host" }, { "requestId", reqId } }));
                 return;
             }
@@ -1829,7 +1984,7 @@ namespace AnyPCApp
             }
         }
 
-        static bool IsAutostartEnabled()
+        public static bool IsAutostartEnabled()
         {
             try
             {
@@ -1841,15 +1996,42 @@ namespace AnyPCApp
             catch { return false; }
         }
 
-        static void SetAutostart(bool enable, string exePath)
+        static string EnsureInstalledBinary()
+        {
+            string currentExe = Assembly.GetExecutingAssembly().Location;
+            try
+            {
+                string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AnyPC");
+                Directory.CreateDirectory(installDir);
+                string installedExe = Path.Combine(installDir, "AnyPC.exe");
+                if (!string.Equals(currentExe, installedExe, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(currentExe, installedExe, true);
+                }
+                return installedExe;
+            }
+            catch
+            {
+                return currentExe;
+            }
+        }
+
+        public static void SetAutostart(bool enable, string exePath)
         {
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
                 {
                     if (key == null) return;
-                    if (enable) key.SetValue("AnyPC", "\"" + exePath + "\"");
-                    else key.DeleteValue("AnyPC", false);
+                    if (enable)
+                    {
+                        string targetExe = EnsureInstalledBinary();
+                        key.SetValue("AnyPC", "\"" + targetExe + "\" --silent");
+                    }
+                    else
+                    {
+                        key.DeleteValue("AnyPC", false);
+                    }
                 }
             }
             catch { }
@@ -1859,14 +2041,8 @@ namespace AnyPCApp
         {
             try
             {
-                string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AnyPC");
-                Directory.CreateDirectory(installDir);
-                string currentExe = Assembly.GetExecutingAssembly().Location;
-                string installedExe = Path.Combine(installDir, "AnyPC.exe");
-                if (!string.Equals(currentExe, installedExe, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Copy(currentExe, installedExe, true); } catch { installedExe = currentExe; }
-                }
+                string installedExe = EnsureInstalledBinary();
+                string installDir = Path.GetDirectoryName(installedExe);
 
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "AnyPC Enterprise.lnk");
                 string startMenuLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "AnyPC Enterprise.lnk");

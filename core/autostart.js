@@ -23,7 +23,7 @@ function setAutostart(enable, customExePath = null) {
   try {
     const targetExe = customExePath || EXE_PATH;
     if (enable) {
-      const addCmd = 'reg add "' + REG_KEY + '" /v ' + APP_NAME + ' /t REG_SZ /d "\\"' + targetExe + '\\"" /f';
+      const addCmd = 'reg add "' + REG_KEY + '" /v ' + APP_NAME + ' /t REG_SZ /d "\\"' + targetExe + '\\" --silent" /f';
       execSync(addCmd, { stdio: 'ignore' });
     } else {
       const delCmd = 'reg delete "' + REG_KEY + '" /v ' + APP_NAME + ' /f';
@@ -53,7 +53,7 @@ function installAnyPC() {
 
     const createShortcut = (lnkPath) => {
       const psScript = `$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('${lnkPath.replace(/'/g, "''")}'); $s.TargetPath = '${targetExe.replace(/'/g, "''")}'; $s.WorkingDirectory = '${workDir.replace(/'/g, "''")}'; $s.IconLocation = '${iconFile.replace(/'/g, "''")}'; $s.Description = 'AnyPC Enterprise - Control Remoto'; $s.Save()`;
-      execSync(`powershell -NoProfile -ExecutionPolicy Bypass -Command "${psScript}"`, { stdio: 'ignore' });
+      execSync(`powershell -NoProfile -Command "${psScript}"`, { stdio: 'ignore' });
     };
 
     if (fs.existsSync(desktopDir)) {
@@ -66,7 +66,8 @@ function installAnyPC() {
     setAutostart(true, targetExe);
     return {
       success: true,
-      message: 'AnyPC se instaló correctamente en tu Escritorio y Menú Inicio.'
+      autostart: true,
+      message: 'AnyPC se instaló en tu Escritorio y quedó activo en segundo plano al iniciar Windows.'
     };
   } catch (e) {
     return { success: false, error: e.message };

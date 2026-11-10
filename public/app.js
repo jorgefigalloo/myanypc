@@ -304,8 +304,8 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.1.0 • Cloud + Wi-Fi Activo)'
-              : 'Listo (v3.1.0 • Wi-Fi Activo)';
+              ? 'Listo (v3.3.6 • Cloud + Wi-Fi Activo)'
+              : 'Listo (v3.3.6 • Wi-Fi Activo)';
           }
           if (hostInfo.screen) {
             hostScreenWidth = hostInfo.screen.width;
@@ -313,6 +313,7 @@
             hostResVal.textContent = `${hostScreenWidth} x ${hostScreenHeight} px`;
           }
           updateHostSecurityBadges(Boolean(hostInfo.hasMasterPassword));
+          updateAutostartBadge(Boolean(hostInfo.autostart));
           if (tempPinDisplay && hostInfo.temporaryPin) {
             tempPinDisplay.textContent = hostInfo.temporaryPin;
           }
@@ -463,7 +464,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.1.0 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.3.6 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -1445,13 +1446,31 @@
   }
 
   function updateAutostartBadge(enabled) {
+    const autostartCardVal = document.getElementById('autostartCardVal');
+    if (autostartCardVal) {
+      if (enabled) {
+        autostartCardVal.textContent = '🟢 Activo en 2do Plano (Al encender PC)';
+        autostartCardVal.className = 'meta-val text-green';
+      } else {
+        autostartCardVal.textContent = '⚪ Manual (Clic en Instalar)';
+        autostartCardVal.className = 'meta-val text-muted';
+      }
+    }
+    if (lblInstallAnyPC && isHostMachine) {
+      lblInstallAnyPC.textContent = enabled ? '✅ Activo en 2do Plano' : '⚡ Instalar AnyPC';
+    }
+    if (toggleAutostart) {
+      toggleAutostart.checked = Boolean(enabled);
+    }
     if (!autostartStatusBadge) return;
     if (enabled) {
-      autostartStatusBadge.textContent = 'Estado: Activo (AnyPC iniciará al encender Windows)';
+      autostartStatusBadge.textContent = '🟢 Estado: Activo (AnyPC iniciará en segundo plano al encender Windows)';
       autostartStatusBadge.classList.add('active');
+      autostartStatusBadge.style.color = '#34d399';
     } else {
-      autostartStatusBadge.textContent = 'Estado: Desactivado (Inicio manual únicamente)';
+      autostartStatusBadge.textContent = '⚪ Estado: Desactivado (Inicio manual únicamente)';
       autostartStatusBadge.classList.remove('active');
+      autostartStatusBadge.style.color = '#94a3b8';
     }
   }
 
@@ -1496,10 +1515,17 @@
         });
         const data = await res.json();
         if (res.ok && data.success) {
-          if (lblInstallAnyPC) lblInstallAnyPC.textContent = '✅ ¡Instalado en Escritorio!';
+          if (hostInfo) hostInfo.autostart = true;
+          updateAutostartBadge(true);
+          if (lblInstallAnyPC) lblInstallAnyPC.textContent = '✅ ¡Instalado en 2do Plano!';
           setTimeout(() => {
-            if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalado en esta PC';
+            if (lblInstallAnyPC) lblInstallAnyPC.textContent = '✅ Activo en 2do Plano';
           }, 4000);
+          if (hostInfo && !hostInfo.hasMasterPassword) {
+            openSecModal();
+            secSuccessMsg.textContent = '✅ ¡AnyPC quedó configurado en 2do plano al encender la PC! Ahora crea tu Contraseña de Acceso No Presencial abajo para conectarte sin necesidad de aceptar en pantalla.';
+            secSuccessMsg.classList.remove('hidden');
+          }
         } else {
           if (lblInstallAnyPC) lblInstallAnyPC.textContent = '⚡ Instalar AnyPC';
           showNoticeModal('Instalación', data.error || 'No se pudo completar la instalación.', '⚠️');
@@ -1562,14 +1588,18 @@
       });
       const data = await res.json();
       if (res.ok) {
-        if (hostInfo) hostInfo.hasMasterPassword = true;
+        if (hostInfo) {
+          hostInfo.hasMasterPassword = true;
+          hostInfo.autostart = true;
+        }
         updateHostSecurityBadges(true);
+        updateAutostartBadge(true);
         syncSecurityModalUI();
         secSuccessMsg.textContent = '✅ ' + data.message;
         secSuccessMsg.classList.remove('hidden');
         secCurrentKey.value = '';
         secNewPassword.value = '';
-        setTimeout(() => securityModal.classList.add('hidden'), 1500);
+        setTimeout(() => securityModal.classList.add('hidden'), 1800);
       } else {
         secErrorMsg.textContent = data.error || 'Error al guardar contraseña.';
         secErrorMsg.classList.remove('hidden');
