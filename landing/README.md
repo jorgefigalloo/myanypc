@@ -9,7 +9,7 @@ Página web moderna, ultraligera y responsiva diseñada para alojar y distribuir
 ```
 landing/
 ├── downloads/
-│   ├── anypc-laptop.zip    # Archivo portable principal (684 KB)
+│   ├── anypc-laptop.zip    # Archivo portable principal (77 KB)
 │   └── AnyPC.exe           # Ejecutable de escritorio independiente
 ├── app-icon.png            # Icono corporativo en alta resolución
 ├── favicon.ico             # Favicon para el navegador
@@ -59,6 +59,6 @@ git push -u origin main
 
 ## 🔒 Verificación de Integridad
 
-- **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.3.4)
-- **Tamaño:** 192 KB
-- **Hash SHA-256:** `F63035554CEF8551FA686773248DE28F95C61FE7DC78D43A7A3BD1768745DCF3`
+- **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.3.5)
+- **Tamaño:** 77 KB
+- **Hash SHA-256:** `4D244A30B885684DCF7AEE27FC426E34DEBE82B6101DB43C2C62B47ECEBFEC32`

@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.3.4',
+        version: '3.3.5',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -283,6 +283,19 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result));
     });
+    return;
+  }
+
+  // Graceful local shutdown for seamless upgrades
+  if (urlPath === '/api/settings/shutdown' && req.method === 'POST') {
+    if (req.headers['x-anypc-control'] !== 'local-upgrade') {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Header de control requerido.' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: true }));
+    setTimeout(() => process.exit(0), 100);
     return;
   }
 

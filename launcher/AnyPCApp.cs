@@ -6,7 +6,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -18,6 +17,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AnyPC Enterprise Remote Desktop")]
@@ -25,84 +25,150 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.3.4.0")]
-[assembly: AssemblyFileVersion("3.3.4.0")]
-[assembly: AssemblyInformationalVersion("3.3.4 Enterprise")]
+[assembly: AssemblyVersion("3.3.5.0")]
+[assembly: AssemblyFileVersion("3.3.5.0")]
+[assembly: AssemblyInformationalVersion("3.3.5 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.3.4";
+        public const string AppVersion = "3.3.5";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
         );
-        public static readonly string RuntimeDir = Path.Combine(AppDataRoot, "runtime");
         public static readonly string BinDir = Path.Combine(AppDataRoot, "bin");
         public const int DefaultPort = 5050;
+        static NotifyIcon trayIcon;
 
         [STAThread]
         static void Main(string[] args)
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
 
-            if (args != null && args.Any(a => a == "--native-server"))
-            {
-                NativeServer.Run(DefaultPort);
-                return;
-            }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
 
-            // If an older server version is still running on port 5050, kill it first!
+            // If an older server version is listening on port 5050, request a clean upgrade shutdown
             if (IsPortOpen("127.0.0.1", DefaultPort) && !IsRunningServerCurrent(DefaultPort))
             {
-                KillOldServerProcesses(DefaultPort);
-                for (int i = 0; i < 20; i++)
+                RequestOldServerShutdown(DefaultPort);
+                for (int i = 0; i < 25; i++)
                 {
                     Thread.Sleep(100);
                     if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
                 }
             }
 
-            EnsureRuntimeExtracted();
-
-            if (!IsPortOpen("127.0.0.1", DefaultPort))
+            // If current server is already active, simply open/focus the UI window
+            if (IsPortOpen("127.0.0.1", DefaultPort))
             {
-                StartBackgroundServer();
-                for (int i = 0; i < 60; i++)
-                {
-                    Thread.Sleep(100);
-                    if (IsPortOpen("127.0.0.1", DefaultPort)) break;
-                }
+                LaunchAppWindow();
+                return;
             }
 
-            // Ultimate fallback: If background server could not open port, run in-process!
-            bool runningInProcess = false;
-            if (!IsPortOpen("127.0.0.1", DefaultPort))
-            {
-                Thread inProcThread = new Thread(() => NativeServer.Run(DefaultPort))
-                {
-                    IsBackground = false // Keeps process alive
-                };
-                inProcThread.Start();
-                runningInProcess = true;
+            // Developer repo mode: if running inside the local git repository with Node.js + server.js
+            string appDir = AppDomain.CurrentDomain.BaseDirectory;
+            bool isDevRepo = Directory.Exists(Path.Combine(appDir, ".git")) &&
+                             File.Exists(Path.Combine(appDir, "server.js")) &&
+                             HasNodeJs();
 
-                for (int i = 0; i < 50; i++)
+            if (isDevRepo)
+            {
+                try
                 {
-                    Thread.Sleep(100);
-                    if (IsPortOpen("127.0.0.1", DefaultPort)) break;
+                    ProcessStartInfo psi = new ProcessStartInfo
+                    {
+                        FileName = "node",
+                        Arguments = "server.js",
+                        WorkingDirectory = appDir,
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    Process.Start(psi);
+                    for (int i = 0; i < 40; i++)
+                    {
+                        Thread.Sleep(100);
+                        if (IsPortOpen("127.0.0.1", DefaultPort)) break;
+                    }
+                    LaunchAppWindow();
+                    return;
                 }
+                catch { }
+            }
+
+            // Standalone mode: run NativeServer directly in-process with a clean System Tray icon
+            NativeServer.StartAsync(DefaultPort);
+            for (int i = 0; i < 50; i++)
+            {
+                Thread.Sleep(100);
+                if (IsPortOpen("127.0.0.1", DefaultPort)) break;
             }
 
             LaunchAppWindow();
+            RunTrayLoop();
+        }
 
-            if (runningInProcess)
+        static void RunTrayLoop()
+        {
+            ApplicationContext ctx = new ApplicationContext();
+
+            Icon appIcon = SystemIcons.Application;
+            try
             {
-                while (true)
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("favicon.ico"))
                 {
-                    Thread.Sleep(60000);
+                    if (s != null) appIcon = new Icon(s);
                 }
             }
+            catch { }
+
+            ContextMenu menu = new ContextMenu();
+            menu.MenuItems.Add("Abrir Panel AnyPC", (s, e) => LaunchAppWindow());
+            menu.MenuItems.Add("-");
+            menu.MenuItems.Add("Salir de AnyPC", (s, e) => ShutdownApplication(ctx));
+
+            trayIcon = new NotifyIcon
+            {
+                Icon = appIcon,
+                Text = "AnyPC Enterprise v" + AppVersion,
+                ContextMenu = menu,
+                Visible = true
+            };
+            trayIcon.DoubleClick += (s, e) => LaunchAppWindow();
+
+            NativeServer.OnShutdownRequested = () =>
+            {
+                try
+                {
+                    ShutdownApplication(ctx);
+                }
+                catch
+                {
+                    Environment.Exit(0);
+                }
+            };
+
+            Application.Run(ctx);
+        }
+
+        static void ShutdownApplication(ApplicationContext ctx)
+        {
+            NativeServer.Stop();
+            try
+            {
+                if (trayIcon != null)
+                {
+                    trayIcon.Visible = false;
+                    trayIcon.Dispose();
+                    trayIcon = null;
+                }
+            }
+            catch { }
+            if (ctx != null) ctx.ExitThread();
+            Environment.Exit(0);
         }
 
         static bool IsRunningServerCurrent(int port)
@@ -125,118 +191,36 @@ namespace AnyPCApp
             }
         }
 
-        static void KillOldServerProcesses(int port)
+        static void RequestOldServerShutdown(int port)
         {
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo("netstat", "-ano")
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/settings/shutdown");
+                req.Method = "POST";
+                req.Timeout = 1500;
+                req.Headers["X-AnyPC-Control"] = "local-upgrade";
+                req.ContentLength = 0;
+                using (WebResponse resp = req.GetResponse()) { }
+            }
+            catch { }
+
+            // Clean managed fallback for older standalone AnyPC instances on the same machine
+            try
+            {
+                int myPid = Process.GetCurrentProcess().Id;
+                foreach (Process proc in Process.GetProcessesByName("AnyPC"))
                 {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true
-                };
-                using (Process p = Process.Start(psi))
-                {
-                    string output = p.StandardOutput.ReadToEnd();
-                    p.WaitForExit(2000);
-                    int myPid = Process.GetCurrentProcess().Id;
-                    foreach (string line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    if (proc.Id != myPid)
                     {
-                        if (line.Contains(":" + port + " ") && line.IndexOf("LISTENING", StringComparison.OrdinalIgnoreCase) >= 0)
+                        try
                         {
-                            string[] parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                            int pid;
-                            if (parts.Length > 0 && int.TryParse(parts[parts.Length - 1], out pid) && pid > 0 && pid != myPid)
-                            {
-                                try { Process.GetProcessById(pid).Kill(); } catch { }
-                            }
+                            if (!proc.CloseMainWindow()) proc.Kill();
                         }
+                        catch { }
                     }
                 }
             }
             catch { }
-
-            try
-            {
-                foreach (Process proc in Process.GetProcessesByName("NovaDeskAgent"))
-                {
-                    try { proc.Kill(); } catch { }
-                }
-            }
-            catch { }
-        }
-
-        static void EnsureRuntimeExtracted()
-        {
-            try
-            {
-                Directory.CreateDirectory(AppDataRoot);
-                Directory.CreateDirectory(RuntimeDir);
-                Directory.CreateDirectory(BinDir);
-                Directory.CreateDirectory(Path.Combine(RuntimeDir, "public"));
-
-                using (Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("engine.zip"))
-                {
-                    if (resStream != null)
-                    {
-                        string zipPath = Path.Combine(AppDataRoot, "engine_v300.zip");
-                        using (FileStream fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
-                        {
-                            resStream.CopyTo(fs);
-                        }
-                        ExtractZipOverwrite(zipPath, RuntimeDir);
-                        try { File.Delete(zipPath); } catch { }
-                    }
-                }
-
-                // Ensure frontend assets are available both at RuntimeDir root and in RuntimeDir\public
-                string pubDir = Path.Combine(RuntimeDir, "public");
-                string[] filesToMirror = new[] { "index.html", "style.css", "app.js", "favicon.ico" };
-                foreach (string f in filesToMirror)
-                {
-                    string rootF = Path.Combine(RuntimeDir, f);
-                    string pubF = Path.Combine(pubDir, f);
-                    if (File.Exists(rootF) && !File.Exists(pubF))
-                    {
-                        try { File.Copy(rootF, pubF, true); } catch { }
-                    }
-                    else if (File.Exists(pubF) && !File.Exists(rootF))
-                    {
-                        try { File.Copy(pubF, rootF, true); } catch { }
-                    }
-                }
-
-                // Copy current executable into RuntimeDir so /AnyPC.exe downloads work from runtime
-                string selfExe = Assembly.GetExecutingAssembly().Location;
-                string targetExe = Path.Combine(RuntimeDir, "AnyPC.exe");
-                if (File.Exists(selfExe))
-                {
-                    try { File.Copy(selfExe, targetExe, true); } catch { }
-                }
-            }
-            catch { }
-        }
-
-        static void ExtractZipOverwrite(string zipFilePath, string destinationDirectoryName)
-        {
-            using (ZipArchive archive = ZipFile.OpenRead(zipFilePath))
-            {
-                foreach (ZipArchiveEntry entry in archive.Entries)
-                {
-                    string fullPath = Path.GetFullPath(Path.Combine(destinationDirectoryName, entry.FullName));
-                    if (!fullPath.StartsWith(Path.GetFullPath(destinationDirectoryName), StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (string.IsNullOrEmpty(entry.Name))
-                    {
-                        Directory.CreateDirectory(fullPath);
-                        continue;
-                    }
-
-                    Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
-                    try { entry.ExtractToFile(fullPath, true); } catch { }
-                }
-            }
         }
 
         static bool HasNodeJs()
@@ -260,54 +244,6 @@ namespace AnyPCApp
             {
                 return false;
             }
-        }
-
-        static void StartBackgroundServer()
-        {
-            string appDir = AppDomain.CurrentDomain.BaseDirectory;
-            // Only use appDir if it is the active developer git repo; otherwise always use RuntimeDir
-            // so old files sitting in a user's Downloads folder are never executed by mistake!
-            bool isDevRepo = Directory.Exists(Path.Combine(appDir, ".git")) && File.Exists(Path.Combine(appDir, "server.js"));
-            string workDir = isDevRepo ? appDir : RuntimeDir;
-
-            if (HasNodeJs() && File.Exists(Path.Combine(workDir, "server.js")))
-            {
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo
-                    {
-                        FileName = "node",
-                        Arguments = "server.js",
-                        WorkingDirectory = workDir,
-                        WindowStyle = ProcessWindowStyle.Hidden,
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    };
-                    Process.Start(psi);
-                    return;
-                }
-                catch { }
-            }
-
-            // Fallback: Built-in 100% Native C# Server (No Node.js required on target laptop!)
-            try
-            {
-                string targetExe = Path.Combine(RuntimeDir, "AnyPC.exe");
-                string selfExe = Assembly.GetExecutingAssembly().Location;
-                string exeToRun = File.Exists(targetExe) ? targetExe : selfExe;
-
-                ProcessStartInfo nativePsi = new ProcessStartInfo
-                {
-                    FileName = exeToRun,
-                    Arguments = "--native-server",
-                    WorkingDirectory = RuntimeDir,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                };
-                Process.Start(nativePsi);
-            }
-            catch { }
         }
 
         static void LaunchAppWindow()
@@ -359,31 +295,16 @@ namespace AnyPCApp
     }
 
     // =========================================================================
-    // BUILT-IN ZERO-DEPENDENCY NATIVE C# SERVER (HTTP + WS + GDI + UDP + CLOUD)
+    // BUILT-IN ZERO-DEPENDENCY NATIVE C# SERVER (HTTP + WS + GDI+ + UDP + CLOUD)
     // =========================================================================
     static class NativeServer
     {
-        [DllImport("user32.dll")] static extern IntPtr OpenDesktop(string lpszDesktop, uint dwFlags, bool fInherit, uint dwDesiredAccess);
-        [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr hDesktop);
-        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
-        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
-        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
-        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
-        [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, int dwRop);
-        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
-        [DllImport("user32.dll")] static extern int GetSystemMetrics(int nIndex);
         [DllImport("user32.dll")] static extern bool SetCursorPos(int X, int Y);
-        [DllImport("user32.dll")] static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, int dwExtraInfo);
-        [DllImport("user32.dll")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, int dwExtraInfo);
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
         [DllImport("user32.dll")] static extern bool LockWorkStation();
 
-        [StructLayout(LayoutKind.Sequential)] struct POINT { public int x; public int y; }
-        [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public POINT ptScreenPos; }
-        [DllImport("user32.dll")] static extern bool GetCursorInfo(out CURSORINFO pci);
-        [DllImport("user32.dll")] static extern bool DrawIcon(IntPtr hDC, int X, int Y, IntPtr hIcon);
-
+        const uint INPUT_MOUSE = 0;
+        const uint INPUT_KEYBOARD = 1;
         const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
         const uint MOUSEEVENTF_LEFTUP = 0x0004;
         const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -391,6 +312,97 @@ namespace AnyPCApp
         const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
         const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
         const uint MOUSEEVENTF_WHEEL = 0x0800;
+        const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+        const uint KEYEVENTF_KEYUP = 0x0002;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MOUSEINPUT
+        {
+            public int dx;
+            public int dy;
+            public uint mouseData;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct KEYBDINPUT
+        {
+            public ushort wVk;
+            public ushort wScan;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct HARDWAREINPUT
+        {
+            public uint uMsg;
+            public ushort wParamL;
+            public ushort wParamH;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        struct INPUT_UNION
+        {
+            [FieldOffset(0)] public MOUSEINPUT mi;
+            [FieldOffset(0)] public KEYBDINPUT ki;
+            [FieldOffset(0)] public HARDWAREINPUT hi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct INPUT
+        {
+            public uint type;
+            public INPUT_UNION U;
+        }
+
+        static void SendMouseFlags(uint flags, int wheelDelta = 0)
+        {
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].U.mi.dwFlags = flags;
+            inp[0].U.mi.mouseData = unchecked((uint)wheelDelta);
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        static void SendKey(ushort vk, bool keyUp)
+        {
+            bool isExt = (vk >= 0x21 && vk <= 0x2E) || vk == 0x5B || vk == 0x5C || vk == 0x5D || vk == 0x6F || vk == 0xA3 || vk == 0xA5;
+            uint flags = (keyUp ? KEYEVENTF_KEYUP : 0u) | (isExt ? KEYEVENTF_EXTENDEDKEY : 0u);
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_KEYBOARD;
+            inp[0].U.ki.wVk = vk;
+            inp[0].U.ki.dwFlags = flags;
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        static void SendKeyCombo(params ushort[] vks)
+        {
+            foreach (ushort vk in vks) SendKey(vk, false);
+            Thread.Sleep(25);
+            for (int i = vks.Length - 1; i >= 0; i--) SendKey(vks[i], true);
+        }
+
+        static Size GetScreenBounds()
+        {
+            try
+            {
+                Rectangle b = Screen.PrimaryScreen.Bounds;
+                return new Size(b.Width, b.Height);
+            }
+            catch
+            {
+                return new Size(1366, 768);
+            }
+        }
+
+        public static Action OnShutdownRequested;
+        static volatile bool isStopping = false;
+        static TcpListener activeListener = null;
+        static Process activeCloudflared = null;
 
         static string deviceId;
         static string deviceName;
@@ -483,7 +495,7 @@ namespace AnyPCApp
         {
             public string RequestId;
             public WsClient Client;
-            public Timer TimeoutTimer;
+            public System.Threading.Timer TimeoutTimer;
         }
 
         static string ConfigFilePath
@@ -491,15 +503,34 @@ namespace AnyPCApp
             get { return Path.Combine(Program.AppDataRoot, "config.json"); }
         }
 
+        public static void StartAsync(int port)
+        {
+            Thread t = new Thread(() => Run(port)) { IsBackground = true };
+            t.Start();
+        }
+
+        public static void Stop()
+        {
+            isStopping = true;
+            try { if (activeListener != null) activeListener.Stop(); } catch { }
+            try
+            {
+                if (activeCloudflared != null && !activeCloudflared.HasExited)
+                    activeCloudflared.Kill();
+            }
+            catch { }
+        }
+
         public static void Run(int port)
         {
             serverPort = port;
+            isStopping = false;
             foreach (var c in ImageCodecInfo.GetImageEncoders())
             {
                 if (c.MimeType == "image/jpeg") { jpegEncoder = c; break; }
             }
 
-            // 1. Bind and start listener immediately on line 1 so the port opens in <2ms
+            // 1. Bind and start listener immediately so port opens in <2ms
             TcpListener listener = null;
             for (int attempt = 0; attempt < 10; attempt++)
             {
@@ -539,8 +570,9 @@ namespace AnyPCApp
             }
 
             if (listener == null) return;
+            activeListener = listener;
 
-            // 2. Initialize configuration, UDP LAN discovery, and cloud tunnel in the background
+            // 2. Initialize configuration, UDP LAN discovery, and cloud tunnel asynchronously
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
@@ -559,24 +591,27 @@ namespace AnyPCApp
             Thread cloudHeartbeat = new Thread(() =>
             {
                 Thread.Sleep(8000);
-                PublishToCloud();
-                while (true)
+                if (!isStopping) PublishToCloud();
+                while (!isStopping)
                 {
                     Thread.Sleep(180000);
-                    PublishToCloud();
+                    if (!isStopping) PublishToCloud();
                 }
             }) { IsBackground = true };
             cloudHeartbeat.Start();
 
-            // 3. Accept connections
-            while (true)
+            // 3. Connection accept loop
+            while (!isStopping)
             {
                 try
                 {
                     TcpClient tcp = listener.AcceptTcpClient();
                     ThreadPool.QueueUserWorkItem(__ => HandleTcpConnection(tcp));
                 }
-                catch { }
+                catch
+                {
+                    if (isStopping) break;
+                }
             }
         }
 
@@ -818,19 +853,18 @@ namespace AnyPCApp
 
                     ThreadPool.QueueUserWorkItem(__ =>
                     {
-                        while (true)
+                        while (!isStopping)
                         {
                             try
                             {
-                                int w = GetSystemMetrics(0);
-                                int h = GetSystemMetrics(1);
+                                Size sc = GetScreenBounds();
                                 var beacon = new Dictionary<string, object>
                                 {
                                     { "type", "anypc_beacon" },
                                     { "id", deviceId },
                                     { "name", deviceName },
                                     { "port", serverPort },
-                                    { "screen", w + "x" + h }
+                                    { "screen", sc.Width + "x" + sc.Height }
                                 };
                                 byte[] data = Encoding.UTF8.GetBytes(json.Serialize(beacon));
                                 udp.Send(data, data.Length, new IPEndPoint(IPAddress.Broadcast, 5055));
@@ -852,7 +886,7 @@ namespace AnyPCApp
                     });
 
                     IPEndPoint remoteEp = new IPEndPoint(IPAddress.Any, 0);
-                    while (true)
+                    while (!isStopping)
                     {
                         try
                         {
@@ -882,6 +916,24 @@ namespace AnyPCApp
             });
         }
 
+        static void DownloadBinaryToFile(string url, string destPath)
+        {
+            string tmp = destPath + ".tmp";
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET";
+            req.UserAgent = "AnyPC-Enterprise";
+            req.Timeout = 60000;
+            req.AllowAutoRedirect = true;
+            using (WebResponse resp = req.GetResponse())
+            using (Stream rs = resp.GetResponseStream())
+            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            {
+                rs.CopyTo(fs);
+            }
+            if (File.Exists(destPath)) File.Delete(destPath);
+            File.Move(tmp, destPath);
+        }
+
         static void StartCloudflaredTunnel()
         {
             ThreadPool.QueueUserWorkItem(_ =>
@@ -889,24 +941,22 @@ namespace AnyPCApp
                 try
                 {
                     try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
-                    string cfPath = Path.Combine(Program.BinDir, "cloudflared.exe");
-                    string localCf = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cloudflared.exe");
-                    if (File.Exists(localCf)) cfPath = localCf;
-                    string runtimeCf = Path.Combine(Program.RuntimeDir, "cloudflared.exe");
-                    if (File.Exists(runtimeCf)) cfPath = runtimeCf;
+                    string[] cfCandidates = new[]
+                    {
+                        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cloudflared.exe"),
+                        Path.Combine(Program.BinDir, "cloudflared.exe"),
+                        @"C:\Program Files\cloudflared\cloudflared.exe",
+                        @"C:\Program Files (x86)\cloudflared\cloudflared.exe"
+                    };
+                    string cfPath = cfCandidates.FirstOrDefault(File.Exists) ?? Path.Combine(Program.BinDir, "cloudflared.exe");
 
                     if (!File.Exists(cfPath))
                     {
                         Directory.CreateDirectory(Program.BinDir);
-                        string tmp = cfPath + ".tmp";
-                        using (WebClient wc = new WebClient())
-                        {
-                            wc.Headers["User-Agent"] = "AnyPC-Enterprise";
-                            wc.DownloadFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", tmp);
-                        }
-                        if (File.Exists(cfPath)) File.Delete(cfPath);
-                        File.Move(tmp, cfPath);
+                        DownloadBinaryToFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", cfPath);
                     }
+
+                    if (isStopping || !File.Exists(cfPath)) return;
 
                     ProcessStartInfo psi = new ProcessStartInfo
                     {
@@ -920,6 +970,7 @@ namespace AnyPCApp
                     };
 
                     Process p = Process.Start(psi);
+                    activeCloudflared = p;
                     DataReceivedEventHandler handler = (s, e) =>
                     {
                         if (string.IsNullOrEmpty(e.Data)) return;
@@ -944,7 +995,6 @@ namespace AnyPCApp
             });
         }
 
-        static IntPtr sharedDesktopHandle = IntPtr.Zero;
         static Bitmap reusableScreenBmp = null;
         static Graphics reusableScreenGfx = null;
         static Bitmap reusableScaledBmp = null;
@@ -953,22 +1003,9 @@ namespace AnyPCApp
         static readonly MemoryStream reusableMs = new MemoryStream(131072);
         static readonly EncoderParameters reusableEp = new EncoderParameters(1);
 
-        static void AttachDesktopOnce()
-        {
-            try
-            {
-                if (sharedDesktopHandle == IntPtr.Zero)
-                    sharedDesktopHandle = OpenDesktop("Default", 0, false, 0x10000000);
-                if (sharedDesktopHandle != IntPtr.Zero)
-                    SetThreadDesktop(sharedDesktopHandle);
-            }
-            catch { }
-        }
-
         static void CaptureLoop()
         {
-            AttachDesktopOnce();
-            while (true)
+            while (!isStopping)
             {
                 int delay = Math.Max(15, 1000 / Math.Max(5, Math.Min(60, targetFps)));
                 try
@@ -996,8 +1033,9 @@ namespace AnyPCApp
 
         static byte[] CaptureScreenJpeg(int quality)
         {
-            int w = GetSystemMetrics(0);
-            int h = GetSystemMetrics(1);
+            Size sc = GetScreenBounds();
+            int w = sc.Width;
+            int h = sc.Height;
             if (w <= 0 || h <= 0) return null;
 
             int maxW = quality >= 80 ? w : 1280;
@@ -1047,7 +1085,6 @@ namespace AnyPCApp
             }
             catch
             {
-                AttachDesktopOnce();
                 return null;
             }
         }
@@ -1059,6 +1096,7 @@ namespace AnyPCApp
                 tcp.NoDelay = true;
                 NetworkStream stream = tcp.GetStream();
                 string remoteIp = ((IPEndPoint)tcp.Client.RemoteEndPoint).Address.ToString();
+                if (remoteIp.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) remoteIp = remoteIp.Substring(7);
 
                 // Read HTTP header
                 List<byte> headerBytes = new List<byte>();
@@ -1127,7 +1165,7 @@ namespace AnyPCApp
                     }
                 }
 
-                HandleHttpRequest(stream, method, fullUrl, urlPath, bodyStr, isLocal);
+                HandleHttpRequest(stream, method, fullUrl, urlPath, headers, bodyStr, isLocal);
                 tcp.Close();
             }
             catch
@@ -1159,17 +1197,18 @@ namespace AnyPCApp
             stream.Flush();
         }
 
-        static void HandleHttpRequest(Stream stream, string method, string fullUrl, string urlPath, string bodyStr, bool isLocal)
+        static void HandleHttpRequest(Stream stream, string method, string fullUrl, string urlPath, Dictionary<string, string> headers, string bodyStr, bool isLocal)
         {
             if (urlPath == "/api/info" && method == "GET")
             {
+                Size sc = GetScreenBounds();
                 WriteJsonResponse(stream, 200, new Dictionary<string, object>
                 {
                     { "version", Program.AppVersion },
                     { "deviceId", deviceId },
                     { "deviceName", deviceName },
                     { "platform", "win32" },
-                    { "screen", new Dictionary<string, int> { { "width", GetSystemMetrics(0) }, { "height", GetSystemMetrics(1) } } },
+                    { "screen", new Dictionary<string, int> { { "width", sc.Width }, { "height", sc.Height } } },
                     { "isLocalHost", isLocal },
                     { "temporaryPin", isLocal ? temporaryPin : null },
                     { "hasMasterPassword", !string.IsNullOrEmpty(passwordHash) },
@@ -1184,6 +1223,24 @@ namespace AnyPCApp
             if (urlPath.StartsWith("/api/settings/") && !isLocal)
             {
                 WriteJsonResponse(stream, 403, new Dictionary<string, object> { { "error", "Solo permitido en la PC anfitriona." } });
+                return;
+            }
+
+            if (urlPath == "/api/settings/shutdown" && method == "POST")
+            {
+                string ctrl = headers.ContainsKey("x-anypc-control") ? headers["x-anypc-control"] : "";
+                if (ctrl != "local-upgrade")
+                {
+                    WriteJsonResponse(stream, 403, new Dictionary<string, object> { { "error", "Header de control requerido." } });
+                    return;
+                }
+                WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "success", true } });
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Thread.Sleep(100);
+                    if (OnShutdownRequested != null) OnShutdownRequested();
+                    else { Stop(); Environment.Exit(0); }
+                });
                 return;
             }
 
@@ -1319,24 +1376,30 @@ namespace AnyPCApp
 
             if (urlPath.Equals("/AnyPC.exe", StringComparison.OrdinalIgnoreCase))
             {
-                byte[] exeBytes = File.ReadAllBytes(Assembly.GetExecutingAssembly().Location);
+                byte[] exeBytes = null;
+                using (FileStream fs = new FileStream(Assembly.GetExecutingAssembly().Location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    fs.CopyTo(ms);
+                    exeBytes = ms.ToArray();
+                }
                 WriteHttpResponse(stream, 200, "application/octet-stream", exeBytes, "Content-Disposition: attachment; filename=\"AnyPC.exe\"\r\n");
                 return;
             }
 
-            // Serve static files from RuntimeDir\public, RuntimeDir, or Embedded Resources
+            // Serve static files from local public\ folder (if running in repo) or Embedded Assembly Resources
             string relName = urlPath == "/" ? "index.html" : urlPath.TrimStart('/');
-            string diskPath1 = Path.Combine(Program.RuntimeDir, "public", relName);
-            string diskPath2 = Path.Combine(Program.RuntimeDir, relName);
-            byte[] content = null;
-
-            if (File.Exists(diskPath1))
+            if (relName.Contains(".."))
             {
-                try { content = File.ReadAllBytes(diskPath1); } catch { }
+                WriteHttpResponse(stream, 403, "text/plain", Encoding.UTF8.GetBytes("Forbidden"), null);
+                return;
             }
-            if (content == null && File.Exists(diskPath2))
+
+            byte[] content = null;
+            string localPublic = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "public", relName);
+            if (File.Exists(localPublic))
             {
-                try { content = File.ReadAllBytes(diskPath2); } catch { }
+                try { content = File.ReadAllBytes(localPublic); } catch { }
             }
 
             if (content == null)
@@ -1487,12 +1550,13 @@ namespace AnyPCApp
                     ws.ClientName = data.ContainsKey("clientName") && data["clientName"] != null ? data["clientName"].ToString() : "Cliente Remoto";
                     ws.ClientDeviceId = data.ContainsKey("clientDeviceId") && data["clientDeviceId"] != null ? data["clientDeviceId"].ToString() : "ANYPC-REMOTE";
 
+                    Size scAuth = GetScreenBounds();
                     ws.SendText(json.Serialize(new Dictionary<string, object>
                     {
                         { "type", "auth_ok" },
                         { "deviceId", deviceId },
                         { "deviceName", deviceName },
-                        { "screen", new Dictionary<string, int> { { "width", GetSystemMetrics(0) }, { "height", GetSystemMetrics(1) } } },
+                        { "screen", new Dictionary<string, int> { { "width", scAuth.Width }, { "height", scAuth.Height } } },
                         { "profile", ws.PermissionProfile }
                     }));
 
@@ -1524,7 +1588,7 @@ namespace AnyPCApp
                 ws.PermissionProfile = data.ContainsKey("profile") && data["profile"] != null ? data["profile"].ToString() : "full";
 
                 var cr = new ConsentReq { RequestId = reqId, Client = ws };
-                cr.TimeoutTimer = new Timer(_ =>
+                cr.TimeoutTimer = new System.Threading.Timer(_ =>
                 {
                     ConsentReq removed;
                     if (pendingConsents.TryRemove(reqId, out removed))
@@ -1561,12 +1625,13 @@ namespace AnyPCApp
                 if (accepted)
                 {
                     cr.Client.IsAuthenticated = true;
+                    Size scConsent = GetScreenBounds();
                     cr.Client.SendText(json.Serialize(new Dictionary<string, object>
                     {
                         { "type", "auth_ok" },
                         { "deviceId", deviceId },
                         { "deviceName", deviceName },
-                        { "screen", new Dictionary<string, int> { { "width", GetSystemMetrics(0) }, { "height", GetSystemMetrics(1) } } },
+                        { "screen", new Dictionary<string, int> { { "width", scConsent.Width }, { "height", scConsent.Height } } },
                         { "profile", cr.Client.PermissionProfile }
                     }));
 
@@ -1691,7 +1756,7 @@ namespace AnyPCApp
             if (type == "text" && data.ContainsKey("text"))
             {
                 if (!ws.AllowClipboard) return;
-                System.Windows.Forms.SendKeys.SendWait(data["text"].ToString());
+                try { SendKeys.SendWait(data["text"].ToString()); } catch { }
                 return;
             }
             else if (type == "shortcut")
@@ -1699,7 +1764,10 @@ namespace AnyPCApp
                 if (!ws.AllowShortcuts) return;
                 string sc = (data.ContainsKey("action") ? data["action"].ToString() : (data.ContainsKey("name") ? data["name"].ToString() : "")).ToLowerInvariant();
                 if (sc == "lock") LockWorkStation();
-                else if (sc == "taskmgr") Process.Start("taskmgr.exe");
+                else if (sc == "taskmgr") SendKeyCombo(0x11, 0x10, 0x1B); // Ctrl + Shift + Esc
+                else if (sc == "desktop") SendKeyCombo(0x5B, 0x44);       // Win + D
+                else if (sc == "alttab") SendKeyCombo(0x12, 0x09);        // Alt + Tab
+                else if (sc == "esc") SendKeyCombo(0x1B);                 // Escape
                 return;
             }
             else if (type == "set_quality" && data.ContainsKey("quality"))
@@ -1728,55 +1796,36 @@ namespace AnyPCApp
                 string act = data.ContainsKey("action") ? data["action"].ToString() : "";
                 if (act == "down")
                 {
-                    if (btn == 0) mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-                    else if (btn == 2) mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
-                    else if (btn == 1) mouse_event(MOUSEEVENTF_MIDDLEDOWN, 0, 0, 0, 0);
+                    if (btn == 0) SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
+                    else if (btn == 2) SendMouseFlags(MOUSEEVENTF_RIGHTDOWN);
+                    else if (btn == 1) SendMouseFlags(MOUSEEVENTF_MIDDLEDOWN);
                 }
                 else if (act == "up")
                 {
-                    if (btn == 0) mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
-                    else if (btn == 2) mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
-                    else if (btn == 1) mouse_event(MOUSEEVENTF_MIDDLEUP, 0, 0, 0, 0);
+                    if (btn == 0) SendMouseFlags(MOUSEEVENTF_LEFTUP);
+                    else if (btn == 2) SendMouseFlags(MOUSEEVENTF_RIGHTUP);
+                    else if (btn == 1) SendMouseFlags(MOUSEEVENTF_MIDDLEUP);
                 }
                 else if (act == "dblclick")
                 {
-                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-                    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                    SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
+                    SendMouseFlags(MOUSEEVENTF_LEFTUP);
                     Thread.Sleep(25);
-                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
-                    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                    SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
+                    SendMouseFlags(MOUSEEVENTF_LEFTUP);
                 }
             }
             else if (type == "wheel")
             {
                 int dy = data.ContainsKey("deltaY") ? Convert.ToInt32(data["deltaY"]) : 0;
                 int winDelta = dy > 0 ? -120 : (dy < 0 ? 120 : 0);
-                if (winDelta != 0) mouse_event(MOUSEEVENTF_WHEEL, 0, 0, (uint)winDelta, 0);
+                if (winDelta != 0) SendMouseFlags(MOUSEEVENTF_WHEEL, winDelta);
             }
             else if (type == "key")
             {
-                byte vk = Convert.ToByte(data["vk"]);
+                ushort vk = Convert.ToUInt16(data["vk"]);
                 string act = data.ContainsKey("action") ? data["action"].ToString() : "";
-                keybd_event(vk, 0, act == "up" ? 2u : 0u, 0);
-            }
-            else if (type == "text" && data.ContainsKey("text"))
-            {
-                System.Windows.Forms.SendKeys.SendWait(data["text"].ToString());
-            }
-            else if (type == "shortcut")
-            {
-                string sc = (data.ContainsKey("action") ? data["action"].ToString() : (data.ContainsKey("name") ? data["name"].ToString() : "")).ToLowerInvariant();
-                if (sc == "lock") LockWorkStation();
-                else if (sc == "taskmgr") Process.Start("taskmgr.exe");
-            }
-            else if (type == "set_quality" && data.ContainsKey("quality"))
-            {
-                currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
-            }
-            else if (type == "settings")
-            {
-                if (data.ContainsKey("quality")) currentQuality = Math.Max(10, Math.Min(95, Convert.ToInt32(data["quality"])));
-                if (data.ContainsKey("fps")) targetFps = Math.Max(5, Math.Min(60, Convert.ToInt32(data["fps"])));
+                SendKey(vk, act == "up");
             }
         }
 
@@ -1833,23 +1882,67 @@ namespace AnyPCApp
             }
         }
 
+        [ComImport]
+        [Guid("00021401-0000-0000-C000-000000000046")]
+        class ShellLink { }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("000214F9-0000-0000-C000-000000000046")]
+        interface IShellLinkW
+        {
+            void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cchMaxPath, IntPtr pfd, int fFlags);
+            void GetIDList(out IntPtr ppidl);
+            void SetIDList(IntPtr pidl);
+            void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cchMaxName);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cchMaxPath);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+            void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cchMaxPath);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+            void GetHotkey(out short pwHotkey);
+            void SetHotkey(short wHotkey);
+            void GetShowCmd(out int piShowCmd);
+            void SetShowCmd(int iShowCmd);
+            void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+            void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+            void Resolve(IntPtr hwnd, int fFlags);
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+        }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("0000010b-0000-0000-C000-000000000046")]
+        interface IPersistFile
+        {
+            void GetClassID(out Guid pClassID);
+            [PreserveSig] int IsDirty();
+            void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+            void Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+            void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+            void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
+        }
+
         static void CreateShortcut(string lnkPath, string targetExe, string workDir)
         {
-            try
+            Thread staThread = new Thread(() =>
             {
-                string ps = string.Format(
-                    "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut('{0}'); $s.TargetPath = '{1}'; $s.WorkingDirectory = '{2}'; $s.IconLocation = '{1},0'; $s.Save()",
-                    lnkPath.Replace("'", "''"), targetExe.Replace("'", "''"), workDir.Replace("'", "''")
-                );
-                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"" + ps + "\"")
+                try
                 {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                using (Process p = Process.Start(psi)) p.WaitForExit(3000);
-            }
-            catch { }
+                    IShellLinkW link = (IShellLinkW)new ShellLink();
+                    link.SetPath(targetExe);
+                    link.SetWorkingDirectory(workDir);
+                    link.SetDescription("AnyPC Enterprise Remote Desktop");
+                    link.SetIconLocation(targetExe, 0);
+                    IPersistFile file = (IPersistFile)link;
+                    file.Save(lnkPath, false);
+                }
+                catch { }
+            });
+            staThread.SetApartmentState(ApartmentState.STA);
+            staThread.Start();
+            staThread.Join(3000);
         }
     }
 }
