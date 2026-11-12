@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.4.2',
+        version: '3.4.3',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -751,6 +751,12 @@ wss.on('connection', (ws, req) => {
       // 6. Ping / Latency
       if (data.type === 'ping') {
         ws.send(JSON.stringify({ type: 'pong', clientTime: data.clientTime, serverTime: Date.now() }));
+        return;
+      }
+
+      if (data.type === 'disconnect') {
+        ws.isAuthenticated = false;
+        try { ws.close(); } catch (_) {}
         return;
       }
 

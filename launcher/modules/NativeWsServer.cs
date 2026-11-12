@@ -23,7 +23,7 @@ namespace AnyPCApp
 
         static void HandleWebSocketClient(TcpClient tcp, Stream stream, string clientIp, bool isLocal)
         {
-            var client = new WsClient { Stream = stream, Ip = clientIp, IsLocal = isLocal };
+            var client = new WsClient { Tcp = tcp, Stream = stream, Ip = clientIp, IsLocal = isLocal };
             clients[client.Id] = client;
 
             try
@@ -35,8 +35,6 @@ namespace AnyPCApp
                     if (b0 == -1 || b1 == -1) break;
 
                     int opcode = b0 & 0x0F;
-                    if (opcode == 0x08) break; // Close
-
                     bool masked = (b1 & 0x80) != 0;
                     long payloadLen = b1 & 0x7F;
                     if (payloadLen == 126)
@@ -70,7 +68,17 @@ namespace AnyPCApp
                         for (int i = 0; i < payload.Length; i++) payload[i] ^= mask[i % 4];
                     }
 
-                    if (opcode == 0x01) // Text frame
+                    if (opcode == 0x08) // Close frame
+                    {
+                        client.SendClose();
+                        break;
+                    }
+                    else if (opcode == 0x09) // Ping frame
+                    {
+                        client.SendPong(payload);
+                        continue;
+                    }
+                    else if (opcode == 0x01) // Text frame
                     {
                         string text = Encoding.UTF8.GetString(payload);
                         ProcessWsMessage(client, text);
@@ -301,14 +309,34 @@ namespace AnyPCApp
 
             if (type == "terminate_sessions" && ws.IsLocal)
             {
+                bool endedAny = false;
                 foreach (var c in clients.Values)
                 {
                     if (c.Id != ws.Id && c.IsAuthenticated)
                     {
+                        endedAny = true;
                         c.IsAuthenticated = false;
                         c.SendText(json.Serialize(new Dictionary<string, object> { { "type", "session_terminated" }, { "error", "El anfitrión ha finalizado la sesión." } }));
+                        c.SendClose();
+                        try { if (c.Tcp != null) c.Tcp.Close(); } catch { }
                     }
                 }
+                if (endedAny)
+                {
+                    BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "active_session_ended" } });
+                }
+                return;
+            }
+
+            if (type == "disconnect")
+            {
+                if (ws.IsAuthenticated)
+                {
+                    ws.IsAuthenticated = false;
+                    BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "active_session_ended" }, { "clientName", ws.ClientName } });
+                }
+                ws.SendClose();
+                try { if (ws.Tcp != null) ws.Tcp.Close(); } catch { }
                 return;
             }
 
@@ -401,7 +429,7 @@ namespace AnyPCApp
             if (type == "text" && data.ContainsKey("text"))
             {
                 if (!ws.AllowClipboard) return;
-                try { SendKeys.SendWait(data["text"].ToString()); } catch { }
+                try { SendUnicodeText(data["text"].ToString()); } catch { }
                 return;
             }
             else if (type == "shortcut")

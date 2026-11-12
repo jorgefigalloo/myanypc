@@ -19,15 +19,15 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.4.2.0")]
-[assembly: AssemblyFileVersion("3.4.2.0")]
-[assembly: AssemblyInformationalVersion("3.4.2 Enterprise")]
+[assembly: AssemblyVersion("3.4.3.0")]
+[assembly: AssemblyFileVersion("3.4.3.0")]
+[assembly: AssemblyInformationalVersion("3.4.3 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.4.2";
+        public const string AppVersion = "3.4.3";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -385,6 +385,7 @@ namespace AnyPCApp
         class WsClient
         {
             public string Id = Guid.NewGuid().ToString("N");
+            public TcpClient Tcp;
             public Stream Stream;
             public string Ip;
             public bool IsLocal;
@@ -405,6 +406,16 @@ namespace AnyPCApp
             public void SendText(string text)
             {
                 SendFrame(0x81, Encoding.UTF8.GetBytes(text));
+            }
+
+            public void SendClose()
+            {
+                SendFrame(0x88, new byte[0]);
+            }
+
+            public void SendPong(byte[] payload)
+            {
+                SendFrame(0x8A, payload ?? new byte[0]);
             }
 
             public void SendBinary(byte[] data)

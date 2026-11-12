@@ -27,6 +27,7 @@ namespace AnyPCApp
         const uint MOUSEEVENTF_WHEEL = 0x0800;
         const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
         const uint KEYEVENTF_KEYUP = 0x0002;
+        const uint KEYEVENTF_UNICODE = 0x0004;
 
         [StructLayout(LayoutKind.Sequential)]
         struct MOUSEINPUT
@@ -97,6 +98,46 @@ namespace AnyPCApp
             foreach (ushort vk in vks) SendKey(vk, false);
             Thread.Sleep(25);
             for (int i = vks.Length - 1; i >= 0; i--) SendKey(vks[i], true);
+        }
+
+        static void SendUnicodeText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '\r')
+                {
+                    if (i + 1 < text.Length && text[i + 1] == '\n') i++;
+                    SendKey(0x0D, false);
+                    SendKey(0x0D, true);
+                    continue;
+                }
+                if (ch == '\n')
+                {
+                    SendKey(0x0D, false);
+                    SendKey(0x0D, true);
+                    continue;
+                }
+                if (ch == '\t')
+                {
+                    SendKey(0x09, false);
+                    SendKey(0x09, true);
+                    continue;
+                }
+                INPUT[] inp = new INPUT[2];
+                inp[0].type = INPUT_KEYBOARD;
+                inp[0].U.ki.wVk = 0;
+                inp[0].U.ki.wScan = (ushort)ch;
+                inp[0].U.ki.dwFlags = KEYEVENTF_UNICODE;
+
+                inp[1].type = INPUT_KEYBOARD;
+                inp[1].U.ki.wVk = 0;
+                inp[1].U.ki.wScan = (ushort)ch;
+                inp[1].U.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+
+                SendInput(2, inp, Marshal.SizeOf(typeof(INPUT)));
+            }
         }
 
         static Size GetScreenBounds()

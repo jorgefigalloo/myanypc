@@ -307,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.4.2 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.4.3 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -355,8 +355,8 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)'
-              : 'Conectando Internet... (Wi-Fi Activo • v3.4.2)';
+              ? 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)'
+              : 'Conectando Internet... (Wi-Fi Activo • v3.4.3)';
           }
           if (!hostInfo.publicTunnelUrl) {
             let tunnelChecks = 0;
@@ -373,7 +373,7 @@
                   if (latest && latest.publicTunnelUrl) {
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
-                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)';
+                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)';
                     clearInterval(tunnelWatch);
                   }
                 }
@@ -521,8 +521,8 @@
         hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
         if (globalStatusText) {
           globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
-            ? 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)'
-            : 'Conectando Internet... (Wi-Fi Activo • v3.4.2)';
+            ? 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)'
+            : 'Conectando Internet... (Wi-Fi Activo • v3.4.3)';
         }
       };
 
@@ -551,7 +551,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -673,6 +673,9 @@
       hostWs.send(JSON.stringify({ type: 'terminate_sessions' }));
     }
     hideHostActiveBanner();
+    if (typeof closeAnyDeskHostSession === 'function') {
+      closeAnyDeskHostSession();
+    }
   });
 
   // =============================================================
@@ -1315,22 +1318,66 @@
     clientWs.send(JSON.stringify({ type: 'ping', clientTime: performance.now(), time: performance.now() }));
     remoteCanvas.focus();
 
-    // Trigger initial frame capture with fast low-latency quality
+    // Trigger initial frame capture with fast low-latency quality and sync toolbar slider
+    if (qualitySlider) qualitySlider.value = 52;
+    if (qualityVal) qualityVal.textContent = '52%';
     clientWs.send(JSON.stringify({ type: 'set_quality', quality: 52 }));
+  }
+
+  function resetToolbarPosition() {
+    if (!floatingToolbar) return;
+    floatingToolbar.classList.remove('toolbar-dragged', 'is-dragging');
+    floatingToolbar.style.left = '';
+    floatingToolbar.style.top = '';
+    floatingToolbar.style.right = '';
+  }
+
+  function closeToolbarDropdowns() {
+    if (specialKeysMenu) specialKeysMenu.classList.add('hidden');
+    if (settingsMenu) settingsMenu.classList.add('hidden');
+    if (btnSpecialKeys) btnSpecialKeys.classList.remove('is-active');
+    if (btnSettings) btnSettings.classList.remove('is-active');
   }
 
   function handleClientDisconnect() {
     isConnected = false;
     if (pingInterval) clearInterval(pingInterval);
+    pingInterval = null;
     loadingOverlay.classList.remove('hidden');
     const privOverlay = document.getElementById('privacyPauseOverlay');
     if (privOverlay) privOverlay.classList.add('hidden');
     const cDrawer = document.getElementById('clientChatDrawer');
     if (cDrawer) cDrawer.classList.add('hidden');
+    if (textModal) textModal.classList.add('hidden');
+    closeToolbarDropdowns();
+    resetToolbarPosition();
+    if (btnFullscreen) btnFullscreen.classList.remove('is-active');
     authPortal.classList.remove('hidden');
     remoteWorkspace.classList.add('hidden');
     waitingModal.classList.add('hidden');
     resetClientButtons();
+  }
+
+  function disconnectClientSession() {
+    const ws = clientWs;
+    clientWs = null;
+    if (ws) {
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      try {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'disconnect' }));
+        }
+      } catch (e) {}
+      try { ws.close(); } catch (e) {}
+    }
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFs) Promise.resolve(exitFs.call(document)).catch(() => {});
+    }
+    handleClientDisconnect();
   }
 
   function resetClientButtons() {
@@ -1372,12 +1419,11 @@
   }
 
   btnDisconnect.addEventListener('click', () => {
-    if (clientWs) clientWs.close();
+    disconnectClientSession();
   });
 
   btnSwitchDevice.addEventListener('click', () => {
-    if (clientWs) clientWs.close();
-    handleClientDisconnect();
+    disconnectClientSession();
   });
 
   // =============================================================
@@ -1774,7 +1820,8 @@
   if (btnInstallAnyPC) {
     btnInstallAnyPC.addEventListener('click', async () => {
       if (!isHostMachine) {
-        window.location.href = '/AnyPC.exe';
+        const useCloudExe = window.location.hostname.includes('vercel.app') || window.location.pathname.startsWith('/app');
+        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.4.3' : '/AnyPC.exe';
         return;
       }
       try {
@@ -1942,11 +1989,60 @@
   // =============================================================
   // 8. Toolbar Controls & Menus
   // =============================================================
+  // Draggable Floating Toolbar via "..." Handle (Double-click resets to top center)
+  const toolbarDragHandle = floatingToolbar ? floatingToolbar.querySelector('.toolbar-drag-handle') : null;
+  if (floatingToolbar && toolbarDragHandle) {
+    let draggingToolbar = false;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+
+    toolbarDragHandle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const rect = floatingToolbar.getBoundingClientRect();
+      draggingToolbar = true;
+      dragOffsetX = e.clientX - rect.left;
+      dragOffsetY = e.clientY - rect.top;
+      floatingToolbar.style.left = `${rect.left}px`;
+      floatingToolbar.style.top = `${rect.top}px`;
+      floatingToolbar.classList.add('toolbar-dragged', 'is-dragging');
+      if (toolbarDragHandle.setPointerCapture) {
+        try { toolbarDragHandle.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    });
+
+    toolbarDragHandle.addEventListener('pointermove', (e) => {
+      if (!draggingToolbar) return;
+      const rect = floatingToolbar.getBoundingClientRect();
+      const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+      const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+      const nextX = Math.max(8, Math.min(maxX, e.clientX - dragOffsetX));
+      const nextY = Math.max(8, Math.min(maxY, e.clientY - dragOffsetY));
+      floatingToolbar.style.left = `${nextX}px`;
+      floatingToolbar.style.top = `${nextY}px`;
+    });
+
+    const stopToolbarDrag = () => {
+      if (!draggingToolbar) return;
+      draggingToolbar = false;
+      floatingToolbar.classList.remove('is-dragging');
+    };
+    toolbarDragHandle.addEventListener('pointerup', stopToolbarDrag);
+    toolbarDragHandle.addEventListener('pointercancel', stopToolbarDrag);
+    toolbarDragHandle.addEventListener('dblclick', () => resetToolbarPosition());
+  }
+
   btnSpecialKeys.addEventListener('click', (e) => {
     e.stopPropagation();
-    specialKeysMenu.classList.toggle('hidden');
-    settingsMenu.classList.add('hidden');
+    const willOpen = specialKeysMenu.classList.contains('hidden');
+    closeToolbarDropdowns();
+    if (willOpen) {
+      specialKeysMenu.classList.remove('hidden');
+      btnSpecialKeys.classList.add('is-active');
+    }
   });
+
+  specialKeysMenu.addEventListener('click', (e) => e.stopPropagation());
 
   specialKeysMenu.querySelectorAll('.menu-item').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1954,19 +2050,24 @@
       if (clientWs && clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(JSON.stringify({ type: 'shortcut', action }));
       }
-      specialKeysMenu.classList.add('hidden');
+      closeToolbarDropdowns();
     });
   });
 
   btnSettings.addEventListener('click', (e) => {
     e.stopPropagation();
-    settingsMenu.classList.toggle('hidden');
-    specialKeysMenu.classList.add('hidden');
+    const willOpen = settingsMenu.classList.contains('hidden');
+    closeToolbarDropdowns();
+    if (willOpen) {
+      settingsMenu.classList.remove('hidden');
+      btnSettings.classList.add('is-active');
+    }
   });
 
+  settingsMenu.addEventListener('click', (e) => e.stopPropagation());
+
   document.addEventListener('click', () => {
-    specialKeysMenu.classList.add('hidden');
-    settingsMenu.classList.add('hidden');
+    closeToolbarDropdowns();
   });
 
   qualitySlider.addEventListener('input', () => {
@@ -1987,22 +2088,58 @@
     updateCanvasLayout();
   });
 
+  function syncFullscreenButtonState() {
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (btnFullscreen) {
+      btnFullscreen.classList.toggle('is-active', isFs);
+      btnFullscreen.title = isFs ? 'Salir de pantalla completa' : 'Pantalla completa';
+    }
+  }
+
   btnFullscreen.addEventListener('click', () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!isFs) {
+      const reqFs = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+      if (reqFs) Promise.resolve(reqFs.call(document.documentElement)).catch(() => {});
     } else {
-      document.exitFullscreen().catch(() => {});
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFs) Promise.resolve(exitFs.call(document)).catch(() => {});
     }
   });
 
+  document.addEventListener('fullscreenchange', syncFullscreenButtonState);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenButtonState);
+
   // Text Injection Modal
   btnTextModal.addEventListener('click', () => {
+    closeToolbarDropdowns();
     textModal.classList.remove('hidden');
     remoteTextInput.focus();
   });
 
   btnCancelText.addEventListener('click', () => {
     textModal.classList.add('hidden');
+    if (remoteCanvas) remoteCanvas.focus();
+  });
+
+  if (textModal) {
+    textModal.addEventListener('click', (e) => {
+      if (e.target === textModal) {
+        textModal.classList.add('hidden');
+        if (remoteCanvas) remoteCanvas.focus();
+      }
+    });
+  }
+
+  remoteTextInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      textModal.classList.add('hidden');
+      if (remoteCanvas) remoteCanvas.focus();
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      btnSendText.click();
+    }
   });
 
   btnSendText.addEventListener('click', () => {
@@ -2011,6 +2148,7 @@
       clientWs.send(JSON.stringify({ type: 'text', text }));
       remoteTextInput.value = '';
       textModal.classList.add('hidden');
+      if (remoteCanvas) remoteCanvas.focus();
     }
   });
 

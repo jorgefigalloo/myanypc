@@ -93,3 +93,10 @@ compile-launcher.bat
 - La función `isConnectingToSelf(input)` en `app.js` evalúa `isHostMachine`:
 - Si es la máquina anfitriona (`isHostMachine === true`): bloquea conectarse a sí misma para evitar bucles infinitos.
 - Si es un visitante remoto / laptop (`isHostMachine === false`): permite conectarse al anfitrión y solo previene bucles si el usuario introduce su propio ID de cliente.
+
+---
+
+## 6. Reglas de Barras, Desconexión y Menús Flotantes (`v3.4.3`)
+- Toda desconexión desde `#btnDisconnect` o `#btnSwitchDevice` debe usar `disconnectClientSession()` (envía `{ type: 'disconnect' }`, sale de fullscreen, limpia el socket y llama a `handleClientDisconnect()` al instante sin esperar el handshake TCP/Cloudflare).
+- En `NativeWsServer.cs`, el loop WebSocket siempre responde `0x88` (`SendClose()`) ante opcode `0x08`, `0x8A` (`SendPong()`) ante `0x09` e inyecta texto mediante `SendInput` + `KEYEVENTF_UNICODE` (nunca `SendKeys.SendWait`, que falla con símbolos).
+- Nunca colocar `overflow-x: auto` en `.glass-toolbar` porque CSS recorta verticalmente `#specialKeysMenu` y `#settingsMenu`. Mantener sincronizados `public/app.js` + `public/style.css` hacia `landing/app/`.

@@ -1,13 +1,13 @@
 @echo off
-title Compilador de Aplicativo AnyPC Desktop Standalone v3.4.2
+title Compilador de Aplicativo AnyPC Desktop Standalone v3.4.3
 echo ========================================================
-echo   Compilando AnyPC.exe Standalone v3.4.2 (C# Modular)
+echo   Compilando AnyPC.exe Standalone v3.4.3 (C# Modular)
 echo ========================================================
 echo.
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /win32icon:"..\app.ico" /win32manifest:"app.manifest" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /resource:"..\public\index.html",index.html /resource:"..\public\style.css",style.css /resource:"..\public\app.js",app.js /resource:"..\public\favicon.ico",favicon.ico /resource:"..\public\js\password-vault.js",password-vault.js /resource:"..\public\js\mobile-touch.js",mobile-touch.js /resource:"..\public\manifest.json",manifest.json /resource:"..\public\sw.js",sw.js /out:"..\AnyPC.exe" AnyPCApp.cs modules\NativeInput.cs modules\NativeDiscovery.cs modules\NativeHttpServer.cs modules\NativeWsServer.cs modules\NativeInstaller.cs
 if %ERRORLEVEL% EQU 0 (
     echo.
-    echo [EXITO] Aplicativo AnyPC.exe v3.4.2 compilado con arquitectura modular y recursos PWA.
+    echo [EXITO] Aplicativo AnyPC.exe v3.4.3 compilado con arquitectura modular y recursos PWA.
 ) else (
     echo.
     echo [ERROR] Error al compilar AnyPC.exe.
