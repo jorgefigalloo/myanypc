@@ -307,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.4.1 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.4.2 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -355,8 +355,8 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.4.1 • Cloud + Wi-Fi Activo)'
-              : 'Conectando Internet... (Wi-Fi Activo • v3.4.1)';
+              ? 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)'
+              : 'Conectando Internet... (Wi-Fi Activo • v3.4.2)';
           }
           if (!hostInfo.publicTunnelUrl) {
             let tunnelChecks = 0;
@@ -373,7 +373,7 @@
                   if (latest && latest.publicTunnelUrl) {
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
-                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.1 • Cloud + Wi-Fi Activo)';
+                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)';
                     clearInterval(tunnelWatch);
                   }
                 }
@@ -483,13 +483,23 @@
   const unattendedPwdContainer = document.getElementById('unattendedPwdContainer');
   const toggleArrow = document.getElementById('toggleArrow');
   if (btnToggleUnattended && unattendedPwdContainer) {
+    if (pinInput && unattendedPwdContainer.classList.contains('hidden')) {
+      pinInput.value = '';
+      setTimeout(() => {
+        if (unattendedPwdContainer.classList.contains('hidden') && pinInput) {
+          pinInput.value = '';
+        }
+      }, 350);
+    }
     btnToggleUnattended.addEventListener('click', () => {
       const isHidden = unattendedPwdContainer.classList.toggle('hidden');
       if (toggleArrow) toggleArrow.textContent = isHidden ? '▾' : '▴';
       if (!isHidden && pinInput) {
+        pinInput.removeAttribute('readonly');
         pinInput.focus();
       } else if (isHidden && pinInput) {
         pinInput.value = '';
+        pinInput.setAttribute('readonly', 'readonly');
       }
     });
   }
@@ -509,7 +519,11 @@
 
       hostWs.onopen = () => {
         hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
-        globalStatusText.textContent = 'Listo para conectarse';
+        if (globalStatusText) {
+          globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
+            ? 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)'
+            : 'Conectando Internet... (Wi-Fi Activo • v3.4.2)';
+        }
       };
 
       hostWs.onmessage = (event) => {
@@ -537,7 +551,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.4.1 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.4.2 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -837,7 +851,7 @@
     }
   }
 
-  async function startClientSession(authPayload, isConsentMode, keepPasswordBoxVisible = false) {
+  async function startClientSession(authPayload, isConsentMode) {
     hideAuthError();
 
     const rawTarget = (remoteTargetInput.value || '').trim();
@@ -848,7 +862,7 @@
       return;
     }
 
-    if (waitingPasswordBox && !keepPasswordBoxVisible) {
+    if (waitingPasswordBox) {
       waitingPasswordBox.classList.add('hidden');
     }
 
@@ -967,6 +981,7 @@
   let pendingPasswordToSave = '';
   let pendingRememberFlag = false;
   let usedRememberedPassword = false;
+  let pendingPwdChangedNotice = false;
 
   const rememberPwdMainChk = document.getElementById('rememberPwdMainChk');
   const btnClearSavedPwd = document.getElementById('btnClearSavedPwd');
@@ -1058,7 +1073,8 @@
 
   btnConnect.addEventListener('click', () => {
     const rawTarget = (remoteTargetInput ? remoteTargetInput.value : '').trim();
-    const typedKey = pinInput.value.trim();
+    const isUnattendedOpen = Boolean(unattendedPwdContainer && !unattendedPwdContainer.classList.contains('hidden'));
+    const typedKey = (isUnattendedOpen && pinInput) ? pinInput.value.trim() : '';
     const savedKey = (!typedKey && window.AnyPCPasswordVault)
       ? window.AnyPCPasswordVault.getPassword(rawTarget)
       : '';
@@ -1071,6 +1087,7 @@
     const myDeviceName = detectDeviceName();
     const myTunnelUrl = (hostInfo && hostInfo.publicTunnelUrl) ? hostInfo.publicTunnelUrl : '';
 
+    pendingPwdChangedNotice = false;
     if (waitingPwdInput) waitingPwdInput.value = '';
     if (waitingPwdError) waitingPwdError.classList.add('hidden');
     if (waitingPwdTitle) waitingPwdTitle.textContent = 'Ingresar con Clave de Acceso No Presencial';
@@ -1174,11 +1191,24 @@
             waitingPasswordBox.classList.toggle('hidden', !hostHasPwd);
           }
           if (hostHasPwd) {
-            if (waitingPwdTitle) {
-              waitingPwdTitle.textContent = '🔑 Este equipo tiene Clave de Acceso No Presencial (Ingresa aquí):';
+            if (waitingPwdInput) waitingPwdInput.value = '';
+            if (pendingPwdChangedNotice) {
+              if (waitingPwdTitle) {
+                waitingPwdTitle.textContent = '🔄 La clave de esa PC cambió. Ingresa la nueva contraseña:';
+              }
+              if (waitingPwdError) {
+                waitingPwdError.textContent = 'La clave anterior ya no es válida porque fue modificada en la PC remota. Escribe la nueva clave:';
+                waitingPwdError.classList.remove('hidden');
+              }
+            } else {
+              if (waitingPwdTitle) {
+                waitingPwdTitle.textContent = '🔑 Este equipo tiene Clave de Acceso No Presencial (Ingresa aquí):';
+              }
+              if (waitingPwdError) waitingPwdError.classList.add('hidden');
             }
             setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 80);
           }
+          pendingPwdChangedNotice = false;
         } else if (msg.type === 'auth_fail_inline') {
           // Wrong password entered inside waitingModal -> show inline error without closing connection!
           if (waitingPwdError) {
@@ -1188,12 +1218,13 @@
           if (waitingPwdInput) waitingPwdInput.select();
         } else if (msg.type === 'auth_fail' || msg.type === 'consent_timeout') {
           if (msg.type === 'auth_fail' && usedRememberedPassword && window.AnyPCPasswordVault) {
-            // Remote PC changed its password! Clear old remembered password and prompt for the new one inside waitingModal
+            // Remote PC changed or disabled its password! Clear old remembered password and request consent normally
             const rawTarget = remoteTargetInput ? remoteTargetInput.value : '';
             window.AnyPCPasswordVault.removePassword(rawTarget);
             syncSavedPwdUI();
             usedRememberedPassword = false;
             pendingPasswordToSave = '';
+            pendingPwdChangedNotice = true;
             if (clientWs) { try { clientWs.close(); } catch (e) {} }
             const myId = getOrCreateClientDeviceId();
             const myDeviceName = detectDeviceName();
@@ -1205,18 +1236,7 @@
               clientDeviceId: myId,
               tunnelUrl: myTunnelUrl,
               profile: profile
-            }, true, true);
-            if (waitingPasswordBox) {
-              waitingPasswordBox.classList.remove('hidden');
-            }
-            if (waitingPwdTitle) {
-              waitingPwdTitle.textContent = '🔄 La clave de esa PC cambió. Ingresa la nueva contraseña:';
-            }
-            if (waitingPwdError) {
-              waitingPwdError.textContent = 'La clave anterior ya no es válida porque fue modificada en la PC remota. Escribe la nueva clave:';
-              waitingPwdError.classList.remove('hidden');
-            }
-            setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 150);
+            }, true);
             return;
           }
           waitingModal.classList.add('hidden');
@@ -1894,7 +1914,7 @@
   btnRegeneratePin.addEventListener('click', async () => {
     secErrorMsg.classList.add('hidden');
     secSuccessMsg.classList.add('hidden');
-    const currentKey = secCurrentKey.value.trim() || pinInput.value.trim();
+    const currentKey = secCurrentKey.value.trim();
 
     try {
       const res = await fetch('/api/settings/regenerate-pin', {
