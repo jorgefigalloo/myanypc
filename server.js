@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.4.3',
+        version: '3.4.4',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -184,6 +184,11 @@ const server = http.createServer((req, res) => {
   // API Change Password
   if (urlPath === '/api/settings/password' && req.method === 'POST') {
     readBody(req, (err, data) => {
+      if (err || !data || typeof data !== 'object') {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Solicitud JSON inválida.' }));
+        return;
+      }
       const rate = security.checkRateLimit(clientIp);
       if (!rate.allowed) {
         res.writeHead(429, { 'Content-Type': 'application/json' });
@@ -215,12 +220,23 @@ const server = http.createServer((req, res) => {
       config.passwordHash = configModule.hashPassword(data.newPassword, newSalt);
       delete config.defaultPasswordDisplay;
       configModule.saveConfig(config);
-      autostart.setAutostart(true);
+      let autostartActive = autostart.isAutostartEnabled();
+      if (!autostartActive) {
+        try {
+          autostart.setAutostart(true);
+          autostartActive = autostart.isAutostartEnabled();
+        } catch (_) {}
+      }
       security.recordAttempt(clientIp, true);
       security.logAudit('PASSWORD_CHANGED', clientIp, { deviceId: config.deviceId });
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, autostart: true, message: 'Contraseña guardada e inicio en segundo plano con Windows activado.' }));
+      res.end(JSON.stringify({
+        success: true,
+        hasMasterPassword: true,
+        autostart: autostartActive,
+        message: 'Contraseña guardada e inicio en segundo plano con Windows activado.'
+      }));
     });
     return;
   }
@@ -228,10 +244,16 @@ const server = http.createServer((req, res) => {
   // API Remove Master Password (revert to consent-only mode)
   if (urlPath === '/api/settings/remove-password' && req.method === 'POST') {
     readBody(req, (err, data) => {
+      if (err || !data || typeof data !== 'object') {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Solicitud JSON inválida.' }));
+        return;
+      }
       const hasExisting = Boolean(config.passwordHash);
-      if (hasExisting && data && data.currentKey) {
-        const isMasterValid = security.verifyPassword(data.currentKey, config.passwordHash, config.passwordSalt);
-        const isPinValid = Boolean(config.temporaryPin && data.currentKey === config.temporaryPin);
+      if (hasExisting) {
+        const currentKey = String(data.currentKey || '').trim();
+        const isMasterValid = security.verifyPassword(currentKey, config.passwordHash, config.passwordSalt);
+        const isPinValid = Boolean(config.temporaryPin && currentKey === config.temporaryPin);
         if (!isMasterValid && !isPinValid) {
           res.writeHead(401, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'La clave o PIN actual es incorrecto.' }));

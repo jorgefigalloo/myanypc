@@ -100,3 +100,10 @@ compile-launcher.bat
 - Toda desconexión desde `#btnDisconnect` o `#btnSwitchDevice` debe usar `disconnectClientSession()` (envía `{ type: 'disconnect' }`, sale de fullscreen, limpia el socket y llama a `handleClientDisconnect()` al instante sin esperar el handshake TCP/Cloudflare).
 - En `NativeWsServer.cs`, el loop WebSocket siempre responde `0x88` (`SendClose()`) ante opcode `0x08`, `0x8A` (`SendPong()`) ante `0x09` e inyecta texto mediante `SendInput` + `KEYEVENTF_UNICODE` (nunca `SendKeys.SendWait`, que falla con símbolos).
 - Nunca colocar `overflow-x: auto` en `.glass-toolbar` porque CSS recorta verticalmente `#specialKeysMenu` y `#settingsMenu`. Mantener sincronizados `public/app.js` + `public/style.css` hacia `landing/app/`.
+
+---
+
+## 7. Activación de Clave Maestra y Resiliencia HTTP (`v3.4.4`)
+- `NativeHttpServer.cs` reserva un mínimo de `ThreadPool.SetMinThreads(64, 64)`, mueve sesiones WebSocket largas a hilos dedicados (`new Thread`) fuera del `ThreadPool`, aplica lectura HTTP con buffer (`ReadHttpHeadersAndLeftover`) y `ReceiveTimeout`/`SendTimeout`, responde `400 Bad Request` en JSON inválido y cierra con `SocketShutdown.Send` limpio para evitar bloqueos o cortes en peticiones `POST /api/settings/password`.
+- `launcher/compile-launcher.bat` compila con `/codepage:65001` para preservar correctamente caracteres UTF-8 (`ñ`, tildes, emojis) en mensajes de API, notificaciones de bandeja y diálogos nativos.
+- `POST /api/settings/password` en `NativeHttpServer.cs` y `server.js` persiste la clave primero, solo invoca `SetAutostart(true)` cuando no está ya activo (protegiendo el binario ante copias innecesarias o bloqueos AV), verifica `currentKey` obligatoriamente en `/api/settings/remove-password`, y el frontend (`public/app.js` `submitNewPassword()`) previene doble envío con estado visual `"⏳ Activando..."`, envío con `Enter`, timeout de 12 s (`AbortController`) y actualización segura aun si `hostInfo` no había terminado de cargar.

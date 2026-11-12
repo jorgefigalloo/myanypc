@@ -293,3 +293,18 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - `.any-navbar` permite `flex-wrap: wrap` y espaciado compacto para que el botón `🔒 Seguridad` nunca quede recortado en resoluciones como `1366x768`, y `#btnHostTerminateSession` sincroniza con `closeAnyDeskHostSession()`.
 3. **Inyección de Texto Unicode Nativa con `SendInput` (`launcher/modules/NativeInput.cs`):**
    - Se reemplazó `SendKeys.SendWait(text)` por `SendUnicodeText` mediante `SendInput` (`KEYEVENTF_UNICODE = 0x0004`), evitando fallos silenciosos al enviar URLs, contraseñas o símbolos como `+`, `^`, `%`, `~`, `(`, `)`, `[`, `]`, `{`, `}` y tildes/eñes.
+
+---
+
+### M. Activación Confiable de Contraseña Maestra, Protección `ThreadPool` y UTF-8 Nativo (v3.4.4)
+1. **Resiliencia del Servidor HTTP Nativo (`launcher/modules/NativeHttpServer.cs`):**
+   - **Problema diagnosticado:** El servidor TCP en `AnyPC.exe` ejecutaba WebSockets persistentes y sockets HTTP de precarga/Keep-Alive dentro del `ThreadPool` por defecto sin `ReceiveTimeout`/`SendTimeout`, además de leer encabezados byte a byte sin buffer y cerrar sockets sin `Shutdown(SocketShutdown.Send)`. Asimismo, `POST /api/settings/password` ejecutaba `SetAutostart` incondicionalmente (re-copiando el `.exe` y escribiendo registro aunque ya estuviera activo) y cualquier excepción de JSON o disco cerraba el socket sin respuesta ni código HTTP `400`/`500`.
+   - **Solución aplicada:**
+     - Se configuró `ThreadPool.SetMinThreads(64, 64)`, tiempos límite `ReceiveTimeout`/`SendTimeout` de `15000 ms` y traslado de conexiones WebSocket actualizadas a hilos dedicados (`new Thread`) fuera del `ThreadPool`.
+     - Lectura HTTP por bloques (`ReadHttpHeadersAndLeftover` y `ReadHttpBody`), respuestas con códigos `400 Bad Request` / `500 Internal Server Error` reales y cierre limpio con `SocketShutdown.Send`.
+     - `POST /api/settings/password` comparte `TryParseJsonDict` y `VerifyCurrentCredential` con `/api/settings/remove-password`, guarda `config.json` primero, solo ejecuta `SetAutostart(true)` cuando aún no está activo y devuelve `hasMasterPassword: true` + estado real `autostart`.
+     - `/api/settings/remove-password` ahora exige verificar la clave maestra o PIN actual también en el binario nativo y en `server.js` (corrigiendo también el manejo `err || !data` en `readBody`).
+2. **Codificación UTF-8 en `AnyPC.exe` (`launcher/compile-launcher.bat`):**
+   - Se añadió `/codepage:65001` al compilador `csc.exe` para que todos los mensajes en español con `ñ`, tildes y emojis emitidos por el ejecutable C# (`Contraseña activada...`, notificaciones de bandeja y respuestas JSON) lleguen sin corrupción UTF-8.
+3. **Interfaz de Seguridad Robusta (`public/app.js` + `landing/app/app.js`):**
+   - `submitNewPassword()` añade estado de carga (`⏳ Activando...` + `disabled`) para evitar envíos duplicados, soporte directo para confirmar con la tecla `Enter` y cerrar con `Escape`/clic fuera, `AbortController` de `12 s` ante bloqueos de red, lectura tolerante de respuestas HTTP no JSON e inicialización segura de `hostInfo` para actualizar insignias, botón (`Guardar Nueva Contraseña`) e interfaz en vivo.

@@ -307,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.4.3 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.4.4 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -355,8 +355,8 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)'
-              : 'Conectando Internet... (Wi-Fi Activo • v3.4.3)';
+              ? 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)'
+              : 'Conectando Internet... (Wi-Fi Activo • v3.4.4)';
           }
           if (!hostInfo.publicTunnelUrl) {
             let tunnelChecks = 0;
@@ -373,7 +373,7 @@
                   if (latest && latest.publicTunnelUrl) {
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
-                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)';
+                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)';
                     clearInterval(tunnelWatch);
                   }
                 }
@@ -521,8 +521,8 @@
         hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
         if (globalStatusText) {
           globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
-            ? 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)'
-            : 'Conectando Internet... (Wi-Fi Activo • v3.4.3)';
+            ? 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)'
+            : 'Conectando Internet... (Wi-Fi Activo • v3.4.4)';
         }
       };
 
@@ -551,7 +551,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.4.3 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -1821,7 +1821,7 @@
     btnInstallAnyPC.addEventListener('click', async () => {
       if (!isHostMachine) {
         const useCloudExe = window.location.hostname.includes('vercel.app') || window.location.pathname.startsWith('/app');
-        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.4.3' : '/AnyPC.exe';
+        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.4.4' : '/AnyPC.exe';
         return;
       }
       try {
@@ -1854,18 +1854,42 @@
     });
   }
 
+  let secAutoCloseTimer = null;
+
+  function setSecFeedback(isError, msg) {
+    if (secErrorMsg) secErrorMsg.classList.add('hidden');
+    if (secSuccessMsg) secSuccessMsg.classList.add('hidden');
+    const targetEl = isError ? secErrorMsg : secSuccessMsg;
+    if (!targetEl) return;
+    targetEl.textContent = msg;
+    targetEl.classList.remove('hidden');
+    try { targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {}
+  }
+
+  const closeSecModal = () => {
+    if (secAutoCloseTimer) {
+      clearTimeout(secAutoCloseTimer);
+      secAutoCloseTimer = null;
+    }
+    if (securityModal) securityModal.classList.add('hidden');
+  };
+
   const openSecModal = () => {
+    if (secAutoCloseTimer) {
+      clearTimeout(secAutoCloseTimer);
+      secAutoCloseTimer = null;
+    }
     syncSecurityModalUI();
     securityModal.classList.remove('hidden');
-    secErrorMsg.classList.add('hidden');
-    secSuccessMsg.classList.add('hidden');
-    secCurrentKey.value = '';
-    secNewPassword.value = '';
+    if (secErrorMsg) secErrorMsg.classList.add('hidden');
+    if (secSuccessMsg) secSuccessMsg.classList.add('hidden');
+    if (secCurrentKey) secCurrentKey.value = '';
+    if (secNewPassword) secNewPassword.value = '';
     loadAutostartState();
     setTimeout(() => {
       if (hostInfo && hostInfo.hasMasterPassword) {
-        secCurrentKey.focus();
-      } else {
+        if (secCurrentKey) secCurrentKey.focus();
+      } else if (secNewPassword) {
         secNewPassword.focus();
       }
     }, 50);
@@ -1874,58 +1898,101 @@
   if (btnNavKeySettings) btnNavKeySettings.addEventListener('click', openSecModal);
   if (btnOpenKeyModalCard) btnOpenKeyModalCard.addEventListener('click', openSecModal);
 
-  btnCloseSecurityModal.addEventListener('click', () => {
-    securityModal.classList.add('hidden');
-  });
+  if (btnCloseSecurityModal) {
+    btnCloseSecurityModal.addEventListener('click', closeSecModal);
+  }
+  if (securityModal) {
+    securityModal.addEventListener('click', (e) => {
+      if (e.target === securityModal) closeSecModal();
+    });
+  }
 
-  btnSaveNewPassword.addEventListener('click', async () => {
-    secErrorMsg.classList.add('hidden');
-    secSuccessMsg.classList.add('hidden');
+  async function submitNewPassword() {
+    if (!btnSaveNewPassword || btnSaveNewPassword.disabled) return;
+    if (secAutoCloseTimer) {
+      clearTimeout(secAutoCloseTimer);
+      secAutoCloseTimer = null;
+    }
+    if (secErrorMsg) secErrorMsg.classList.add('hidden');
+    if (secSuccessMsg) secSuccessMsg.classList.add('hidden');
 
     const hasExisting = Boolean(hostInfo && hostInfo.hasMasterPassword);
-    const currentKey = secCurrentKey.value.trim();
-    const newPassword = secNewPassword.value.trim();
+    const currentKey = secCurrentKey ? secCurrentKey.value.trim() : '';
+    const newPassword = secNewPassword ? secNewPassword.value.trim() : '';
 
     if (hasExisting && !currentKey) {
-      secErrorMsg.textContent = 'Por favor ingresa tu clave o PIN actual.';
-      secErrorMsg.classList.remove('hidden');
+      setSecFeedback(true, 'Por favor ingresa tu clave o PIN actual.');
+      if (secCurrentKey) secCurrentKey.focus();
       return;
     }
 
     if (!newPassword || newPassword.length < 6) {
-      secErrorMsg.textContent = 'La nueva contraseña debe tener al menos 6 caracteres.';
-      secErrorMsg.classList.remove('hidden');
+      setSecFeedback(true, 'La nueva contraseña debe tener al menos 6 caracteres.');
+      if (secNewPassword) secNewPassword.focus();
       return;
     }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const reqTimer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+    btnSaveNewPassword.disabled = true;
+    btnSaveNewPassword.textContent = '⏳ Activando...';
 
     try {
       const res = await fetch('/api/settings/password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentKey, newPassword })
+        body: JSON.stringify({ currentKey, newPassword }),
+        signal: controller ? controller.signal : undefined
       });
-      const data = await res.json();
-      if (res.ok) {
-        if (hostInfo) {
-          hostInfo.hasMasterPassword = true;
-          hostInfo.autostart = true;
-        }
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch (_) {}
+
+      if (res.ok && (data.success === undefined || data.success)) {
+        hostInfo = hostInfo || {};
+        hostInfo.hasMasterPassword = true;
+        hostInfo.autostart = data.autostart !== undefined ? Boolean(data.autostart) : Boolean(hostInfo.autostart);
         updateHostSecurityBadges(true);
-        updateAutostartBadge(true);
+        updateAutostartBadge(hostInfo.autostart);
         syncSecurityModalUI();
-        secSuccessMsg.textContent = '✅ ' + data.message;
-        secSuccessMsg.classList.remove('hidden');
-        secCurrentKey.value = '';
-        secNewPassword.value = '';
-        setTimeout(() => securityModal.classList.add('hidden'), 1800);
+        setSecFeedback(false, '✅ ' + (data.message || 'Contraseña de acceso no presencial activada correctamente.'));
+        if (secCurrentKey) secCurrentKey.value = '';
+        if (secNewPassword) secNewPassword.value = '';
+        fetchHostInfo();
+        secAutoCloseTimer = setTimeout(() => closeSecModal(), 2000);
       } else {
-        secErrorMsg.textContent = data.error || 'Error al guardar contraseña.';
-        secErrorMsg.classList.remove('hidden');
+        syncSecurityModalUI();
+        setSecFeedback(true, data.error || `Error del servidor (HTTP ${res.status}).`);
       }
-    } catch {
-      secErrorMsg.textContent = 'Error de conexión con el servidor.';
-      secErrorMsg.classList.remove('hidden');
+    } catch (err) {
+      syncSecurityModalUI();
+      const isAbort = err && err.name === 'AbortError';
+      setSecFeedback(true, isAbort
+        ? 'Tiempo de espera agotado al guardar la contraseña. Revisa que AnyPC siga abierto.'
+        : 'Error de conexión con el servidor local.');
+    } finally {
+      if (reqTimer) clearTimeout(reqTimer);
+      btnSaveNewPassword.disabled = false;
+      syncSecurityModalUI();
     }
+  }
+
+  if (btnSaveNewPassword) {
+    btnSaveNewPassword.addEventListener('click', submitNewPassword);
+  }
+  [secCurrentKey, secNewPassword].forEach((inputEl) => {
+    if (!inputEl) return;
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitNewPassword();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeSecModal();
+      }
+    });
   });
 
   if (btnRemovePassword) {

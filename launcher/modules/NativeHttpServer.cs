@@ -38,6 +38,7 @@ namespace AnyPCApp
         {
             serverPort = port;
             isStopping = false;
+            try { ThreadPool.SetMinThreads(64, 64); } catch { }
             try { LoadOrCreateConfig(); } catch { }
             foreach (var c in ImageCodecInfo.GetImageEncoders())
             {
@@ -142,30 +143,76 @@ namespace AnyPCApp
             }
         }
 
+        static bool ReadHttpHeadersAndLeftover(NetworkStream stream, out string headerStr, out byte[] leftover)
+        {
+            headerStr = "";
+            leftover = new byte[0];
+            List<byte> buf = new List<byte>();
+            byte[] chunk = new byte[4096];
+            while (buf.Count <= 16384)
+            {
+                int read = stream.Read(chunk, 0, chunk.Length);
+                if (read <= 0) break;
+                int startSearch = Math.Max(0, buf.Count - 3);
+                for (int i = 0; i < read; i++) buf.Add(chunk[i]);
+
+                int headerEnd = -1;
+                for (int i = startSearch; i <= buf.Count - 4; i++)
+                {
+                    if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n')
+                    {
+                        headerEnd = i + 4;
+                        break;
+                    }
+                }
+                if (headerEnd > 0)
+                {
+                    headerStr = Encoding.UTF8.GetString(buf.GetRange(0, headerEnd).ToArray());
+                    int rem = buf.Count - headerEnd;
+                    if (rem > 0) leftover = buf.GetRange(headerEnd, rem).ToArray();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static string ReadHttpBody(NetworkStream stream, byte[] leftover, Dictionary<string, string> headers)
+        {
+            if (!headers.ContainsKey("Content-Length")) return "";
+            int contentLen;
+            if (!int.TryParse(headers["Content-Length"], out contentLen) || contentLen <= 0 || contentLen >= 1048576) return "";
+
+            byte[] bodyBuf = new byte[contentLen];
+            int readTotal = Math.Min(leftover.Length, contentLen);
+            if (readTotal > 0) Buffer.BlockCopy(leftover, 0, bodyBuf, 0, readTotal);
+            while (readTotal < contentLen)
+            {
+                int r = stream.Read(bodyBuf, readTotal, contentLen - readTotal);
+                if (r <= 0) break;
+                readTotal += r;
+            }
+            return Encoding.UTF8.GetString(bodyBuf, 0, readTotal);
+        }
+
         static void HandleTcpConnection(TcpClient tcp)
         {
             try
             {
                 tcp.NoDelay = true;
+                tcp.ReceiveTimeout = 15000;
+                tcp.SendTimeout = 15000;
                 NetworkStream stream = tcp.GetStream();
                 string remoteIp = ((IPEndPoint)tcp.Client.RemoteEndPoint).Address.ToString();
                 if (remoteIp.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) remoteIp = remoteIp.Substring(7);
 
-                List<byte> headerBytes = new List<byte>();
-                int b;
-                while ((b = stream.ReadByte()) != -1)
+                string headerStr;
+                byte[] leftover;
+                if (!ReadHttpHeadersAndLeftover(stream, out headerStr, out leftover) || string.IsNullOrEmpty(headerStr))
                 {
-                    headerBytes.Add((byte)b);
-                    int count = headerBytes.Count;
-                    if (count >= 4 &&
-                        headerBytes[count - 4] == '\r' && headerBytes[count - 3] == '\n' &&
-                        headerBytes[count - 2] == '\r' && headerBytes[count - 1] == '\n')
-                        break;
-                    if (count > 16384) { tcp.Close(); return; }
+                    tcp.Close();
+                    return;
                 }
 
-                if (headerBytes.Count == 0) { tcp.Close(); return; }
-                string headerStr = Encoding.UTF8.GetString(headerBytes.ToArray());
                 string[] lines = headerStr.Split(new[] { "\r\n" }, StringSplitOptions.None);
                 string[] reqParts = lines[0].Split(' ');
                 if (reqParts.Length < 2) { tcp.Close(); return; }
@@ -193,29 +240,18 @@ namespace AnyPCApp
                     string hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acceptKey + "\r\n\r\n";
                     byte[] hsBytes = Encoding.UTF8.GetBytes(hs);
                     stream.Write(hsBytes, 0, hsBytes.Length);
-                    HandleWebSocketClient(tcp, stream, remoteIp, isLocal);
+                    stream.Flush();
+                    // Dedicate a real background thread to long-lived WebSocket streams so HTTP ThreadPool workers stay free
+                    tcp.ReceiveTimeout = 0;
+                    tcp.SendTimeout = 15000;
+                    Thread wsThread = new Thread(() => HandleWebSocketClient(tcp, stream, remoteIp, isLocal)) { IsBackground = true };
+                    wsThread.Start();
                     return;
                 }
 
-                string bodyStr = "";
-                if (headers.ContainsKey("Content-Length"))
-                {
-                    int contentLen;
-                    if (int.TryParse(headers["Content-Length"], out contentLen) && contentLen > 0 && contentLen < 1048576)
-                    {
-                        byte[] bodyBuf = new byte[contentLen];
-                        int readTotal = 0;
-                        while (readTotal < contentLen)
-                        {
-                            int r = stream.Read(bodyBuf, readTotal, contentLen - readTotal);
-                            if (r <= 0) break;
-                            readTotal += r;
-                        }
-                        bodyStr = Encoding.UTF8.GetString(bodyBuf, 0, readTotal);
-                    }
-                }
-
+                string bodyStr = ReadHttpBody(stream, leftover, headers);
                 HandleHttpRequest(stream, method, fullUrl, urlPath, headers, bodyStr, isLocal);
+                try { tcp.Client.Shutdown(SocketShutdown.Send); } catch { }
                 tcp.Close();
             }
             catch
@@ -232,7 +268,11 @@ namespace AnyPCApp
 
         static void WriteHttpResponse(Stream stream, int statusCode, string contentType, byte[] body, string extraHeaders)
         {
-            string statusText = statusCode == 200 ? "OK" : (statusCode == 401 ? "Unauthorized" : (statusCode == 403 ? "Forbidden" : "Not Found"));
+            string statusText = statusCode == 200 ? "OK" :
+                                (statusCode == 400 ? "Bad Request" :
+                                (statusCode == 401 ? "Unauthorized" :
+                                (statusCode == 403 ? "Forbidden" :
+                                (statusCode == 500 ? "Internal Server Error" : "Not Found"))));
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat("HTTP/1.1 {0} {1}\r\n", statusCode, statusText);
             sb.AppendFormat("Content-Type: {0}\r\n", contentType);
@@ -245,6 +285,37 @@ namespace AnyPCApp
             stream.Write(hdr, 0, hdr.Length);
             if (body.Length > 0) stream.Write(body, 0, body.Length);
             stream.Flush();
+        }
+
+        static bool TryParseJsonDict(Stream stream, string bodyStr, out Dictionary<string, object> data)
+        {
+            data = new Dictionary<string, object>();
+            if (string.IsNullOrEmpty(bodyStr)) return true;
+            try
+            {
+                var parsed = json.Deserialize<Dictionary<string, object>>(bodyStr);
+                if (parsed != null) data = parsed;
+                return true;
+            }
+            catch
+            {
+                WriteJsonResponse(stream, 400, new Dictionary<string, object> { { "error", "Solicitud JSON inválida." } });
+                return false;
+            }
+        }
+
+        static bool VerifyCurrentCredential(string curKey)
+        {
+            if (string.IsNullOrEmpty(passwordHash)) return true;
+            string cleanKey = (curKey ?? "").Trim();
+            bool validMaster = HashPassword(cleanKey, passwordSalt) == passwordHash;
+            bool validPin = !string.IsNullOrEmpty(temporaryPin) && cleanKey == temporaryPin;
+            return validMaster || validPin;
+        }
+
+        static string ReadDictString(Dictionary<string, object> data, string key)
+        {
+            return data.ContainsKey(key) && data[key] != null ? data[key].ToString() : "";
         }
 
         static void HandleHttpRequest(Stream stream, string method, string fullUrl, string urlPath, Dictionary<string, string> headers, string bodyStr, bool isLocal)
@@ -296,19 +367,16 @@ namespace AnyPCApp
 
             if (urlPath == "/api/settings/password" && method == "POST")
             {
-                var data = string.IsNullOrEmpty(bodyStr) ? new Dictionary<string, object>() : json.Deserialize<Dictionary<string, object>>(bodyStr);
-                string curKey = data.ContainsKey("currentKey") && data["currentKey"] != null ? data["currentKey"].ToString() : "";
-                string newPwd = data.ContainsKey("newPassword") && data["newPassword"] != null ? data["newPassword"].ToString() : "";
+                Dictionary<string, object> data;
+                if (!TryParseJsonDict(stream, bodyStr, out data)) return;
 
-                if (!string.IsNullOrEmpty(passwordHash))
+                string curKey = ReadDictString(data, "currentKey").Trim();
+                string newPwd = ReadDictString(data, "newPassword").Trim();
+
+                if (!VerifyCurrentCredential(curKey))
                 {
-                    bool validMaster = HashPassword(curKey, passwordSalt) == passwordHash;
-                    bool validPin = curKey == temporaryPin;
-                    if (!validMaster && !validPin)
-                    {
-                        WriteJsonResponse(stream, 401, new Dictionary<string, object> { { "error", "La clave actual ingresada es incorrecta." } });
-                        return;
-                    }
+                    WriteJsonResponse(stream, 401, new Dictionary<string, object> { { "error", "La clave actual ingresada es incorrecta." } });
+                    return;
                 }
 
                 if (string.IsNullOrEmpty(newPwd) || newPwd.Length < 6)
@@ -319,19 +387,51 @@ namespace AnyPCApp
 
                 passwordSalt = Guid.NewGuid().ToString("N");
                 passwordHash = HashPassword(newPwd, passwordSalt);
-                SaveConfig();
-                SetAutostart(true, Assembly.GetExecutingAssembly().Location);
+                try
+                {
+                    SaveConfig();
+                }
+                catch (Exception ex)
+                {
+                    WriteJsonResponse(stream, 500, new Dictionary<string, object> { { "error", "No se pudo guardar la configuración: " + ex.Message } });
+                    return;
+                }
+
+                bool autostartActive = IsAutostartEnabled();
+                if (!autostartActive)
+                {
+                    try
+                    {
+                        SetAutostart(true, Assembly.GetExecutingAssembly().Location);
+                        autostartActive = IsAutostartEnabled();
+                    }
+                    catch { }
+                }
+
                 WriteJsonResponse(stream, 200, new Dictionary<string, object>
                 {
                     { "success", true },
-                    { "autostart", true },
-                    { "message", "Contraseña guardada e inicio en segundo plano con Windows activado." }
+                    { "hasMasterPassword", true },
+                    { "autostart", autostartActive },
+                    { "message", autostartActive
+                        ? "Contraseña guardada e inicio en segundo plano con Windows activado."
+                        : "Contraseña de acceso no presencial activada correctamente." }
                 });
                 return;
             }
 
             if (urlPath == "/api/settings/remove-password" && method == "POST")
             {
+                Dictionary<string, object> data;
+                if (!TryParseJsonDict(stream, bodyStr, out data)) return;
+
+                string curKey = ReadDictString(data, "currentKey").Trim();
+                if (!VerifyCurrentCredential(curKey))
+                {
+                    WriteJsonResponse(stream, 401, new Dictionary<string, object> { { "error", "La clave o PIN actual es incorrecto." } });
+                    return;
+                }
+
                 passwordHash = null;
                 passwordSalt = null;
                 SaveConfig();
@@ -354,10 +454,11 @@ namespace AnyPCApp
                     WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "enabled", IsAutostartEnabled() } });
                     return;
                 }
-                var data = string.IsNullOrEmpty(bodyStr) ? new Dictionary<string, object>() : json.Deserialize<Dictionary<string, object>>(bodyStr);
-                bool en = data.ContainsKey("enabled") && Convert.ToBoolean(data["enabled"]);
-                SetAutostart(en, Assembly.GetExecutingAssembly().Location);
-                WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "success", true }, { "enabled", en } });
+                Dictionary<string, object> data;
+                if (!TryParseJsonDict(stream, bodyStr, out data)) return;
+                bool en = data.ContainsKey("enabled") && data["enabled"] != null && Convert.ToBoolean(data["enabled"]);
+                try { SetAutostart(en, Assembly.GetExecutingAssembly().Location); } catch { }
+                WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "success", true }, { "enabled", IsAutostartEnabled() } });
                 return;
             }
 

@@ -10,7 +10,7 @@ $jdkBin = "C:\java\jdk-21.0.6\bin"
 $env:JAVA_HOME = "C:\java\jdk-21.0.6"
 
 Write-Host "========================================================"
-Write-Host "  Compilando y Firmando AnyPC.apk v3.4.3 (Android SDK)"
+Write-Host "  Compilando y Firmando AnyPC.apk v3.4.4 (Android SDK)"
 Write-Host "========================================================"
 
 # 1. Preparar directorios limpios
