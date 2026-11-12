@@ -122,42 +122,101 @@ namespace AnyPCApp
             return Regex.Replace(main, "[^A-Z0-9]", "");
         }
 
+        static bool httpDefaultsConfigured = false;
+        static readonly object ntfySyncLock = new object();
+        static string lastNtfySignature = "";
+        static long lastNtfyPublishUtcMs = 0;
+        static bool hasNtfyPublishedOnce = false;
+
+        static void ConfigureHttpDefaults()
+        {
+            if (httpDefaultsConfigured) return;
+            httpDefaultsConfigured = true;
+            try
+            {
+                if (ServicePointManager.DefaultConnectionLimit < 32)
+                    ServicePointManager.DefaultConnectionLimit = 32;
+                ServicePointManager.Expect100Continue = false;
+                try
+                {
+                    // TLS 1.3 (12288) | TLS 1.2 (3072) | TLS 1.0
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)12288 | (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                }
+                catch
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                }
+            }
+            catch { }
+        }
+
         static void PublishToCloud(bool includeNtfy = true)
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try
                 {
-                    try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
+                    ConfigureHttpDefaults();
                     string clean = NormalizeId(deviceId);
                     if (string.IsNullOrEmpty(clean)) return;
 
-                    var ips = GetLocalIps().Select(x => x["address"]).ToList();
+                    var ips = GetLocalIps().Select(x => x["address"].ToString()).ToList();
+                    string curTunnel = publicTunnelUrl ?? "";
+                    long nowMs = UnixTimeMs();
                     var payload = new Dictionary<string, object>
                     {
                         { "id", deviceId },
                         { "name", deviceName },
-                        { "tunnelUrl", publicTunnelUrl ?? "" },
+                        { "tunnelUrl", curTunnel },
                         { "localUrl", ips.Count > 0 ? "http://" + ips[0] + ":" + serverPort : "" },
                         { "lanIps", ips },
                         { "port", serverPort },
-                        { "ts", UnixTimeMs() }
+                        { "ts", nowMs }
                     };
 
                     byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
+                    bool vercelPersistedNtfy = false;
 
                     try
                     {
                         HttpWebRequest vReq = (HttpWebRequest)WebRequest.Create("https://myanypc.vercel.app/api/peer");
                         vReq.Method = "POST";
                         vReq.ContentType = "application/json";
-                        vReq.Timeout = 5000;
+                        vReq.Timeout = 7000;
                         using (Stream s = vReq.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
-                        using (WebResponse resp = vReq.GetResponse()) { }
+                        using (WebResponse resp = vReq.GetResponse())
+                        using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                        {
+                            try
+                            {
+                                var vResp = json.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                                if (vResp != null && vResp.ContainsKey("persistedNtfy") && Convert.ToBoolean(vResp["persistedNtfy"]))
+                                    vercelPersistedNtfy = true;
+                            }
+                            catch { }
+                        }
                     }
                     catch { }
 
-                    if (includeNtfy)
+                    string sig = curTunnel + "|" + string.Join(",", ips.ToArray());
+                    bool shouldPostNtfy = false;
+                    lock (ntfySyncLock)
+                    {
+                        bool sigChanged = sig != lastNtfySignature;
+                        bool intervalElapsed = (nowMs - lastNtfyPublishUtcMs) >= 1200000; // 20 min
+                        if (!hasNtfyPublishedOnce || sigChanged || (includeNtfy && intervalElapsed) || !vercelPersistedNtfy)
+                        {
+                            // Even if Vercel didn't persist to ntfy, still respect a 3m floor when signature didn't change
+                            if (!hasNtfyPublishedOnce || sigChanged || (nowMs - lastNtfyPublishUtcMs) >= 180000)
+                            {
+                                shouldPostNtfy = true;
+                                lastNtfySignature = sig;
+                                lastNtfyPublishUtcMs = nowMs;
+                            }
+                        }
+                    }
+
+                    if (shouldPostNtfy)
                     {
                         try
                         {
@@ -165,9 +224,12 @@ namespace AnyPCApp
                             req.Method = "POST";
                             req.ContentType = "text/plain; charset=utf-8";
                             req.Headers["Title"] = "AnyPC Peer " + deviceId;
-                            req.Timeout = 6000;
+                            req.Timeout = 8000;
                             using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
-                            using (WebResponse resp = req.GetResponse()) { }
+                            using (WebResponse resp = req.GetResponse())
+                            {
+                                hasNtfyPublishedOnce = true;
+                            }
                         }
                         catch { }
                     }
@@ -180,15 +242,16 @@ namespace AnyPCApp
         {
             try
             {
-                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
+                ConfigureHttpDefaults();
                 string clean = NormalizeId(queryId);
                 if (string.IsNullOrEmpty(clean)) return null;
 
+                Dictionary<string, object> vercelPeer = null;
                 try
                 {
                     HttpWebRequest vReq = (HttpWebRequest)WebRequest.Create("https://myanypc.vercel.app/api/peer?id=" + clean);
                     vReq.Method = "GET";
-                    vReq.Timeout = 4000;
+                    vReq.Timeout = 7000;
                     using (WebResponse vResp = vReq.GetResponse())
                     using (StreamReader vSr = new StreamReader(vResp.GetResponseStream(), Encoding.UTF8))
                     {
@@ -196,21 +259,25 @@ namespace AnyPCApp
                         if (vDict != null && vDict.ContainsKey("found") && Convert.ToBoolean(vDict["found"]) && vDict.ContainsKey("peer"))
                         {
                             var pObj = vDict["peer"] as Dictionary<string, object>;
-                            if (pObj != null) return pObj;
+                            if (pObj != null)
+                            {
+                                vercelPeer = pObj;
+                                if (pObj.ContainsKey("tunnelUrl") && pObj["tunnelUrl"] != null && !string.IsNullOrEmpty(pObj["tunnelUrl"].ToString()))
+                                    return pObj;
+                            }
                         }
                     }
                 }
                 catch { }
 
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=30m");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/anypc_peer_v2_" + clean + "/json?poll=1&since=2h");
                 req.Method = "GET";
-                req.Timeout = 8000;
+                req.Timeout = 9000;
                 using (WebResponse resp = req.GetResponse())
                 using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                 {
                     string body = sr.ReadToEnd();
                     string[] lines = body.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                    long now = UnixTimeMs();
                     Dictionary<string, object> newest = null;
                     Dictionary<string, object> newestWithTunnel = null;
                     foreach (string line in lines)
@@ -223,20 +290,23 @@ namespace AnyPCApp
                                 var msgObj = json.Deserialize<Dictionary<string, object>>(evt["message"].ToString());
                                 if (msgObj != null && msgObj.ContainsKey("id"))
                                 {
-                                    long ts = msgObj.ContainsKey("ts") ? Convert.ToInt64(msgObj["ts"]) : 0;
-                                    if (ts == 0 && evt.ContainsKey("time")) ts = Convert.ToInt64(evt["time"]) * 1000;
-                                    if (Math.Abs(now - ts) < 900000)
-                                    {
-                                        newest = msgObj;
-                                        if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
-                                            newestWithTunnel = msgObj;
-                                    }
+                                    newest = msgObj;
+                                    if (msgObj.ContainsKey("tunnelUrl") && msgObj["tunnelUrl"] != null && !string.IsNullOrEmpty(msgObj["tunnelUrl"].ToString()))
+                                        newestWithTunnel = msgObj;
                                 }
                             }
                         }
                         catch { }
                     }
-                    return newestWithTunnel ?? newest;
+
+                    var chosen = newestWithTunnel ?? newest ?? vercelPeer;
+                    if (chosen != null)
+                    {
+                        var fallbackSource = newest ?? vercelPeer;
+                        if (fallbackSource != null && (!chosen.ContainsKey("lanIps") || chosen["lanIps"] == null) && fallbackSource.ContainsKey("lanIps"))
+                            chosen["lanIps"] = fallbackSource["lanIps"];
+                    }
+                    return chosen;
                 }
             }
             catch
@@ -323,20 +393,32 @@ namespace AnyPCApp
 
         static void DownloadBinaryToFile(string url, string destPath)
         {
+            ConfigureHttpDefaults();
             string tmp = destPath + ".tmp";
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.Method = "GET";
-            req.UserAgent = "AnyPC-Enterprise";
-            req.Timeout = 60000;
-            req.AllowAutoRedirect = true;
-            using (WebResponse resp = req.GetResponse())
-            using (Stream rs = resp.GetResponseStream())
-            using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            try
             {
-                rs.CopyTo(fs);
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.UserAgent = "AnyPC-Enterprise";
+                req.Timeout = 120000;
+                req.ReadWriteTimeout = 120000;
+                req.AllowAutoRedirect = true;
+                using (WebResponse resp = req.GetResponse())
+                using (Stream rs = resp.GetResponseStream())
+                using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+                {
+                    rs.CopyTo(fs);
+                }
+                if (new FileInfo(tmp).Length < 1000000)
+                    throw new Exception("Downloaded binary too small");
+                if (File.Exists(destPath)) File.Delete(destPath);
+                File.Move(tmp, destPath);
             }
-            if (File.Exists(destPath)) File.Delete(destPath);
-            File.Move(tmp, destPath);
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
         }
 
         static void StartCloudflaredTunnel()
@@ -352,7 +434,7 @@ namespace AnyPCApp
             {
                 try
                 {
-                    try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
+                    ConfigureHttpDefaults();
                     string[] cfCandidates = new[]
                     {
                         Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cloudflared.exe"),
@@ -365,7 +447,16 @@ namespace AnyPCApp
                     if (!File.Exists(cfPath))
                     {
                         Directory.CreateDirectory(Program.BinDir);
-                        DownloadBinaryToFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", cfPath);
+                        try
+                        {
+                            DownloadBinaryToFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", cfPath);
+                        }
+                        catch
+                        {
+                            Thread.Sleep(2000);
+                            if (!isStopping && !File.Exists(cfPath))
+                                DownloadBinaryToFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", cfPath);
+                        }
                     }
 
                     if (isStopping || !File.Exists(cfPath)) return;

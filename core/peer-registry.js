@@ -1,6 +1,7 @@
 const https = require('https');
 
 const peerRegistry = new Map();
+const lastNtfyByPeer = new Map();
 const CLOUD_TOPIC_PREFIX = 'anypc_peer_v2_';
 
 function normalizeId(raw) {
@@ -69,7 +70,15 @@ function publishToCloud(data) {
     vReq.end();
   } catch (e) {}
 
-  // 2. Relay to ntfy.sh
+  // 2. Relay to ntfy.sh (throttled when signature unchanged so 250/day IP quota isn't exceeded)
+  const sig = `${data.tunnelUrl || ''}|${(data.lanIps || []).join(',')}`;
+  const prev = lastNtfyByPeer.get(clean);
+  const now = Date.now();
+  if (prev && prev.sig === sig && (now - prev.ts) < 1200000) {
+    return;
+  }
+  lastNtfyByPeer.set(clean, { sig, ts: now });
+
   const req = https.request(
     `https://ntfy.sh/${CLOUD_TOPIC_PREFIX}${clean}`,
     {
@@ -113,8 +122,10 @@ function lookupPeerAsync(id) {
       return resolve(cached);
     }
 
+    let vercelPeer = null;
+
     // 1. Try Vercel Serverless Registry first
-    const vReq = https.get(`https://myanypc.vercel.app/api/peer?id=${clean}`, { family: 4, timeout: 5000 }, (vRes) => {
+    const vReq = https.get(`https://myanypc.vercel.app/api/peer?id=${clean}`, { family: 4, timeout: 6000 }, (vRes) => {
       if (vRes.statusCode === 200) {
         let vBody = '';
         vRes.on('data', c => vBody += c);
@@ -131,8 +142,11 @@ function lookupPeerAsync(id) {
                 port: vData.peer.port || 5050,
                 lastSeen: vData.peer.ts || Date.now()
               };
-              peerRegistry.set(clean, entry);
-              return resolve(entry);
+              vercelPeer = entry;
+              if (entry.tunnelUrl) {
+                peerRegistry.set(clean, entry);
+                return resolve(entry);
+              }
             }
           } catch (e) {}
           fallbackToNtfy();
@@ -145,11 +159,11 @@ function lookupPeerAsync(id) {
     vReq.on('timeout', () => { vReq.destroy(); fallbackToNtfy(); });
 
     function fallbackToNtfy() {
-      const url = `https://ntfy.sh/${CLOUD_TOPIC_PREFIX}${clean}/json?poll=1&since=30m`;
+      const url = `https://ntfy.sh/${CLOUD_TOPIC_PREFIX}${clean}/json?poll=1&since=2h`;
       const req = https.get(url, { family: 4, timeout: 8000 }, (res) => {
         if (res.statusCode !== 200) {
           res.resume();
-          return resolve(cached || null);
+          return resolve(vercelPeer || cached || null);
         }
 
         let body = '';
@@ -160,18 +174,14 @@ function lookupPeerAsync(id) {
             let newestPeer = null;
             let newestWithTunnel = null;
 
-            const nowMs = Date.now();
             for (const line of lines) {
               try {
                 const evt = JSON.parse(line);
                 if (evt.event === 'message' && evt.message) {
                   const parsed = JSON.parse(evt.message);
                   if (parsed && parsed.id) {
-                    const msgTime = parsed.ts || (evt.time * 1000);
-                    if (Math.abs(nowMs - msgTime) < 900000) {
-                      newestPeer = parsed;
-                      if (parsed.tunnelUrl) newestWithTunnel = parsed;
-                    }
+                    newestPeer = parsed;
+                    if (parsed.tunnelUrl) newestWithTunnel = parsed;
                   }
                 }
               } catch (e) {}
@@ -179,12 +189,13 @@ function lookupPeerAsync(id) {
 
             const chosen = newestWithTunnel || newestPeer;
             if (chosen) {
+              const lanSource = newestPeer || vercelPeer;
               const entry = {
                 id: chosen.id,
-                name: chosen.name || 'PC Remota',
+                name: chosen.name || (vercelPeer ? vercelPeer.name : 'PC Remota'),
                 tunnelUrl: chosen.tunnelUrl || (newestWithTunnel ? newestWithTunnel.tunnelUrl : ''),
-                localUrl: chosen.localUrl || (newestPeer ? newestPeer.localUrl : ''),
-                lanIps: (chosen.lanIps && chosen.lanIps.length > 0) ? chosen.lanIps : (newestPeer && newestPeer.lanIps ? newestPeer.lanIps : []),
+                localUrl: chosen.localUrl || (lanSource ? lanSource.localUrl : ''),
+                lanIps: (chosen.lanIps && chosen.lanIps.length > 0) ? chosen.lanIps : (lanSource && lanSource.lanIps ? lanSource.lanIps : []),
                 port: chosen.port || 5050,
                 lastSeen: chosen.ts || Date.now()
               };
@@ -192,14 +203,14 @@ function lookupPeerAsync(id) {
               return resolve(entry);
             }
           } catch (e) {}
-          return resolve(cached || null);
+          return resolve(vercelPeer || cached || null);
         });
       });
 
-      req.on('error', () => resolve(cached || null));
+      req.on('error', () => resolve(vercelPeer || cached || null));
       req.on('timeout', () => {
         req.destroy();
-        resolve(cached || null);
+        resolve(vercelPeer || cached || null);
       });
     }
   });

@@ -205,6 +205,9 @@
     return 'Laptop / Navegador Remoto';
   }
 
+  let lastBrowserNtfySig = '';
+  let lastBrowserNtfyAt = 0;
+
   function publishSelfToCloudBrowser(info) {
     if (!info || !info.deviceId) return;
     try {
@@ -225,63 +228,75 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       }).catch(() => {});
-      fetch(`https://ntfy.sh/anypc_peer_v2_${clean}`, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      }).catch(() => {});
+
+      // Throttle direct ntfy browser posts so open tabs don't exhaust ntfy's 250/day IP quota
+      const sig = `${payload.tunnelUrl}|${lanIps.join(',')}`;
+      const now = Date.now();
+      if (payload.tunnelUrl && (sig !== lastBrowserNtfySig || (now - lastBrowserNtfyAt) > 1200000)) {
+        lastBrowserNtfySig = sig;
+        lastBrowserNtfyAt = now;
+        fetch(`https://ntfy.sh/anypc_peer_v2_${clean}`, {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      }
     } catch (e) {}
   }
 
   async function lookupCloudPeerFromBrowser(cleanId) {
     if (!cleanId || cleanId.length < 4) return null;
+    let vercelPeer = null;
+
     // 1. Try Vercel Serverless Registry first
     try {
       const vCtrl = new AbortController();
-      const vTimer = setTimeout(() => vCtrl.abort(), 4000);
+      const vTimer = setTimeout(() => vCtrl.abort(), 5000);
       const vRes = await fetch(`https://myanypc.vercel.app/api/peer?id=${cleanId}`, { signal: vCtrl.signal });
       clearTimeout(vTimer);
       if (vRes.ok) {
         const vData = await vRes.json();
         if (vData && vData.found && vData.peer) {
-          return vData.peer;
+          vercelPeer = vData.peer;
+          if (vercelPeer.tunnelUrl) {
+            return vercelPeer;
+          }
         }
       }
     } catch (e) {}
 
-    // 2. Fallback to ntfy.sh
+    // 2. Fallback / tunnel enrichment from ntfy.sh (server-filtered last 2h, immune to local PC clock skew)
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 5000);
-      const res = await fetch(`https://ntfy.sh/anypc_peer_v2_${cleanId}/json?poll=1&since=30m`, { signal: ctrl.signal });
+      const timer = setTimeout(() => ctrl.abort(), 7000);
+      const res = await fetch(`https://ntfy.sh/anypc_peer_v2_${cleanId}/json?poll=1&since=2h`, { signal: ctrl.signal });
       clearTimeout(timer);
-      if (!res.ok) return null;
+      if (!res.ok) return vercelPeer;
       const text = await res.text();
       const lines = text.trim().split('\n').filter(Boolean);
       let newest = null;
       let newestWithTunnel = null;
-      const nowMs = Date.now();
       for (const line of lines) {
         try {
           const evt = JSON.parse(line);
           if (evt && evt.message) {
             const msg = JSON.parse(evt.message);
             if (msg && msg.id) {
-              const msgTime = msg.ts || (evt.time * 1000);
-              if (Math.abs(nowMs - msgTime) < 900000) {
-                newest = msg;
-                if (msg.tunnelUrl) newestWithTunnel = msg;
-              }
+              newest = msg;
+              if (msg.tunnelUrl) newestWithTunnel = msg;
             }
           }
         } catch (e) {}
       }
-      const chosen = newestWithTunnel || newest;
-      if (chosen && newest && (!chosen.lanIps || chosen.lanIps.length === 0) && newest.lanIps) {
-        chosen.lanIps = newest.lanIps;
+      const chosen = newestWithTunnel || newest || vercelPeer;
+      if (chosen) {
+        const fallbackSource = newest || vercelPeer;
+        if ((!chosen.lanIps || chosen.lanIps.length === 0) && fallbackSource && Array.isArray(fallbackSource.lanIps)) {
+          chosen.lanIps = fallbackSource.lanIps;
+        }
       }
       return chosen;
     } catch (e) {
-      return null;
+      return vercelPeer;
     }
   }
 
@@ -292,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.4.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.4.1 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -340,8 +355,30 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.4.0 • Cloud + Wi-Fi Activo)'
-              : 'Listo (v3.4.0 • Wi-Fi Activo)';
+              ? 'Listo (v3.4.1 • Cloud + Wi-Fi Activo)'
+              : 'Conectando Internet... (Wi-Fi Activo • v3.4.1)';
+          }
+          if (!hostInfo.publicTunnelUrl) {
+            let tunnelChecks = 0;
+            const tunnelWatch = setInterval(async () => {
+              tunnelChecks++;
+              if (tunnelChecks > 24 || (hostInfo && hostInfo.publicTunnelUrl)) {
+                clearInterval(tunnelWatch);
+                return;
+              }
+              try {
+                const r = await fetch('/api/info');
+                if (r.ok) {
+                  const latest = await r.json();
+                  if (latest && latest.publicTunnelUrl) {
+                    hostInfo = latest;
+                    publishSelfToCloudBrowser(hostInfo);
+                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.1 • Cloud + Wi-Fi Activo)';
+                    clearInterval(tunnelWatch);
+                  }
+                }
+              } catch (e) {}
+            }, 5000);
           }
           if (hostInfo.screen) {
             hostScreenWidth = hostInfo.screen.width;
@@ -500,7 +537,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.3.6 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.4.1 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -800,7 +837,7 @@
     }
   }
 
-  async function startClientSession(authPayload, isConsentMode) {
+  async function startClientSession(authPayload, isConsentMode, keepPasswordBoxVisible = false) {
     hideAuthError();
 
     const rawTarget = (remoteTargetInput.value || '').trim();
@@ -809,6 +846,10 @@
       resetClientButtons();
       waitingModal.classList.add('hidden');
       return;
+    }
+
+    if (waitingPasswordBox && !keepPasswordBoxVisible) {
+      waitingPasswordBox.classList.add('hidden');
     }
 
     btnConnect.disabled = true;
@@ -929,6 +970,7 @@
 
   const rememberPwdMainChk = document.getElementById('rememberPwdMainChk');
   const btnClearSavedPwd = document.getElementById('btnClearSavedPwd');
+  const waitingPasswordBox = document.getElementById('waitingPasswordBox');
   const waitingPwdInput = document.getElementById('waitingPwdInput');
   const waitingRememberPwd = document.getElementById('waitingRememberPwd');
   const waitingPwdError = document.getElementById('waitingPwdError');
@@ -1037,7 +1079,7 @@
       pendingPasswordToSave = '';
       pendingRememberFlag = false;
       usedRememberedPassword = false;
-      // Flow 1 (AnyDesk Standard): Request consent on host screen AND display password input in waitingModal
+      // Flow 1 (AnyDesk Standard): Request consent on host screen; password box only appears if host has a master password configured
       startClientSession({
         type: 'request_consent',
         clientName: `${myDeviceName} (${myId})`,
@@ -1045,7 +1087,6 @@
         tunnelUrl: myTunnelUrl,
         profile: profile
       }, true);
-      setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 120);
       return;
     }
 
@@ -1126,12 +1167,18 @@
           pendingPasswordToSave = '';
           onClientAuthSuccess(msg);
         } else if (msg.type === 'waiting_for_host') {
-          // Host is being notified; if host has a master password, highlight and focus the password box
+          // Host is being notified; only show password input if host actually has a master password
           waitingModal.classList.remove('hidden');
-          if (msg.hasMasterPassword && waitingPwdTitle) {
-            waitingPwdTitle.textContent = '🔑 Este equipo tiene Clave de Acceso No Presencial (Ingresa aquí):';
+          const hostHasPwd = Boolean(msg.hasMasterPassword);
+          if (waitingPasswordBox) {
+            waitingPasswordBox.classList.toggle('hidden', !hostHasPwd);
           }
-          setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 80);
+          if (hostHasPwd) {
+            if (waitingPwdTitle) {
+              waitingPwdTitle.textContent = '🔑 Este equipo tiene Clave de Acceso No Presencial (Ingresa aquí):';
+            }
+            setTimeout(() => { if (waitingPwdInput) waitingPwdInput.focus(); }, 80);
+          }
         } else if (msg.type === 'auth_fail_inline') {
           // Wrong password entered inside waitingModal -> show inline error without closing connection!
           if (waitingPwdError) {
@@ -1158,7 +1205,10 @@
               clientDeviceId: myId,
               tunnelUrl: myTunnelUrl,
               profile: profile
-            }, true);
+            }, true, true);
+            if (waitingPasswordBox) {
+              waitingPasswordBox.classList.remove('hidden');
+            }
             if (waitingPwdTitle) {
               waitingPwdTitle.textContent = '🔄 La clave de esa PC cambió. Ingresa la nueva contraseña:';
             }

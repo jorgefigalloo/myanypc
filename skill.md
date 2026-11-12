@@ -51,10 +51,14 @@ Esta skill documenta las reglas, arquitectura y procedimientos estándar para el
   2. Proveer siempre el script `agent/compile-agent.bat` y `launcher/compile-launcher.bat` para que el equipo receptor pueda compilar el binario localmente con `csc.exe` nativo de Windows, eliminando cualquier bloqueo de seguridad.
 
 ### Niveles de Autorización en Conexión:
-- **Modo Asistido (Interactivo):** Requiere que el usuario frente al equipo presione **[ ACEPTAR ]** dentro de los 35 segundos.
+- **Modo Asistido (Interactivo):** Si el equipo remoto **no** tiene Contraseña Maestra configurada (`hasMasterPassword: false`), la ventana de espera (`#waitingModal`) oculta `#waitingPasswordBox` y solicita únicamente pulsar **[ ACEPTAR ]** en la pantalla anfitriona dentro de los 35 segundos. Si el equipo remoto **sí** tiene Contraseña Maestra (`hasMasterPassword: true`), muestra `#waitingPasswordBox` para ingresar o recordar la clave sin cancelar la solicitud.
 - **PIN Temporal:** Válido únicamente hasta que el anfitrión lo regenere con el botón de refresco.
 - **Contraseña Maestra:** Para acceso desatendido seguro y personal.
 - **Kill Switch:** La sesión remota puede ser expulsada instantáneamente desde la barra superior de la pantalla anfitriona.
+
+### Directorio Cloud Híbrido (Reglas Críticas de Publicación y Búsqueda `v3.4.1`):
+- `api/peer.js` (`POST /api/peer`) debe esperar (`await`) la escritura en `ntfy.sh` antes de cerrar la Lambda de Vercel y **nunca** devolver desde RAM un registro sin `tunnelUrl` sin antes consultar/fusionar desde `ntfy.sh`.
+- Tanto `launcher/modules/NativeDiscovery.cs`, `core/peer-registry.js` como `public/app.js` consultan `?poll=1&since=2h` sin filtrar por reloj local (`Math.abs(now - ts)`) y aplican deduplicación/cooldown en escrituras directas a `ntfy.sh` para respetar su cuota de 250 mensajes/24h por IP.
 
 ---
 

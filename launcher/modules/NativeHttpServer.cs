@@ -38,6 +38,7 @@ namespace AnyPCApp
         {
             serverPort = port;
             isStopping = false;
+            try { LoadOrCreateConfig(); } catch { }
             foreach (var c in ImageCodecInfo.GetImageEncoders())
             {
                 if (c.MimeType == "image/jpeg") { jpegEncoder = c; break; }
@@ -88,10 +89,10 @@ namespace AnyPCApp
             {
                 try
                 {
-                    LoadOrCreateConfig();
+                    if (string.IsNullOrEmpty(deviceId)) LoadOrCreateConfig();
                     StartLanUdpDiscovery();
                     StartCloudflaredTunnel();
-                    PublishToCloud();
+                    PublishToCloud(true);
                 }
                 catch { }
             });
@@ -101,8 +102,8 @@ namespace AnyPCApp
 
             Thread cloudHeartbeat = new Thread(() =>
             {
-                Thread.Sleep(8000);
-                if (!isStopping) PublishToCloud(true);
+                Thread.Sleep(5000);
+                if (!isStopping) PublishToCloud(false);
                 int tick = 0;
                 while (!isStopping)
                 {
@@ -111,13 +112,18 @@ namespace AnyPCApp
                     tick++;
                     try
                     {
-                        if (activeCloudflared == null || activeCloudflared.HasExited || string.IsNullOrEmpty(publicTunnelUrl))
+                        if (activeCloudflared == null || activeCloudflared.HasExited)
+                        {
+                            publicTunnelUrl = "";
+                            StartCloudflaredTunnel();
+                        }
+                        else if (string.IsNullOrEmpty(publicTunnelUrl))
                         {
                             StartCloudflaredTunnel();
                         }
                     }
                     catch { }
-                    PublishToCloud(tick % 6 == 0);
+                    PublishToCloud(tick % 40 == 0);
                 }
             }) { IsBackground = true };
             cloudHeartbeat.Start();

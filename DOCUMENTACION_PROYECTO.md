@@ -262,3 +262,18 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - **Barra Táctil Inferior (`#mobileRibbon`):** Botones rápidos para `🪟 Win`, `⇥ Tab`, `↵ Enter`, `⌫ Borrar`, `🖱️ Clic Der` y `⌨️ Teclado` (abre el teclado nativo de Android/iOS para escribir texto en la PC remota).
 3. **Refactorización Modular en Carpetas (`launcher/modules/` y `public/js/`):**
    - El código C# del ejecutable (`launcher/AnyPCApp.cs`) se dividió en 6 archivos modulares bajo `launcher/modules/` (`NativeInput.cs`, `NativeDiscovery.cs`, `NativeHttpServer.cs`, `NativeWsServer.cs`, `NativeInstaller.cs`), manteniendo cada módulo limpio, enfocado y 100% libre de datos simulados (*0% mocking*).
+
+---
+
+### K. Reparación de Búsqueda Cloud Externa y Modal Adaptativo sin Clave (v3.4.1)
+1. **Resolución de Equipos Fuera de Red Local (`api/peer.js`, `NativeDiscovery.cs`, `core/peer-registry.js`, `public/app.js`):**
+   - **Problema diagnosticado:** Equipos externos podían fallar al publicar o resolverse con `"No se encontró el equipo ANYPC-XXX-XXX en línea por Internet ni en red local"`.
+   - **Causas raíz corregidas:**
+     1. `api/peer.js` ejecutaba la escritura `POST` hacia `ntfy.sh` sin `await`, permitiendo que Vercel suspendiera la función antes de persistir el registro y dejando respuestas incompletas con `tunnelUrl: ""` atrapadas en caché por 30 minutos.
+     2. Los clientes (`NativeDiscovery.cs`, `core/peer-registry.js`, `public/app.js`) cortaban la búsqueda si Vercel devolvía un registro sin `tunnelUrl`, filtraban con `?since=30m` + diferencia de reloj local `< 15 min` (sensible a desfase horario) y publicaban en `ntfy.sh` cada 3 minutos excediendo su límite diario (`250 msgs/24h`).
+     3. En `AnyPC.exe`, `LoadOrCreateConfig()` corría después de iniciar el servidor TCP (`NativeHttpServer.cs`), y la descarga inicial de `cloudflared.exe` (55 MB) carecía de reintento, `DefaultConnectionLimit = 32` y TLS 1.3.
+   - **Soluciones aplicadas:**
+     - `POST /api/peer` espera (`await`) la respuesta de `ntfy.sh`, evita envenenar caché sin `tunnelUrl` y selecciona el registro más reciente que sí posea `tunnelUrl`.
+     - Consultas migradas a `since=2h` sin restricción por desfase horario del cliente, con deduplicación/cooldown de 20 minutos para escrituras `ntfy.sh` y estado visual claro en la barra superior (`Conectando Internet...` -> `Listo v3.4.1 • Cloud + Wi-Fi Activo`).
+2. **Modal de Espera Adaptativo sin Contraseña Maestra (`public/index.html`, `landing/app/index.html`, `public/app.js`):**
+   - `#waitingPasswordBox` permanece oculto por defecto (`class="hidden"`). Al conectarse sin clave, `#waitingModal` evalúa `msg.hasMasterPassword` enviado en `waiting_for_host`: si la PC remota **no** tiene clave configurada, muestra solo la espera de `[ ACEPTAR ]`; si **sí** tiene clave, despliega el cuadro para ingresarla/recordarla.
