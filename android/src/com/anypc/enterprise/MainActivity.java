@@ -17,10 +17,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * AnyPC Enterprise v3.4.0 — Native Android Client
+ * AnyPC Enterprise v3.5.0 — Native Android Client
  * Permite controlar cualquier PC tanto por Internet (Cloud wss://)
  * como por Red Local Wi-Fi (ws://192.168.x.x:5050) con soporte de
- * contraseñas guardadas, gestos táctiles a 60 FPS y teclado móvil.
+ * contraseñas guardadas, trackpad, pinch-to-zoom, gestos táctiles a 60 FPS y teclado móvil.
  */
 public class MainActivity extends Activity {
 
@@ -90,11 +90,21 @@ public class MainActivity extends Activity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK && webView != null) {
-            // Si hay un modal abierto en la app, cerrarlo en vez de salir de golpe
+            // Si hay modales, cajón de chat o sesión remota activa, cerrarlos ordenadamente antes de minimizar
             webView.evaluateJavascript(
                 "(function(){" +
+                "  var tm = document.getElementById('textModal');" +
+                "  if (tm && !tm.classList.contains('hidden')) { document.getElementById('btnCancelText').click(); return 'handled'; }" +
+                "  var sm = document.getElementById('securityModal');" +
+                "  if (sm && !sm.classList.contains('hidden')) { document.getElementById('btnCloseSecurityModal').click(); return 'handled'; }" +
+                "  var nm = document.getElementById('customNoticeModal');" +
+                "  if (nm && !nm.classList.contains('hidden')) { document.getElementById('btnCloseNoticeModal').click(); return 'handled'; }" +
+                "  var cd = document.getElementById('clientChatDrawer');" +
+                "  if (cd && !cd.classList.contains('hidden')) { document.getElementById('btnCloseClientChat').click(); return 'handled'; }" +
                 "  var wm = document.getElementById('waitingModal');" +
                 "  if (wm && !wm.classList.contains('hidden')) { document.getElementById('btnCancelWaiting').click(); return 'handled'; }" +
+                "  var rw = document.getElementById('remoteWorkspace');" +
+                "  if (rw && !rw.classList.contains('hidden')) { document.getElementById('btnDisconnect').click(); return 'handled'; }" +
                 "  return 'none';" +
                 "})()",
                 new android.webkit.ValueCallback<String>() {

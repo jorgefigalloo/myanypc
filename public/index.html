@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v3.4.4 - Control Remoto Web y Móvil</title>
+  <title>AnyPC Enterprise v3.5.0 - Control Remoto Web y Móvil</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#070a12">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=3.4.4">
+  <link rel="stylesheet" href="style.css?v=3.5.0">
   <link rel="apple-touch-icon" href="favicon.ico">
 </head>
 <body class="theme-aurora">
@@ -24,7 +24,7 @@
       <div class="brand-icon" style="padding:0; overflow:hidden;"><img src="favicon.ico" alt="AnyPC" width="34" height="34" style="width:100%; height:100%; object-fit:cover; border-radius:7px;"></div>
       <div class="brand-text">
         <span class="brand-name">AnyPC</span>
-        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.4.4 Enterprise</span>
+        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.5.0 Enterprise</span>
       </div>
     </div>
 
@@ -35,7 +35,7 @@
 
     <div class="nav-actions">
       <button type="button" id="btnInstallMobilePwa" class="nav-btn hidden" title="Instalar App AnyPC en tu Celular (Android / iPhone)" style="border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.16); color: #60a5fa;"><span>📱 Instalar App Web</span></button>
-      <a href="https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.4.4" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
+      <a href="https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.5.0" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
       <button type="button" id="btnThemeSwitcher" class="nav-btn" title="Cambiar Estilo Visual (Aurora Cyber / Ejecutivo Claro / Obsidian)"><span id="lblThemeSwitcher">🎨 Estilo: Aurora</span></button>
       <button type="button" id="btnInstallAnyPC" class="nav-btn" title="Instalar acceso directo en Escritorio y Menú Inicio (Estilo AnyDesk)" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v13"></path><polyline points="7 10 12 15 17 10"></polyline><rect x="3" y="17" width="18" height="4" rx="1"></rect></svg><span id="lblInstallAnyPC">⚡ Instalar AnyPC</span></button>
       <a href="/AnyPC.exe" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
@@ -268,7 +268,7 @@
             <span class="meta-val text-muted" id="unattendedAccessVal">⚪ Sin clave (Desactivado)</span>
           </div>
           <div class="meta-item">
-            <span class="meta-label">Segundo Plano (Windows):</span>
+            <span class="meta-label" id="autostartPlatformLabel">Segundo Plano (Windows):</span>
             <span class="meta-val text-muted" id="autostartCardVal">⚪ Manual (Clic en Instalar)</span>
           </div>
         </div>
@@ -684,12 +684,15 @@
 
     <!-- Mobile Virtual Controls Ribbon -->
     <div id="mobileRibbon" class="mobile-ribbon">
-      <button class="mobile-key" data-key="win">Win</button>
-      <button class="mobile-key" data-key="tab">Tab</button>
-      <button class="mobile-key" data-key="enter">Enter</button>
-      <button class="mobile-key" data-key="backspace">⌫ Borrar</button>
-      <button class="mobile-key" data-key="rclick">Clic Der</button>
-      <button id="btnMobileKeyboard" class="mobile-key highlight-key">⌨️ Teclado</button>
+      <button type="button" id="btnMobileTrackpad" class="mobile-key" title="Alternar entre Toque Directo y Modo Trackpad">👆 Directo</button>
+      <button type="button" id="btnMobileZoomReset" class="mobile-key" title="Restablecer Zoom (pellizca con 2 dedos para acercar)">🔍 1x</button>
+      <button type="button" class="mobile-key" data-key="rclick">Clic Der</button>
+      <button type="button" class="mobile-key" data-key="esc">Esc</button>
+      <button type="button" class="mobile-key" data-key="win">Win</button>
+      <button type="button" class="mobile-key" data-key="tab">Tab</button>
+      <button type="button" class="mobile-key" data-key="enter">Enter</button>
+      <button type="button" class="mobile-key" data-key="backspace">⌫</button>
+      <button type="button" id="btnMobileKeyboard" class="mobile-key highlight-key">⌨️ Teclado</button>
     </div>
   </section>
 
@@ -749,8 +752,8 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="js/password-vault.js?v=3.4.4"></script>
-  <script src="js/mobile-touch.js?v=3.4.4"></script>
-  <script src="app.js?v=3.4.4"></script>
+  <script src="js/password-vault.js?v=3.5.0"></script>
+  <script src="js/mobile-touch.js?v=3.5.0"></script>
+  <script src="app.js?v=3.5.0"></script>
 </body>
 </html>

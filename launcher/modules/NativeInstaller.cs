@@ -22,8 +22,9 @@ namespace AnyPCApp
             catch { return false; }
         }
 
-        static string EnsureInstalledBinary()
+        static string EnsureInstalledBinary(out string errorDetail)
         {
+            errorDetail = "";
             string currentExe = Assembly.GetExecutingAssembly().Location;
             try
             {
@@ -32,54 +33,121 @@ namespace AnyPCApp
                 string installedExe = Path.Combine(installDir, "AnyPC.exe");
                 if (!string.Equals(currentExe, installedExe, StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Copy(currentExe, installedExe, true);
+                    try
+                    {
+                        File.Copy(currentExe, installedExe, true);
+                    }
+                    catch (IOException)
+                    {
+                        // Windows allows renaming a running executable before replacing it
+                        string oldExe = installedExe + ".old";
+                        try { if (File.Exists(oldExe)) File.Delete(oldExe); } catch { }
+                        if (File.Exists(installedExe)) File.Move(installedExe, oldExe);
+                        File.Copy(currentExe, installedExe, true);
+                    }
                 }
                 return installedExe;
             }
-            catch
+            catch (Exception ex)
             {
-                return currentExe;
+                errorDetail = ex.Message;
+                LogDiagnostic("Installer", "EnsureInstalledBinary failed: " + ex.Message);
+                return "";
             }
         }
 
         public static void SetAutostart(bool enable, string exePath)
         {
+            string err;
+            TrySetAutostart(enable, exePath, out err);
+        }
+
+        static bool TrySetAutostart(bool enable, string exePath, out string errorDetail)
+        {
+            errorDetail = "";
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
                 {
-                    if (key == null) return;
+                    if (key == null)
+                    {
+                        errorDetail = "No se pudo abrir la clave de inicio de Windows en HKCU.";
+                        return false;
+                    }
                     if (enable)
                     {
-                        string targetExe = EnsureInstalledBinary();
+                        string copyErr;
+                        string targetExe = EnsureInstalledBinary(out copyErr);
+                        if (string.IsNullOrEmpty(targetExe))
+                            targetExe = !string.IsNullOrEmpty(exePath) ? exePath : Assembly.GetExecutingAssembly().Location;
                         key.SetValue("AnyPC", "\"" + targetExe + "\" --silent");
                     }
                     else
                     {
                         key.DeleteValue("AnyPC", false);
                     }
+                    return true;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                errorDetail = ex.Message;
+                LogDiagnostic("Installer", "TrySetAutostart failed: " + ex.Message);
+                return false;
+            }
         }
 
-        static bool InstallShortcutsAndApp()
+        static string ResolveDesktopDirectory()
         {
+            string primary = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (!string.IsNullOrEmpty(primary) && Directory.Exists(primary)) return primary;
+            string oneDriveDesktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OneDrive", "Desktop");
+            if (Directory.Exists(oneDriveDesktop)) return oneDriveDesktop;
+            return primary;
+        }
+
+        static bool InstallShortcutsAndApp(out string installedExeOut, out string errorDetail)
+        {
+            installedExeOut = "";
+            errorDetail = "";
             try
             {
-                string installedExe = EnsureInstalledBinary();
+                string copyErr;
+                string installedExe = EnsureInstalledBinary(out copyErr);
+                if (string.IsNullOrEmpty(installedExe) || !File.Exists(installedExe))
+                {
+                    errorDetail = "No se pudo copiar AnyPC.exe a Programas locales: " + (string.IsNullOrEmpty(copyErr) ? "acceso denegado o bloqueado por antivirus." : copyErr);
+                    return false;
+                }
+
+                installedExeOut = installedExe;
                 string installDir = Path.GetDirectoryName(installedExe);
 
-                string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "AnyPC Enterprise.lnk");
-                string startMenuLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "AnyPC Enterprise.lnk");
+                string desktopDir = ResolveDesktopDirectory();
+                if (!string.IsNullOrEmpty(desktopDir) && Directory.Exists(desktopDir))
+                    CreateShortcut(Path.Combine(desktopDir, "AnyPC Enterprise.lnk"), installedExe, installDir);
 
-                CreateShortcut(desktopLnk, installedExe, installDir);
-                CreateShortcut(startMenuLnk, installedExe, installDir);
-                SetAutostart(true, installedExe);
+                string startMenuDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+                if (!string.IsNullOrEmpty(startMenuDir))
+                {
+                    Directory.CreateDirectory(startMenuDir);
+                    CreateShortcut(Path.Combine(startMenuDir, "AnyPC Enterprise.lnk"), installedExe, installDir);
+                }
+
+                string regErr;
+                if (!TrySetAutostart(true, installedExe, out regErr) || !IsAutostartEnabled())
+                {
+                    errorDetail = "Se copió AnyPC.exe pero falló el registro en 2do plano: " + (string.IsNullOrEmpty(regErr) ? "clave bloqueada." : regErr);
+                    return false;
+                }
+
+                LogDiagnostic("Installer", "Instalación completada en " + installedExe);
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                errorDetail = ex.Message;
+                LogDiagnostic("Installer", "InstallShortcutsAndApp failed: " + ex.Message);
                 return false;
             }
         }

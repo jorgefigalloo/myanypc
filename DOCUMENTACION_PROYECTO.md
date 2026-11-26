@@ -308,3 +308,19 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - Se añadió `/codepage:65001` al compilador `csc.exe` para que todos los mensajes en español con `ñ`, tildes y emojis emitidos por el ejecutable C# (`Contraseña activada...`, notificaciones de bandeja y respuestas JSON) lleguen sin corrupción UTF-8.
 3. **Interfaz de Seguridad Robusta (`public/app.js` + `landing/app/app.js`):**
    - `submitNewPassword()` añade estado de carga (`⏳ Activando...` + `disabled`) para evitar envíos duplicados, soporte directo para confirmar con la tecla `Enter` y cerrar con `Escape`/clic fuera, `AbortController` de `12 s` ante bloqueos de red, lectura tolerante de respuestas HTTP no JSON e inicialización segura de `hostInfo` para actualizar insignias, botón (`Guardar Nueva Contraseña`) e interfaz en vivo.
+
+---
+
+### N. Instalación Multi-PC Resiliente, Soporte Host/Cliente en macOS & Linux y Control Móvil Avanzado (v3.5.0)
+1. **Corrección Multi-PC en Windows (`launcher/`, `core/security.js`):**
+   - **Compatibilidad PBKDF2 <-> HMAC-5000:** `core/security.js` (`hashHmac5000`) y `launcher/modules/NativeDiscovery.cs` (`Pbkdf2Sha512` + `VerifyPasswordHash`) ahora validan ambos algoritmos para que cualquier clave guardada desde `AnyPC.exe` funcione en `server.js` y viceversa.
+   - **Reinstalación sobre binario en uso y registro:** `NativeInstaller.cs` renombra `AnyPC.exe` a `.old` si está bloqueado al copiar a `%LOCALAPPDATA%\Programs\AnyPC\`, crea accesos directos verificando Escritorio y `OneDrive\Desktop`, y `/api/settings/install` informa errores reales con código `500`. `AnyPCApp.cs` limpia `.old` al arrancar, distingue en el puerto `5050` si responde AnyPC u otro proceso (usando `5051..5065` como respaldo) y añade Chrome por usuario y Brave al detector de navegador.
+   - **Diagnóstico local y arquitectura `cloudflared`:** `NativeDiscovery.cs` registra eventos en `%LOCALAPPDATA%\AnyPC\anypc.log`, selecciona `cloudflared` 64-bit o 32-bit según `Is64BitOperatingSystem` y expone `tunnelError` en `/api/info`.
+2. **Soporte Multiplataforma Real para macOS y Linux (`core/platform/`, `agent/macos/`, `installers/`):**
+   - `agent/macos/AnyPCMacAgent.swift` + `core/platform/macos-agent.js`: Captura de pantalla nativa (`CoreGraphics`/`screencapture`), inyección de ratón, teclado Unicode y atajos (`CGEvent`/`cliclick`/`osascript`).
+   - `core/platform/linux-agent.js` + `core/platform/vk-map.js`: Captura (`ffmpeg x11grab`, `scrot`, `import`, `grim`) e inyección X11/Wayland (`xdotool`/`ydotool`).
+   - `core/config.js`, `core/tunnel-manager.js` y `core/autostart.js`: Rutas nativas (`Application Support` en macOS, `~/.config/anypc` en Linux), descarga automática de `cloudflared` por SO/arquitectura y autostart mediante `LaunchAgents` (`.plist`) en macOS y `~/.config/autostart/anypc.desktop` en Linux.
+   - Instaladores descargables `installers/install-macos.sh` e `installers/install-linux.sh` publicados también en `landing/downloads/`.
+3. **Control Móvil Avanzado (Android APK + Web PWA + iOS):**
+   - `public/js/mobile-touch.js` añade alternancia **👆 Directo / 🖱️ Trackpad**, **Zoom con pellizco (1x–3x)** + pan con restablecimiento `🔍 1x`, tecla `Esc`, corrección de `Clic Der` usando la última posición real del cursor y soporte `safe-area-inset-bottom` para iPhone.
+   - `android/src/com/anypc/enterprise/MainActivity.java` gestiona el botón físico **Atrás** cerrando modales abiertos, cajón de chat o desconectando la sesión remota limpiamente antes de minimizar la app.

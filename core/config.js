@@ -4,10 +4,21 @@ const os = require('os');
 const crypto = require('crypto');
 const tunnelManager = require('./tunnel-manager');
 
+function getAppDataDir() {
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    return path.join(localAppData, 'AnyPC');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'AnyPC');
+  }
+  const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(xdgConfig, 'anypc');
+}
+
 function getGlobalConfigPath() {
-  const localAppData = process.env.LOCALAPPDATA || (process.platform === 'win32' ? path.join(os.homedir(), 'AppData', 'Local') : null);
-  if (localAppData) {
-    const dir = path.join(localAppData, 'AnyPC');
+  const dir = getAppDataDir();
+  if (dir) {
     try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
     const globalPath = path.join(dir, 'config.json');
     const localWorkspacePath = path.join(__dirname, '..', 'config.json');
@@ -105,6 +116,8 @@ function saveConfig(cfg) {
 }
 
 module.exports = {
+  getAppDataDir,
+  getGlobalConfigPath,
   loadConfig,
   saveConfig,
   generateDeviceId,

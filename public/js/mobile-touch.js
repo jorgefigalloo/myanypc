@@ -15,12 +15,12 @@
     const btnInstallPwa = document.getElementById('btnInstallMobilePwa');
     const btnDownloadApk = document.getElementById('btnDownloadAndroidApk');
 
-    // Si ya se está ejecutando dentro del APK nativo instalado (file:///android_asset/), ocultar botones de descarga/instalación
     if (window.location.protocol === 'file:') {
       if (btnInstallPwa) btnInstallPwa.classList.add('hidden');
       if (btnDownloadApk) btnDownloadApk.classList.add('hidden');
       return;
     }
+
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
@@ -28,7 +28,6 @@
     });
 
     if (btnInstallPwa) {
-      // Always show on mobile devices so iOS / Android users can install
       if (/mobile|iphone|ipod|ipad|android/i.test(navigator.userAgent)) {
         btnInstallPwa.classList.remove('hidden');
       }
@@ -52,15 +51,91 @@
 
   function initCanvasTouchControls(opts) {
     const canvas = document.getElementById('remoteCanvas');
-    if (!canvas) return;
+    if (!canvas) return { resetView: () => {} };
+
+    const btnTrackpad = document.getElementById('btnMobileTrackpad');
+    const btnZoomReset = document.getElementById('btnMobileZoomReset');
+
+    let trackpadMode = false;
+    let zoom = 1;
+    let panX = 0;
+    let panY = 0;
+    let lastRemoteX = 640;
+    let lastRemoteY = 360;
 
     let touchStartMs = 0;
     let startClientX = 0;
     let startClientY = 0;
+    let prevClientX = 0;
+    let prevClientY = 0;
     let movedSignificantly = false;
     let lastTapMs = 0;
     let longPressTimer = null;
-    let lastTwoFingerY = null;
+
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let lastTwoFingerMidX = null;
+    let lastTwoFingerMidY = null;
+
+    const getScreenBounds = () => {
+      if (typeof opts.getScreenDim === 'function') {
+        const d = opts.getScreenDim();
+        if (d && d.width > 0 && d.height > 0) return d;
+      }
+      return { width: canvas.width || 1366, height: canvas.height || 768 };
+    };
+
+    const clampRemoteCoords = (rx, ry) => {
+      const dim = getScreenBounds();
+      return {
+        x: Math.max(0, Math.min(dim.width - 1, Math.round(rx))),
+        y: Math.max(0, Math.min(dim.height - 1, Math.round(ry)))
+      };
+    };
+
+    const updateZoomUi = () => {
+      if (zoom <= 1.02) {
+        zoom = 1;
+        panX = 0;
+        panY = 0;
+        canvas.style.transform = '';
+        canvas.style.transformOrigin = '';
+      } else {
+        const maxPanX = (canvas.offsetWidth * (zoom - 1)) / 2 + 40;
+        const maxPanY = (canvas.offsetHeight * (zoom - 1)) / 2 + 40;
+        panX = Math.max(-maxPanX, Math.min(maxPanX, panX));
+        panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+        canvas.style.transformOrigin = 'center center';
+        canvas.style.transform = `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px) scale(${zoom.toFixed(2)})`;
+      }
+      if (btnZoomReset) {
+        btnZoomReset.textContent = zoom > 1.02 ? `🔍 ${zoom.toFixed(1)}x` : '🔍 1x';
+        btnZoomReset.classList.toggle('active-mode', zoom > 1.02);
+      }
+    };
+
+    const resetView = () => {
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      updateZoomUi();
+    };
+
+    if (btnTrackpad) {
+      btnTrackpad.addEventListener('click', (e) => {
+        e.preventDefault();
+        trackpadMode = !trackpadMode;
+        btnTrackpad.textContent = trackpadMode ? '🖱️ Trackpad' : '👆 Directo';
+        btnTrackpad.classList.toggle('active-mode', trackpadMode);
+      });
+    }
+
+    if (btnZoomReset) {
+      btnZoomReset.addEventListener('click', (e) => {
+        e.preventDefault();
+        resetView();
+      });
+    }
 
     const clearLongPress = () => {
       if (longPressTimer) {
@@ -69,12 +144,17 @@
       }
     };
 
+    const touchDistance = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+
     canvas.addEventListener('touchstart', (e) => {
       if (!opts.isConnected() || opts.getProfile() === 'view_only') return;
       if (e.touches.length === 2) {
         e.preventDefault();
         clearLongPress();
-        lastTwoFingerY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
+        pinchStartZoom = zoom;
+        lastTwoFingerMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        lastTwoFingerMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
         return;
       }
       if (e.touches.length !== 1) return;
@@ -84,22 +164,28 @@
       touchStartMs = Date.now();
       startClientX = t.clientX;
       startClientY = t.clientY;
+      prevClientX = t.clientX;
+      prevClientY = t.clientY;
       movedSignificantly = false;
 
-      const coords = opts.mapCoords(t.clientX, t.clientY);
-      opts.sendWs({ type: 'move', x: coords.x, y: coords.y });
+      if (!trackpadMode) {
+        const coords = clampRemoteCoords(...Object.values(opts.mapCoords(t.clientX, t.clientY)));
+        lastRemoteX = coords.x;
+        lastRemoteY = coords.y;
+        opts.sendWs({ type: 'move', x: lastRemoteX, y: lastRemoteY });
+      }
 
       clearLongPress();
       longPressTimer = setTimeout(() => {
         if (!movedSignificantly) {
-          // Long-press = Right Click (Clic Derecho)
-          opts.sendWs({ type: 'mouse', action: 'down', btn: 2, x: coords.x, y: coords.y });
+          if (navigator.vibrate) try { navigator.vibrate(25); } catch (_) {}
+          opts.sendWs({ type: 'mouse', action: 'down', btn: 2, x: lastRemoteX, y: lastRemoteY });
           setTimeout(() => {
-            opts.sendWs({ type: 'mouse', action: 'up', btn: 2, x: coords.x, y: coords.y });
+            opts.sendWs({ type: 'mouse', action: 'up', btn: 2, x: lastRemoteX, y: lastRemoteY });
           }, 40);
           movedSignificantly = true;
         }
-      }, 520);
+      }, 500);
     }, { passive: false });
 
     canvas.addEventListener('touchmove', (e) => {
@@ -108,46 +194,84 @@
       if (e.touches.length === 2) {
         e.preventDefault();
         clearLongPress();
+        const dist = touchDistance(e.touches[0], e.touches[1]);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        if (lastTwoFingerY !== null) {
-          const dy = lastTwoFingerY - midY;
-          if (Math.abs(dy) > 8) {
-            opts.sendWs({ type: 'wheel', deltaY: dy > 0 ? 120 : -120 });
-            lastTwoFingerY = midY;
+
+        if (pinchStartDist > 10 && Math.abs(dist - pinchStartDist) > 14) {
+          zoom = Math.max(1, Math.min(3, pinchStartZoom * (dist / pinchStartDist)));
+          if (lastTwoFingerMidX !== null && zoom > 1.02) {
+            panX += midX - lastTwoFingerMidX;
+            panY += midY - lastTwoFingerMidY;
+          }
+          updateZoomUi();
+        } else if (lastTwoFingerMidY !== null) {
+          if (zoom > 1.05 && lastTwoFingerMidX !== null) {
+            panX += midX - lastTwoFingerMidX;
+            panY += midY - lastTwoFingerMidY;
+            updateZoomUi();
+          } else {
+            const dy = lastTwoFingerMidY - midY;
+            if (Math.abs(dy) > 8) {
+              opts.sendWs({ type: 'wheel', deltaY: dy > 0 ? 120 : -120, x: lastRemoteX, y: lastRemoteY });
+            }
           }
         }
+        lastTwoFingerMidX = midX;
+        lastTwoFingerMidY = midY;
         return;
       }
 
       if (e.touches.length !== 1) return;
       e.preventDefault();
       const t = e.touches[0];
-      if (Math.hypot(t.clientX - startClientX, t.clientY - startClientY) > 8) {
+      if (Math.hypot(t.clientX - startClientX, t.clientY - startClientY) > 7) {
         movedSignificantly = true;
         clearLongPress();
       }
-      const coords = opts.mapCoords(t.clientX, t.clientY);
-      opts.flushMove(coords.x, coords.y);
+
+      if (trackpadMode) {
+        const sensitivity = 1.45 / Math.max(1, zoom);
+        const dx = (t.clientX - prevClientX) * sensitivity;
+        const dy = (t.clientY - prevClientY) * sensitivity;
+        prevClientX = t.clientX;
+        prevClientY = t.clientY;
+        const next = clampRemoteCoords(lastRemoteX + dx, lastRemoteY + dy);
+        lastRemoteX = next.x;
+        lastRemoteY = next.y;
+        opts.flushMove(lastRemoteX, lastRemoteY);
+      } else {
+        const coords = clampRemoteCoords(...Object.values(opts.mapCoords(t.clientX, t.clientY)));
+        lastRemoteX = coords.x;
+        lastRemoteY = coords.y;
+        opts.flushMove(lastRemoteX, lastRemoteY);
+      }
     }, { passive: false });
 
     canvas.addEventListener('touchend', (e) => {
       clearLongPress();
-      lastTwoFingerY = null;
+      lastTwoFingerMidX = null;
+      lastTwoFingerMidY = null;
+      pinchStartDist = 0;
       if (!opts.isConnected() || opts.getProfile() === 'view_only') return;
 
       const elapsed = Date.now() - touchStartMs;
       if (!movedSignificantly && elapsed < 450 && e.changedTouches.length === 1) {
         e.preventDefault();
-        const t = e.changedTouches[0];
-        const coords = opts.mapCoords(t.clientX, t.clientY);
+        if (!trackpadMode) {
+          const t = e.changedTouches[0];
+          const coords = clampRemoteCoords(...Object.values(opts.mapCoords(t.clientX, t.clientY)));
+          lastRemoteX = coords.x;
+          lastRemoteY = coords.y;
+        }
         const now = Date.now();
         if (now - lastTapMs < 320) {
-          opts.sendWs({ type: 'mouse', action: 'dblclick', x: coords.x, y: coords.y });
+          opts.sendWs({ type: 'mouse', action: 'dblclick', x: lastRemoteX, y: lastRemoteY });
           lastTapMs = 0;
         } else {
-          opts.sendWs({ type: 'mouse', action: 'down', btn: 0, x: coords.x, y: coords.y });
+          opts.sendWs({ type: 'mouse', action: 'down', btn: 0, x: lastRemoteX, y: lastRemoteY });
           setTimeout(() => {
-            opts.sendWs({ type: 'mouse', action: 'up', btn: 0, x: coords.x, y: coords.y });
+            opts.sendWs({ type: 'mouse', action: 'up', btn: 0, x: lastRemoteX, y: lastRemoteY });
           }, 30);
           lastTapMs = now;
         }
@@ -157,7 +281,7 @@
     // Mobile Ribbon Virtual Buttons
     const mobileRibbon = document.getElementById('mobileRibbon');
     if (mobileRibbon) {
-      mobileRibbon.querySelectorAll('.mobile-key').forEach((btn) => {
+      mobileRibbon.querySelectorAll('.mobile-key[data-key]').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           e.preventDefault();
           if (!opts.isConnected()) return;
@@ -171,12 +295,15 @@
           } else if (k === 'enter') {
             opts.sendWs({ type: 'key', action: 'down', vk: 13 });
             setTimeout(() => opts.sendWs({ type: 'key', action: 'up', vk: 13 }), 40);
+          } else if (k === 'esc') {
+            opts.sendWs({ type: 'key', action: 'down', vk: 27 });
+            setTimeout(() => opts.sendWs({ type: 'key', action: 'up', vk: 27 }), 40);
           } else if (k === 'backspace') {
             opts.sendWs({ type: 'key', action: 'down', vk: 8 });
             setTimeout(() => opts.sendWs({ type: 'key', action: 'up', vk: 8 }), 40);
           } else if (k === 'rclick') {
-            opts.sendWs({ type: 'mouse', action: 'down', btn: 2 });
-            setTimeout(() => opts.sendWs({ type: 'mouse', action: 'up', btn: 2 }), 40);
+            opts.sendWs({ type: 'mouse', action: 'down', btn: 2, x: lastRemoteX, y: lastRemoteY });
+            setTimeout(() => opts.sendWs({ type: 'mouse', action: 'up', btn: 2, x: lastRemoteX, y: lastRemoteY }), 40);
           }
         });
       });
@@ -191,6 +318,8 @@
         setTimeout(() => remoteTextInput.focus(), 60);
       });
     }
+
+    return { resetView };
   }
 
   window.AnyPCMobileTouch = {
@@ -198,4 +327,3 @@
     initCanvasTouchControls
   };
 })();
-

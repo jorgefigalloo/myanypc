@@ -107,3 +107,11 @@ compile-launcher.bat
 - `NativeHttpServer.cs` reserva un mínimo de `ThreadPool.SetMinThreads(64, 64)`, mueve sesiones WebSocket largas a hilos dedicados (`new Thread`) fuera del `ThreadPool`, aplica lectura HTTP con buffer (`ReadHttpHeadersAndLeftover`) y `ReceiveTimeout`/`SendTimeout`, responde `400 Bad Request` en JSON inválido y cierra con `SocketShutdown.Send` limpio para evitar bloqueos o cortes en peticiones `POST /api/settings/password`.
 - `launcher/compile-launcher.bat` compila con `/codepage:65001` para preservar correctamente caracteres UTF-8 (`ñ`, tildes, emojis) en mensajes de API, notificaciones de bandeja y diálogos nativos.
 - `POST /api/settings/password` en `NativeHttpServer.cs` y `server.js` persiste la clave primero, solo invoca `SetAutostart(true)` cuando no está ya activo (protegiendo el binario ante copias innecesarias o bloqueos AV), verifica `currentKey` obligatoriamente en `/api/settings/remove-password`, y el frontend (`public/app.js` `submitNewPassword()`) previene doble envío con estado visual `"⏳ Activando..."`, envío con `Enter`, timeout de 12 s (`AbortController`) y actualización segura aun si `hostInfo` no había terminado de cargar.
+
+---
+
+## 8. Soporte Multiplataforma, Compatibilidad PBKDF2/HMAC y Móvil Avanzado (`v3.5.0`)
+- **Compatibilidad de Hashes:** `core/security.js` valida PBKDF2-SHA512 y HMAC-5000; `NativeDiscovery.cs` valida ambos mediante `VerifyPasswordHash` + `Pbkdf2Sha512`.
+- **Resiliencia en otra PC Windows:** `NativeInstaller.cs` maneja binarios en uso renombrando a `.old` y valida accesos directos/registro; `AnyPCApp.cs` verifica `IsAnyPcServer(5050)` y usa puertos `5051..5065` si otro servicio ocupa el `5050`.
+- **Host + Cliente macOS & Linux:** `core/agent-manager.js` delega a `core/platform/macos-agent.js` (`agent/macos/AnyPCMacAgent.swift`) o `core/platform/linux-agent.js` usando `core/platform/vk-map.js`. `core/tunnel-manager.js` y `core/autostart.js` resuelven `cloudflared`, `LaunchAgents` (macOS) y `~/.config/autostart` (Linux).
+- **Control Táctil Móvil:** `public/js/mobile-touch.js` provee modo `Trackpad`, `Pinch-to-Zoom` (`1x–3x`), `Esc` y `Clic Der` con coordenadas reales (`lastRemoteX, lastRemoteY`), mientras `MainActivity.java` cierra modales o sesiones activas al pulsar Atrás en Android.

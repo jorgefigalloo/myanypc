@@ -308,7 +308,7 @@ namespace AnyPCApp
         {
             if (string.IsNullOrEmpty(passwordHash)) return true;
             string cleanKey = (curKey ?? "").Trim();
-            bool validMaster = HashPassword(cleanKey, passwordSalt) == passwordHash;
+            bool validMaster = VerifyPasswordHash(cleanKey, passwordSalt, passwordHash);
             bool validPin = !string.IsNullOrEmpty(temporaryPin) && cleanKey == temporaryPin;
             return validMaster || validPin;
         }
@@ -335,6 +335,8 @@ namespace AnyPCApp
                     { "hasMasterPassword", !string.IsNullOrEmpty(passwordHash) },
                     { "autostart", IsAutostartEnabled() },
                     { "publicTunnelUrl", string.IsNullOrEmpty(publicTunnelUrl) ? null : publicTunnelUrl },
+                    { "tunnelError", string.IsNullOrEmpty(lastTunnelError) ? null : lastTunnelError },
+                    { "logPath", isLocal ? Path.Combine(Program.AppDataRoot, "anypc.log") : null },
                     { "lanIps", GetLocalIps() },
                     { "port", serverPort }
                 });
@@ -464,8 +466,17 @@ namespace AnyPCApp
 
             if (urlPath == "/api/settings/install" && method == "POST")
             {
-                bool ok = InstallShortcutsAndApp();
-                WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "success", ok }, { "message", "Instalado en Escritorio y Menú Inicio." } });
+                string installedPath;
+                string errDetail;
+                bool ok = InstallShortcutsAndApp(out installedPath, out errDetail);
+                WriteJsonResponse(stream, ok ? 200 : 500, new Dictionary<string, object>
+                {
+                    { "success", ok },
+                    { "installedPath", installedPath },
+                    { "autostart", IsAutostartEnabled() },
+                    { "message", ok ? "Instalado en Escritorio, Menú Inicio y 2do Plano." : errDetail },
+                    { "error", ok ? null : errDetail }
+                });
                 return;
             }
 

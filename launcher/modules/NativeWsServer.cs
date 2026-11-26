@@ -160,7 +160,7 @@ namespace AnyPCApp
             if (type == "auth")
             {
                 string key = data.ContainsKey("key") && data["key"] != null ? data["key"].ToString() : "";
-                bool validMaster = !string.IsNullOrEmpty(passwordHash) && HashPassword(key, passwordSalt) == passwordHash;
+                bool validMaster = !string.IsNullOrEmpty(passwordHash) && VerifyPasswordHash(key, passwordSalt, passwordHash);
                 bool validPin = !string.IsNullOrEmpty(temporaryPin) && key == temporaryPin;
                 if (validMaster || validPin)
                 {

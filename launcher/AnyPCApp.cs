@@ -19,28 +19,43 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.4.4.0")]
-[assembly: AssemblyFileVersion("3.4.4.0")]
-[assembly: AssemblyInformationalVersion("3.4.4 Enterprise")]
+[assembly: AssemblyVersion("3.5.0.0")]
+[assembly: AssemblyFileVersion("3.5.0.0")]
+[assembly: AssemblyInformationalVersion("3.5.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.4.4";
+        public const string AppVersion = "3.5.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
         );
         public static readonly string BinDir = Path.Combine(AppDataRoot, "bin");
         public const int DefaultPort = 5050;
+        public static int ActivePort = DefaultPort;
         static NotifyIcon trayIcon;
         static long lastWindowLaunchMs = 0;
+
+        static void TryCleanupOldBinary()
+        {
+            try
+            {
+                string oldExe = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Programs", "AnyPC", "AnyPC.exe.old"
+                );
+                if (File.Exists(oldExe)) File.Delete(oldExe);
+            }
+            catch { }
+        }
 
         [STAThread]
         static void Main(string[] args)
         {
             try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
+            TryCleanupOldBinary();
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -50,22 +65,33 @@ namespace AnyPCApp
                 string.Equals(a, "--startup", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
 
-            // If an older server version is listening on port 5050, request a clean upgrade shutdown
-            if (IsPortOpen("127.0.0.1", DefaultPort) && !IsRunningServerCurrent(DefaultPort))
-            {
-                RequestOldServerShutdown(DefaultPort);
-                for (int i = 0; i < 25; i++)
-                {
-                    Thread.Sleep(100);
-                    if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
-                }
-            }
-
-            // If current server is already active, open/focus the UI window (unless started silently at boot)
+            // If port 5050 is already occupied, check whether it belongs to AnyPC or another local app
             if (IsPortOpen("127.0.0.1", DefaultPort))
             {
-                if (!isSilent) LaunchAppWindow();
-                return;
+                if (IsAnyPcServer(DefaultPort))
+                {
+                    if (!IsRunningServerCurrent(DefaultPort))
+                    {
+                        RequestOldServerShutdown(DefaultPort);
+                        for (int i = 0; i < 25; i++)
+                        {
+                            Thread.Sleep(100);
+                            if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
+                        }
+                    }
+
+                    if (IsPortOpen("127.0.0.1", DefaultPort) && IsAnyPcServer(DefaultPort))
+                    {
+                        if (!isSilent) LaunchAppWindow();
+                        return;
+                    }
+                }
+                else
+                {
+                    // Another program occupies 5050: select first free fallback port (5051..5065)
+                    ActivePort = FindFreeFallbackPort(DefaultPort + 1, 5065);
+                    NativeServer.LogDiagnostic("Startup", "Puerto 5050 ocupado por otro proceso; usando puerto alternativo " + ActivePort);
+                }
             }
 
             // Developer repo mode: if running inside the local git repository with Node.js + server.js
@@ -87,11 +113,12 @@ namespace AnyPCApp
                         CreateNoWindow = true,
                         UseShellExecute = false
                     };
+                    psi.EnvironmentVariables["PORT"] = ActivePort.ToString();
                     Process.Start(psi);
                     for (int i = 0; i < 40; i++)
                     {
                         Thread.Sleep(100);
-                        if (IsPortOpen("127.0.0.1", DefaultPort)) break;
+                        if (IsPortOpen("127.0.0.1", ActivePort)) break;
                     }
                     if (!isSilent) LaunchAppWindow();
                     return;
@@ -100,11 +127,11 @@ namespace AnyPCApp
             }
 
             // Standalone mode: run NativeServer directly in-process with a clean System Tray icon
-            NativeServer.StartAsync(DefaultPort);
+            NativeServer.StartAsync(ActivePort);
             for (int i = 0; i < 50; i++)
             {
                 Thread.Sleep(100);
-                if (IsPortOpen("127.0.0.1", DefaultPort)) break;
+                if (IsPortOpen("127.0.0.1", ActivePort)) break;
             }
 
             if (!isSilent) LaunchAppWindow();
@@ -231,6 +258,35 @@ namespace AnyPCApp
             Environment.Exit(0);
         }
 
+        static bool IsAnyPcServer(int port)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/info");
+                req.Method = "GET";
+                req.Timeout = 1500;
+                using (WebResponse resp = req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    return body.Contains("\"deviceId\"");
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        static int FindFreeFallbackPort(int startPort, int endPort)
+        {
+            for (int p = startPort; p <= endPort; p++)
+            {
+                if (!IsPortOpen("127.0.0.1", p)) return p;
+            }
+            return DefaultPort;
+        }
+
         static bool IsRunningServerCurrent(int port)
         {
             try
@@ -311,13 +367,17 @@ namespace AnyPCApp
             if (Math.Abs(now - lastWindowLaunchMs) < 2500) return;
             lastWindowLaunchMs = now;
 
-            string url = "http://127.0.0.1:" + DefaultPort + "/index.html?v=" + AppVersion;
+            string url = "http://127.0.0.1:" + ActivePort + "/index.html?v=" + AppVersion;
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string[] browserCandidates = new[]
             {
                 @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                 @"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
                 @"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"
+                @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                Path.Combine(localApp, @"Google\Chrome\Application\chrome.exe"),
+                @"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                Path.Combine(localApp, @"BraveSoftware\Brave-Browser\Application\brave.exe")
             };
 
             string browserPath = browserCandidates.FirstOrDefault(File.Exists);
@@ -373,6 +433,7 @@ namespace AnyPCApp
         static string passwordHash;
         static string passwordSalt;
         static string publicTunnelUrl = "";
+        static string lastTunnelError = "";
         static int serverPort = 5050;
         static int currentQuality = 60;
         static int targetFps = 30;

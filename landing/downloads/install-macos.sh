@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -e
+
+echo "========================================================"
+echo "  AnyPC Enterprise v3.5.0 — Instalador para macOS"
+echo "========================================================"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "[ERROR] Node.js no está instalado en este Mac."
+  echo "Instálalo con Homebrew:  brew install node"
+  echo "O descárgalo desde:     https://nodejs.org/"
+  exit 1
+fi
+
+INSTALL_DIR="$HOME/Applications/AnyPC"
+mkdir -p "$INSTALL_DIR"
+
+if [ -f "./server.js" ] && [ -f "./package.json" ]; then
+  echo "[AnyPC] Usando carpeta actual del proyecto: $(pwd)"
+  INSTALL_DIR="$(pwd)"
+else
+  echo "[AnyPC] Descargando AnyPC Enterprise en $INSTALL_DIR ..."
+  if command -v git >/dev/null 2>&1; then
+    if [ -d "$INSTALL_DIR/.git" ]; then
+      git -C "$INSTALL_DIR" pull --ff-only
+    else
+      rm -rf "$INSTALL_DIR"
+      git clone --depth 1 https://github.com/jorgefigalloo/myanypc.git "$INSTALL_DIR"
+    fi
+  else
+    TMP_TAR="$(mktemp -t anypc.tar.gz)"
+    curl -fsSL https://github.com/jorgefigalloo/myanypc/archive/refs/heads/main.tar.gz -o "$TMP_TAR"
+    tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" --strip-components=1
+    rm -f "$TMP_TAR"
+  fi
+fi
+
+cd "$INSTALL_DIR"
+echo "[AnyPC] Instalando dependencias..."
+npm install --omit=dev --no-audit --no-fund
+
+if command -v swiftc >/dev/null 2>&1 && [ -f "$INSTALL_DIR/agent/macos/AnyPCMacAgent.swift" ]; then
+  BIN_DIR="$HOME/Library/Application Support/AnyPC/bin"
+  mkdir -p "$BIN_DIR"
+  echo "[AnyPC] Compilando agente nativo CoreGraphics..."
+  swiftc -O "$INSTALL_DIR/agent/macos/AnyPCMacAgent.swift" -o "$BIN_DIR/anypc-mac-agent"
+  chmod +x "$BIN_DIR/anypc-mac-agent"
+fi
+
+echo ""
+echo "[OK] Instalación lista. Recuerda conceder permisos a Terminal / Node en:"
+echo "     Ajustes del Sistema -> Privacidad y Seguridad -> Grabación de Pantalla y Accesibilidad"
+echo ""
+echo "[AnyPC] Iniciando servidor en segundo plano..."
+nohup node "$INSTALL_DIR/server.js" > "$HOME/Library/Application Support/AnyPC/anypc.log" 2>&1 &
+sleep 2
+open "http://127.0.0.1:5050/index.html?v=3.5.0" || true

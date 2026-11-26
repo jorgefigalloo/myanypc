@@ -1,18 +1,76 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
-const CLOUDFLARED_PATH = path.join(__dirname, '..', 'cloudflared.exe');
-const CLOUDFLARED_DOWNLOAD_URL = 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe';
+function getBinDir() {
+  const { getAppDataDir } = require('./config');
+  return path.join(getAppDataDir(), 'bin');
+}
 
 let tunnelProcess = null;
 let publicTunnelUrl = null;
+let lastTunnelError = null;
 let isDownloading = false;
 let tunnelReadyCallbacks = [];
 
 function getTunnelUrl() {
   return publicTunnelUrl;
+}
+
+function getTunnelError() {
+  return lastTunnelError;
+}
+
+function getCloudflaredSpec() {
+  const binDir = getBinDir();
+  if (process.platform === 'win32') {
+    const file = 'cloudflared.exe';
+    const url = process.arch === 'ia32'
+      ? 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-386.exe'
+      : 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe';
+    return {
+      candidates: [
+        path.join(__dirname, '..', 'cloudflared.exe'),
+        path.join(binDir, file),
+        'C:\\Program Files\\cloudflared\\cloudflared.exe',
+        'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe'
+      ],
+      destPath: path.join(binDir, file),
+      downloadUrl: url,
+      isTgz: false
+    };
+  }
+  if (process.platform === 'darwin') {
+    const url = process.arch === 'arm64'
+      ? 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz'
+      : 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz';
+    return {
+      candidates: [
+        path.join(binDir, 'cloudflared'),
+        '/opt/homebrew/bin/cloudflared',
+        '/usr/local/bin/cloudflared'
+      ],
+      destPath: path.join(binDir, 'cloudflared'),
+      downloadUrl: url,
+      isTgz: true
+    };
+  }
+  const linuxUrl = process.arch === 'arm64'
+    ? 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64'
+    : (process.arch === 'arm'
+      ? 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm'
+      : 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64');
+  return {
+    candidates: [
+      path.join(binDir, 'cloudflared'),
+      '/usr/local/bin/cloudflared',
+      '/usr/bin/cloudflared'
+    ],
+    destPath: path.join(binDir, 'cloudflared'),
+    downloadUrl: linuxUrl,
+    isTgz: false
+  };
 }
 
 function onTunnelReady(cb) {
@@ -65,23 +123,42 @@ function downloadFileWithRedirects(url, destPath, callback, redirectsLeft = 5) {
 function ensureAndStartTunnel(localPort = 5050) {
   if (tunnelProcess) return;
 
-  if (fs.existsSync(CLOUDFLARED_PATH)) {
-    spawnTunnel(CLOUDFLARED_PATH, localPort);
+  const spec = getCloudflaredSpec();
+  const existingBin = spec.candidates.find((p) => fs.existsSync(p));
+  if (existingBin) {
+    spawnTunnel(existingBin, localPort);
     return;
   }
 
   if (isDownloading) return;
   isDownloading = true;
   console.log('[Tunnel] Descargando motor de túnel Cloudflare para acceso por Internet...');
+  try { fs.mkdirSync(path.dirname(spec.destPath), { recursive: true }); } catch (e) {}
 
-  downloadFileWithRedirects(CLOUDFLARED_DOWNLOAD_URL, CLOUDFLARED_PATH, (err) => {
+  const downloadTarget = spec.isTgz ? spec.destPath + '.tgz' : spec.destPath;
+  downloadFileWithRedirects(spec.downloadUrl, downloadTarget, (err) => {
     isDownloading = false;
     if (err) {
+      lastTunnelError = 'No se pudo descargar cloudflared: ' + err.message;
       console.warn('[Tunnel] No se pudo descargar cloudflared automáticamente:', err.message);
       return;
     }
+    try {
+      if (spec.isTgz) {
+        execFileSync('tar', ['-xzf', downloadTarget, '-C', path.dirname(spec.destPath)]);
+        try { fs.unlinkSync(downloadTarget); } catch (e) {}
+      }
+      if (process.platform !== 'win32' && fs.existsSync(spec.destPath)) {
+        fs.chmodSync(spec.destPath, 0o755);
+      }
+    } catch (e) {
+      lastTunnelError = 'Error preparando binario cloudflared: ' + e.message;
+      console.warn('[Tunnel]', lastTunnelError);
+      return;
+    }
+    lastTunnelError = null;
     console.log('[Tunnel] Motor cloudflared descargado correctamente. Iniciando túnel...');
-    spawnTunnel(CLOUDFLARED_PATH, localPort);
+    spawnTunnel(spec.destPath, localPort);
   });
 }
 
@@ -98,6 +175,7 @@ function spawnTunnel(binPath, localPort) {
       const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
       if (match && match[0] && match[0] !== publicTunnelUrl) {
         publicTunnelUrl = match[0];
+        lastTunnelError = null;
         console.log(`🌐 [Internet / WAN] Túnel Público Activo: ${publicTunnelUrl}`);
         for (const cb of tunnelReadyCallbacks) {
           try { cb(publicTunnelUrl); } catch (e) {}
@@ -116,10 +194,12 @@ function spawnTunnel(binPath, localPort) {
     });
 
     tunnelProcess.on('error', (err) => {
+      lastTunnelError = 'Error al iniciar cloudflared: ' + err.message;
       console.warn('[Tunnel] Error al iniciar cloudflared:', err.message);
       tunnelProcess = null;
     });
   } catch (e) {
+    lastTunnelError = 'Excepción al lanzar cloudflared: ' + e.message;
     console.warn('[Tunnel] Excepción al lanzar cloudflared:', e.message);
   }
 }
@@ -127,6 +207,7 @@ function spawnTunnel(binPath, localPort) {
 module.exports = {
   ensureAndStartTunnel,
   getTunnelUrl,
+  getTunnelError,
   onTunnelReady
 };
 

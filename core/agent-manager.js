@@ -1,9 +1,18 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const MacOsAgent = require('./platform/macos-agent');
+const LinuxAgent = require('./platform/linux-agent');
 
 class AgentManager {
   constructor(options = {}) {
+    if (process.platform === 'darwin') {
+      return new MacOsAgent(options);
+    }
+    if (process.platform === 'linux') {
+      return new LinuxAgent(options);
+    }
+
     let p = options.agentPath || path.join(__dirname, '..', 'NovaDeskAgent.exe');
     if (!fs.existsSync(p)) {
       const alt = path.join(__dirname, '..', 'agent', 'NovaDeskAgent.exe');

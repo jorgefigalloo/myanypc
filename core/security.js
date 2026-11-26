@@ -6,11 +6,28 @@ const configModule = require('./config');
 const AUDIT_LOG_PATH = path.join(__dirname, '..', 'audit.log');
 const attempts = new Map();
 
+function hashHmac5000(password, salt) {
+  let data = Buffer.from(String(password), 'utf8');
+  const saltBuf = Buffer.from(String(salt), 'utf8');
+  for (let i = 0; i < 5000; i++) {
+    data = crypto.createHmac('sha512', saltBuf).update(data).digest();
+  }
+  return data.toString('hex');
+}
+
+function safeEqualHex(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
+
 function verifyPassword(inputPassword, storedHash, storedSalt) {
   if (!inputPassword || !storedHash || !storedSalt) return false;
   try {
-    const computed = configModule.hashPassword(inputPassword, storedSalt);
-    return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(storedHash));
+    const normalizedStored = String(storedHash).toLowerCase();
+    const pbkdf2 = configModule.hashPassword(inputPassword, storedSalt);
+    if (safeEqualHex(pbkdf2, normalizedStored)) return true;
+    const hmac5000 = hashHmac5000(inputPassword, storedSalt);
+    return safeEqualHex(hmac5000, normalizedStored);
   } catch (e) {
     return false;
   }

@@ -70,6 +70,29 @@ namespace AnyPCApp
             catch { }
         }
 
+        static readonly object logFileLock = new object();
+
+        public static void LogDiagnostic(string tag, string message)
+        {
+            try
+            {
+                lock (logFileLock)
+                {
+                    Directory.CreateDirectory(Program.AppDataRoot);
+                    string logPath = Path.Combine(Program.AppDataRoot, "anypc.log");
+                    if (File.Exists(logPath) && new FileInfo(logPath).Length > 131072)
+                    {
+                        string backup = logPath + ".1";
+                        if (File.Exists(backup)) File.Delete(backup);
+                        File.Move(logPath, backup);
+                    }
+                    string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + tag + "] " + message + Environment.NewLine;
+                    File.AppendAllText(logPath, line, Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
+
         static string HashPassword(string password, string saltHex)
         {
             using (var hmac = new HMACSHA512(Encoding.UTF8.GetBytes(saltHex)))
@@ -78,6 +101,51 @@ namespace AnyPCApp
                 for (int i = 0; i < 5000; i++) data = hmac.ComputeHash(data);
                 return BitConverter.ToString(data).Replace("-", "").ToLowerInvariant();
             }
+        }
+
+        static string Pbkdf2Sha512(string password, string salt, int iterations, int dkLen)
+        {
+            byte[] pwdBytes = Encoding.UTF8.GetBytes(password ?? "");
+            byte[] saltBytes = Encoding.UTF8.GetBytes(salt ?? "");
+            byte[] result = new byte[dkLen];
+            int blockCount = (dkLen + 63) / 64;
+            int offset = 0;
+
+            using (var hmac = new HMACSHA512(pwdBytes))
+            {
+                for (int block = 1; block <= blockCount; block++)
+                {
+                    byte[] blockInput = new byte[saltBytes.Length + 4];
+                    Buffer.BlockCopy(saltBytes, 0, blockInput, 0, saltBytes.Length);
+                    blockInput[saltBytes.Length] = (byte)(block >> 24);
+                    blockInput[saltBytes.Length + 1] = (byte)(block >> 16);
+                    blockInput[saltBytes.Length + 2] = (byte)(block >> 8);
+                    blockInput[saltBytes.Length + 3] = (byte)block;
+
+                    byte[] u = hmac.ComputeHash(blockInput);
+                    byte[] t = (byte[])u.Clone();
+                    for (int iter = 1; iter < iterations; iter++)
+                    {
+                        u = hmac.ComputeHash(u);
+                        for (int j = 0; j < t.Length; j++) t[j] ^= u[j];
+                    }
+
+                    int copyLen = Math.Min(64, dkLen - offset);
+                    Buffer.BlockCopy(t, 0, result, offset, copyLen);
+                    offset += copyLen;
+                }
+            }
+            return BitConverter.ToString(result).Replace("-", "").ToLowerInvariant();
+        }
+
+        static bool VerifyPasswordHash(string password, string saltHex, string expectedHash)
+        {
+            if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(saltHex) || string.IsNullOrEmpty(expectedHash))
+                return false;
+            string expected = expectedHash.Trim().ToLowerInvariant();
+            if (string.Equals(HashPassword(password, saltHex), expected, StringComparison.Ordinal))
+                return true;
+            return string.Equals(Pbkdf2Sha512(password, saltHex, 100000, 64), expected, StringComparison.Ordinal);
         }
 
         static List<Dictionary<string, string>> GetLocalIps()
@@ -447,15 +515,28 @@ namespace AnyPCApp
                     if (!File.Exists(cfPath))
                     {
                         Directory.CreateDirectory(Program.BinDir);
+                        string cfUrl = Environment.Is64BitOperatingSystem
+                            ? "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+                            : "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-386.exe";
                         try
                         {
-                            DownloadBinaryToFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", cfPath);
+                            DownloadBinaryToFile(cfUrl, cfPath);
                         }
-                        catch
+                        catch (Exception dlEx1)
                         {
                             Thread.Sleep(2000);
                             if (!isStopping && !File.Exists(cfPath))
-                                DownloadBinaryToFile("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe", cfPath);
+                            {
+                                try
+                                {
+                                    DownloadBinaryToFile(cfUrl, cfPath);
+                                }
+                                catch (Exception dlEx2)
+                                {
+                                    lastTunnelError = "No se pudo descargar cloudflared: " + dlEx2.Message;
+                                    LogDiagnostic("Tunnel", lastTunnelError + " (intento1: " + dlEx1.Message + ")");
+                                }
+                            }
                         }
                     }
 
@@ -481,6 +562,8 @@ namespace AnyPCApp
                         if (m.Success && m.Value != publicTunnelUrl)
                         {
                             publicTunnelUrl = m.Value;
+                            lastTunnelError = "";
+                            LogDiagnostic("Tunnel", "Túnel activo: " + publicTunnelUrl);
                             PublishToCloud(true);
                             BroadcastToHostMonitors(new Dictionary<string, object>
                             {
@@ -494,7 +577,11 @@ namespace AnyPCApp
                     p.BeginOutputReadLine();
                     p.BeginErrorReadLine();
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    lastTunnelError = "Error iniciando túnel Internet: " + ex.Message;
+                    LogDiagnostic("Tunnel", lastTunnelError);
+                }
                 finally
                 {
                     Interlocked.Exchange(ref isStartingTunnel, 0);

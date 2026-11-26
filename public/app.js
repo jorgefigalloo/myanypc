@@ -307,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.4.4 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.5.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -354,9 +354,15 @@
           hostNameVal.textContent = hostInfo.deviceName;
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
-            globalStatusText.textContent = hostInfo.publicTunnelUrl
-              ? 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)'
-              : 'Conectando Internet... (Wi-Fi Activo • v3.4.4)';
+            if (hostInfo.publicTunnelUrl) {
+              globalStatusText.textContent = 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)';
+              globalStatusText.title = hostInfo.publicTunnelUrl;
+            } else if (hostInfo.tunnelError) {
+              globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.0)';
+              globalStatusText.title = hostInfo.tunnelError;
+            } else {
+              globalStatusText.textContent = 'Conectando Internet... (Wi-Fi Activo • v3.5.0)';
+            }
           }
           if (!hostInfo.publicTunnelUrl) {
             let tunnelChecks = 0;
@@ -373,8 +379,14 @@
                   if (latest && latest.publicTunnelUrl) {
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
-                    if (globalStatusText) globalStatusText.textContent = 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)';
+                    if (globalStatusText) {
+                      globalStatusText.textContent = 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)';
+                      globalStatusText.title = latest.publicTunnelUrl;
+                    }
                     clearInterval(tunnelWatch);
+                  } else if (latest && latest.tunnelError && globalStatusText) {
+                    globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.0)';
+                    globalStatusText.title = latest.tunnelError;
                   }
                 }
               } catch (e) {}
@@ -521,8 +533,8 @@
         hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
         if (globalStatusText) {
           globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
-            ? 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)'
-            : 'Conectando Internet... (Wi-Fi Activo • v3.4.4)';
+            ? 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)'
+            : (hostInfo && hostInfo.tunnelError ? 'Wi-Fi Activo (Sin túnel Internet • v3.5.0)' : 'Conectando Internet... (Wi-Fi Activo • v3.5.0)');
         }
       };
 
@@ -551,7 +563,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.4.4 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -1351,6 +1363,7 @@
     if (textModal) textModal.classList.add('hidden');
     closeToolbarDropdowns();
     resetToolbarPosition();
+    if (mobileTouchCtrl && typeof mobileTouchCtrl.resetView === 'function') mobileTouchCtrl.resetView();
     if (btnFullscreen) btnFullscreen.classList.remove('is-active');
     authPortal.classList.remove('hidden');
     remoteWorkspace.classList.add('hidden');
@@ -1763,6 +1776,12 @@
   }
 
   function updateAutostartBadge(enabled) {
+    const platName = hostInfo && hostInfo.platform === 'darwin'
+      ? 'macOS'
+      : (hostInfo && hostInfo.platform === 'linux' ? 'Linux' : 'Windows');
+    const platformLbl = document.getElementById('autostartPlatformLabel');
+    if (platformLbl) platformLbl.textContent = `Segundo Plano (${platName}):`;
+
     const autostartCardVal = document.getElementById('autostartCardVal');
     if (autostartCardVal) {
       if (enabled) {
@@ -1781,7 +1800,7 @@
     }
     if (!autostartStatusBadge) return;
     if (enabled) {
-      autostartStatusBadge.textContent = '🟢 Estado: Activo (AnyPC iniciará en segundo plano al encender Windows)';
+      autostartStatusBadge.textContent = `🟢 Estado: Activo (AnyPC iniciará en segundo plano al encender ${platName})`;
       autostartStatusBadge.classList.add('active');
       autostartStatusBadge.style.color = '#34d399';
     } else {
@@ -1821,7 +1840,7 @@
     btnInstallAnyPC.addEventListener('click', async () => {
       if (!isHostMachine) {
         const useCloudExe = window.location.hostname.includes('vercel.app') || window.location.pathname.startsWith('/app');
-        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.4.4' : '/AnyPC.exe';
+        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.5.0' : '/AnyPC.exe';
         return;
       }
       try {
@@ -3018,11 +3037,13 @@
 
   window.AnyPCShowNotice = showNoticeModal;
 
+  let mobileTouchCtrl = null;
   if (window.AnyPCMobileTouch) {
     window.AnyPCMobileTouch.initPwaInstall();
-    window.AnyPCMobileTouch.initCanvasTouchControls({
+    mobileTouchCtrl = window.AnyPCMobileTouch.initCanvasTouchControls({
       isConnected: () => isConnected,
       getProfile: () => activeProfile,
+      getScreenDim: () => ({ width: hostScreenWidth || 1366, height: hostScreenHeight || 768 }),
       mapCoords,
       flushMove: flushMouseMove,
       sendWs: (payload) => {

@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.4.4',
+        version: '3.5.0',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -167,6 +167,7 @@ const server = http.createServer((req, res) => {
         defaultPasswordDisplay: isLocalRequest(req) ? (config.defaultPasswordDisplay || null) : null,
         autostart: autostart.isAutostartEnabled(),
         publicTunnelUrl: configModule.getPublicTunnelUrl(),
+        tunnelError: tunnelManager.getTunnelError() || null,
         lanIps: getLocalIps(),
         port: PORT
       })
@@ -930,7 +931,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(` ID de Dispositivo:  ${config.deviceId} (${config.deviceName})`);
   console.log(` PIN Temporal:       ${config.temporaryPin}`);
   console.log(` Contraseña Maestra: ${config.passwordHash ? 'Protegida (PBKDF2)' : 'No configurada (Modo Confirmación)'}`);
-  console.log(` Inicio con Windows: ${autostart.isAutostartEnabled() ? 'ACTIVO' : 'DESACTIVADO'}`);
+  console.log(` Inicio automático:  ${autostart.isAutostartEnabled() ? 'ACTIVO' : 'DESACTIVADO'} (${os.platform()})`);
   console.log('-------------------------------------------------------------');
   console.log(` Acceso Local:       http://localhost:${PORT}`);
   localIps.forEach((ip) => {
