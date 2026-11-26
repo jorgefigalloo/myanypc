@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.5.0',
+        version: '3.5.1',
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -221,13 +221,7 @@ const server = http.createServer((req, res) => {
       config.passwordHash = configModule.hashPassword(data.newPassword, newSalt);
       delete config.defaultPasswordDisplay;
       configModule.saveConfig(config);
-      let autostartActive = autostart.isAutostartEnabled();
-      if (!autostartActive) {
-        try {
-          autostart.setAutostart(true);
-          autostartActive = autostart.isAutostartEnabled();
-        } catch (_) {}
-      }
+      const autostartActive = autostart.isAutostartEnabled();
       security.recordAttempt(clientIp, true);
       security.logAudit('PASSWORD_CHANGED', clientIp, { deviceId: config.deviceId });
 
@@ -236,7 +230,7 @@ const server = http.createServer((req, res) => {
         success: true,
         hasMasterPassword: true,
         autostart: autostartActive,
-        message: 'Contraseña guardada e inicio en segundo plano con Windows activado.'
+        message: 'Contraseña de acceso no presencial activada correctamente.'
       }));
     });
     return;

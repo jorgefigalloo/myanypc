@@ -59,6 +59,7 @@ namespace AnyPCApp
                             listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                             listener.ExclusiveAddressUse = false;
                             listener.Start();
+                            DisableHandleInheritance(listener.Server.Handle);
                         }
                         catch
                         {
@@ -66,6 +67,7 @@ namespace AnyPCApp
                             listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                             listener.ExclusiveAddressUse = false;
                             listener.Start();
+                            DisableHandleInheritance(listener.Server.Handle);
                         }
                     }
                     else
@@ -74,6 +76,7 @@ namespace AnyPCApp
                         listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                         listener.ExclusiveAddressUse = false;
                         listener.Start();
+                        DisableHandleInheritance(listener.Server.Handle);
                     }
                     break;
                 }
@@ -400,24 +403,12 @@ namespace AnyPCApp
                 }
 
                 bool autostartActive = IsAutostartEnabled();
-                if (!autostartActive)
-                {
-                    try
-                    {
-                        SetAutostart(true, Assembly.GetExecutingAssembly().Location);
-                        autostartActive = IsAutostartEnabled();
-                    }
-                    catch { }
-                }
-
                 WriteJsonResponse(stream, 200, new Dictionary<string, object>
                 {
                     { "success", true },
                     { "hasMasterPassword", true },
                     { "autostart", autostartActive },
-                    { "message", autostartActive
-                        ? "Contraseña guardada e inicio en segundo plano con Windows activado."
-                        : "Contraseña de acceso no presencial activada correctamente." }
+                    { "message", "Contraseña de acceso no presencial activada correctamente." }
                 });
                 return;
             }

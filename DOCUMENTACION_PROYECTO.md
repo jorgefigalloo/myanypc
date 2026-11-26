@@ -323,4 +323,14 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - Instaladores descargables `installers/install-macos.sh` e `installers/install-linux.sh` publicados también en `landing/downloads/`.
 3. **Control Móvil Avanzado (Android APK + Web PWA + iOS):**
    - `public/js/mobile-touch.js` añade alternancia **👆 Directo / 🖱️ Trackpad**, **Zoom con pellizco (1x–3x)** + pan con restablecimiento `🔍 1x`, tecla `Esc`, corrección de `Clic Der` usando la última posición real del cursor y soporte `safe-area-inset-bottom` para iPhone.
-   - `android/src/com/anypc/enterprise/MainActivity.java` gestiona el botón físico **Atrás** cerrando modales abiertos, cajón de chat o desconectando la sesión remota limpiamente antes de minimizar la app.
+   - `android/src/com/anypc/enterprise/MainActivity.java` y `android/AndroidManifest.xml` gestionan el botón físico **Atrás** cerrando modales o desconectando la sesión activa limpiamente antes de minimizar la app.
+
+---
+
+### O. Eliminación de Herencia de Sockets y Autostart Limpio Anti-Kaspersky (v3.5.1)
+1. **Bloqueo de Herencia de Handles TCP/UDP (`NativeDiscovery.cs`, `NativeHttpServer.cs`, `AnyPCApp.cs`):**
+   - **Problema diagnosticado:** Cuando `AnyPC.exe` lanzaba `cloudflared.exe` y luego se cerraba abruptamente al activar contraseña o autostart, el subproceso `cloudflared.exe` heredaba el handle del socket `5050` / `5055`. Al reabrir `AnyPC.exe`, Windows seguía aceptando conexiones en `5050` sin respuesta HTTP y el navegador quedaba cargando en blanco (`127.0.0.1_/index.html`).
+   - **Solución aplicada:** Se añadió `DisableHandleInheritance(IntPtr)` (`SetHandleInformation(..., 1, 0)`) en `NativeHttpServer.cs` (sobre `listener.Server.Handle`) y `NativeDiscovery.cs` (sobre `udp.Client.Handle`). Además, `AnyPCApp.cs` incorpora `CleanupOrphanedCloudflared()` para cerrar cualquier `cloudflared.exe` huérfano ubicado en `%LOCALAPPDATA%\AnyPC\bin` si ocupa `5050` sin un `AnyPC` vivo.
+2. **Autostart sin Self-Copy ni `HKCU\Run` (`NativeInstaller.cs`, `NativeHttpServer.cs`, `server.js`):**
+   - Activar o cambiar la contraseña maestra en `POST /api/settings/password` ya **no** dispara automáticamente copia de ejecutables ni modificación del registro Windows (`SetAutostart`), evitando bloqueos heurísticos de Kaspersky System Watcher al guardar clave.
+   - El inicio automático con Windows en `NativeInstaller.cs` crea un acceso directo `.lnk` con `--silent` en la carpeta oficial `Startup` (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\AnyPC Enterprise.lnk`) apuntando al binario actual sin auto-copiarlo a `%LOCALAPPDATA%\Programs\AnyPC` ni tocar `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.

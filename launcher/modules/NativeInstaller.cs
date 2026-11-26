@@ -10,50 +10,22 @@ namespace AnyPCApp
 {
     static partial class NativeServer
     {
+        static string StartupShortcutPath
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "AnyPC Enterprise.lnk"); }
+        }
+
         public static bool IsAutostartEnabled()
         {
             try
             {
+                if (File.Exists(StartupShortcutPath)) return true;
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false))
                 {
                     return key != null && key.GetValue("AnyPC") != null;
                 }
             }
             catch { return false; }
-        }
-
-        static string EnsureInstalledBinary(out string errorDetail)
-        {
-            errorDetail = "";
-            string currentExe = Assembly.GetExecutingAssembly().Location;
-            try
-            {
-                string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AnyPC");
-                Directory.CreateDirectory(installDir);
-                string installedExe = Path.Combine(installDir, "AnyPC.exe");
-                if (!string.Equals(currentExe, installedExe, StringComparison.OrdinalIgnoreCase))
-                {
-                    try
-                    {
-                        File.Copy(currentExe, installedExe, true);
-                    }
-                    catch (IOException)
-                    {
-                        // Windows allows renaming a running executable before replacing it
-                        string oldExe = installedExe + ".old";
-                        try { if (File.Exists(oldExe)) File.Delete(oldExe); } catch { }
-                        if (File.Exists(installedExe)) File.Move(installedExe, oldExe);
-                        File.Copy(currentExe, installedExe, true);
-                    }
-                }
-                return installedExe;
-            }
-            catch (Exception ex)
-            {
-                errorDetail = ex.Message;
-                LogDiagnostic("Installer", "EnsureInstalledBinary failed: " + ex.Message);
-                return "";
-            }
         }
 
         public static void SetAutostart(bool enable, string exePath)
@@ -67,25 +39,32 @@ namespace AnyPCApp
             errorDetail = "";
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                string targetExe = !string.IsNullOrEmpty(exePath) ? exePath : Assembly.GetExecutingAssembly().Location;
+                string workDir = Path.GetDirectoryName(targetExe);
+                if (enable)
                 {
-                    if (key == null)
+                    string startupDir = Path.GetDirectoryName(StartupShortcutPath);
+                    if (!string.IsNullOrEmpty(startupDir)) Directory.CreateDirectory(startupDir);
+                    CreateShortcut(StartupShortcutPath, targetExe, workDir, "--silent");
+                    if (!File.Exists(StartupShortcutPath))
                     {
-                        errorDetail = "No se pudo abrir la clave de inicio de Windows en HKCU.";
+                        errorDetail = "No se pudo crear el acceso directo de inicio automático en Startup.";
+                        LogDiagnostic("Installer", errorDetail);
                         return false;
                     }
-                    if (enable)
+                    return true;
+                }
+                else
+                {
+                    if (File.Exists(StartupShortcutPath)) File.Delete(StartupShortcutPath);
+                    try
                     {
-                        string copyErr;
-                        string targetExe = EnsureInstalledBinary(out copyErr);
-                        if (string.IsNullOrEmpty(targetExe))
-                            targetExe = !string.IsNullOrEmpty(exePath) ? exePath : Assembly.GetExecutingAssembly().Location;
-                        key.SetValue("AnyPC", "\"" + targetExe + "\" --silent");
+                        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                        {
+                            if (key != null) key.DeleteValue("AnyPC", false);
+                        }
                     }
-                    else
-                    {
-                        key.DeleteValue("AnyPC", false);
-                    }
+                    catch { }
                     return true;
                 }
             }
@@ -112,36 +91,35 @@ namespace AnyPCApp
             errorDetail = "";
             try
             {
-                string copyErr;
-                string installedExe = EnsureInstalledBinary(out copyErr);
-                if (string.IsNullOrEmpty(installedExe) || !File.Exists(installedExe))
+                string targetExe = Assembly.GetExecutingAssembly().Location;
+                if (string.IsNullOrEmpty(targetExe) || !File.Exists(targetExe))
                 {
-                    errorDetail = "No se pudo copiar AnyPC.exe a Programas locales: " + (string.IsNullOrEmpty(copyErr) ? "acceso denegado o bloqueado por antivirus." : copyErr);
+                    errorDetail = "No se encontró el ejecutable actual de AnyPC.";
                     return false;
                 }
 
-                installedExeOut = installedExe;
-                string installDir = Path.GetDirectoryName(installedExe);
+                installedExeOut = targetExe;
+                string workDir = Path.GetDirectoryName(targetExe);
 
                 string desktopDir = ResolveDesktopDirectory();
                 if (!string.IsNullOrEmpty(desktopDir) && Directory.Exists(desktopDir))
-                    CreateShortcut(Path.Combine(desktopDir, "AnyPC Enterprise.lnk"), installedExe, installDir);
+                    CreateShortcut(Path.Combine(desktopDir, "AnyPC Enterprise.lnk"), targetExe, workDir);
 
                 string startMenuDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
                 if (!string.IsNullOrEmpty(startMenuDir))
                 {
                     Directory.CreateDirectory(startMenuDir);
-                    CreateShortcut(Path.Combine(startMenuDir, "AnyPC Enterprise.lnk"), installedExe, installDir);
+                    CreateShortcut(Path.Combine(startMenuDir, "AnyPC Enterprise.lnk"), targetExe, workDir);
                 }
 
-                string regErr;
-                if (!TrySetAutostart(true, installedExe, out regErr) || !IsAutostartEnabled())
+                string autoErr;
+                if (!TrySetAutostart(true, targetExe, out autoErr) || !IsAutostartEnabled())
                 {
-                    errorDetail = "Se copió AnyPC.exe pero falló el registro en 2do plano: " + (string.IsNullOrEmpty(regErr) ? "clave bloqueada." : regErr);
+                    errorDetail = "Se crearon los accesos pero falló el inicio en 2do plano: " + (string.IsNullOrEmpty(autoErr) ? "permiso denegado." : autoErr);
                     return false;
                 }
 
-                LogDiagnostic("Installer", "Instalación completada en " + installedExe);
+                LogDiagnostic("Installer", "Accesos directos e inicio en 2do plano configurados para " + targetExe);
                 return true;
             }
             catch (Exception ex)
@@ -194,7 +172,7 @@ namespace AnyPCApp
             void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
         }
 
-        static void CreateShortcut(string lnkPath, string targetExe, string workDir)
+        static void CreateShortcut(string lnkPath, string targetExe, string workDir, string arguments = "")
         {
             Thread staThread = new Thread(() =>
             {
@@ -203,6 +181,8 @@ namespace AnyPCApp
                     IShellLinkW link = (IShellLinkW)new ShellLink();
                     link.SetPath(targetExe);
                     link.SetWorkingDirectory(workDir);
+                    if (!string.IsNullOrEmpty(arguments))
+                        link.SetArguments(arguments);
                     link.SetDescription("AnyPC Enterprise Remote Desktop");
                     link.SetIconLocation(targetExe, 0);
                     IPersistFile file = (IPersistFile)link;

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -66,6 +67,18 @@ namespace AnyPCApp
                     { "updatedAt", DateTime.UtcNow.ToString("o") }
                 };
                 File.WriteAllText(ConfigFilePath, json.Serialize(dict), Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
+
+        public static void DisableHandleInheritance(IntPtr handle)
+        {
+            try
+            {
+                if (handle != IntPtr.Zero) SetHandleInformation(handle, 1, 0);
             }
             catch { }
         }
@@ -392,6 +405,7 @@ namespace AnyPCApp
                     UdpClient udp = new UdpClient();
                     udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                     udp.Client.Bind(new IPEndPoint(IPAddress.Any, 5055));
+                    DisableHandleInheritance(udp.Client.Handle);
                     udp.EnableBroadcast = true;
 
                     ThreadPool.QueueUserWorkItem(__ =>

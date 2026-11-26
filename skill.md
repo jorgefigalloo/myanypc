@@ -115,3 +115,10 @@ compile-launcher.bat
 - **Resiliencia en otra PC Windows:** `NativeInstaller.cs` maneja binarios en uso renombrando a `.old` y valida accesos directos/registro; `AnyPCApp.cs` verifica `IsAnyPcServer(5050)` y usa puertos `5051..5065` si otro servicio ocupa el `5050`.
 - **Host + Cliente macOS & Linux:** `core/agent-manager.js` delega a `core/platform/macos-agent.js` (`agent/macos/AnyPCMacAgent.swift`) o `core/platform/linux-agent.js` usando `core/platform/vk-map.js`. `core/tunnel-manager.js` y `core/autostart.js` resuelven `cloudflared`, `LaunchAgents` (macOS) y `~/.config/autostart` (Linux).
 - **Control Táctil Móvil:** `public/js/mobile-touch.js` provee modo `Trackpad`, `Pinch-to-Zoom` (`1x–3x`), `Esc` y `Clic Der` con coordenadas reales (`lastRemoteX, lastRemoteY`), mientras `MainActivity.java` cierra modales o sesiones activas al pulsar Atrás en Android.
+
+---
+
+## 9. Prevención de Herencia de Sockets y Autostart Limpio (`v3.5.1`)
+- Llamar siempre `DisableHandleInheritance(handle)` (`SetHandleInformation(h, 1, 0)`) tras `listener.Start()` y `udp.Client.Bind(...)` para que subprocesos como `cloudflared.exe` jamás hereden los puertos `5050`/`5055` si `AnyPC.exe` se reinicia o cierra.
+- `POST /api/settings/password` nunca debe copiar `.exe` ni modificar registro/autostart: la clave maestra y el inicio automático se configuran de forma independiente.
+- El autostart nativo de `NativeInstaller.cs` usa acceso directo COM en `SpecialFolder.Startup` (`--silent`) apuntando al binario actual, evitando el patrón *self-copy + HKCU\Run*.

@@ -17,7 +17,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * AnyPC Enterprise v3.5.0 — Native Android Client
+ * AnyPC Enterprise v3.5.1 — Native Android Client
  * Permite controlar cualquier PC tanto por Internet (Cloud wss://)
  * como por Red Local Wi-Fi (ws://192.168.x.x:5050) con soporte de
  * contraseñas guardadas, trackpad, pinch-to-zoom, gestos táctiles a 60 FPS y teclado móvil.

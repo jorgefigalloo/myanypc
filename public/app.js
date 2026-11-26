@@ -307,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.5.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.5.1 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -355,13 +355,13 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             if (hostInfo.publicTunnelUrl) {
-              globalStatusText.textContent = 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)';
               globalStatusText.title = hostInfo.publicTunnelUrl;
             } else if (hostInfo.tunnelError) {
-              globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.0)';
+              globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.1)';
               globalStatusText.title = hostInfo.tunnelError;
             } else {
-              globalStatusText.textContent = 'Conectando Internet... (Wi-Fi Activo • v3.5.0)';
+              globalStatusText.textContent = 'Conectando Internet... (Wi-Fi Activo • v3.5.1)';
             }
           }
           if (!hostInfo.publicTunnelUrl) {
@@ -380,12 +380,12 @@
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
                     if (globalStatusText) {
-                      globalStatusText.textContent = 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)';
+                      globalStatusText.textContent = 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)';
                       globalStatusText.title = latest.publicTunnelUrl;
                     }
                     clearInterval(tunnelWatch);
                   } else if (latest && latest.tunnelError && globalStatusText) {
-                    globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.0)';
+                    globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.1)';
                     globalStatusText.title = latest.tunnelError;
                   }
                 }
@@ -533,8 +533,8 @@
         hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
         if (globalStatusText) {
           globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
-            ? 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)'
-            : (hostInfo && hostInfo.tunnelError ? 'Wi-Fi Activo (Sin túnel Internet • v3.5.0)' : 'Conectando Internet... (Wi-Fi Activo • v3.5.0)');
+            ? 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)'
+            : (hostInfo && hostInfo.tunnelError ? 'Wi-Fi Activo (Sin túnel Internet • v3.5.1)' : 'Conectando Internet... (Wi-Fi Activo • v3.5.1)');
         }
       };
 
@@ -563,7 +563,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.5.0 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -1840,7 +1840,7 @@
     btnInstallAnyPC.addEventListener('click', async () => {
       if (!isHostMachine) {
         const useCloudExe = window.location.hostname.includes('vercel.app') || window.location.pathname.startsWith('/app');
-        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.5.0' : '/AnyPC.exe';
+        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.5.1' : '/AnyPC.exe';
         return;
       }
       try {

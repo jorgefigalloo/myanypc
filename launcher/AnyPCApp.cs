@@ -19,15 +19,15 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.5.0.0")]
-[assembly: AssemblyFileVersion("3.5.0.0")]
-[assembly: AssemblyInformationalVersion("3.5.0 Enterprise")]
+[assembly: AssemblyVersion("3.5.1.0")]
+[assembly: AssemblyFileVersion("3.5.1.0")]
+[assembly: AssemblyInformationalVersion("3.5.1 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.5.0";
+        public const string AppVersion = "3.5.1";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -88,9 +88,19 @@ namespace AnyPCApp
                 }
                 else
                 {
-                    // Another program occupies 5050: select first free fallback port (5051..5065)
-                    ActivePort = FindFreeFallbackPort(DefaultPort + 1, 5065);
-                    NativeServer.LogDiagnostic("Startup", "Puerto 5050 ocupado por otro proceso; usando puerto alternativo " + ActivePort);
+                    // Clean up orphaned cloudflared.exe from BinDir if it inherited port 5050 after a crash
+                    CleanupOrphanedCloudflared();
+                    for (int i = 0; i < 15; i++)
+                    {
+                        if (!IsPortOpen("127.0.0.1", DefaultPort)) break;
+                        Thread.Sleep(100);
+                    }
+                    if (IsPortOpen("127.0.0.1", DefaultPort) && !IsAnyPcServer(DefaultPort))
+                    {
+                        // Another program still occupies 5050: select first free fallback port (5051..5065)
+                        ActivePort = FindFreeFallbackPort(DefaultPort + 1, 5065);
+                        NativeServer.LogDiagnostic("Startup", "Puerto 5050 ocupado por otro proceso; usando puerto alternativo " + ActivePort);
+                    }
                 }
             }
 
@@ -256,6 +266,34 @@ namespace AnyPCApp
             catch { }
             if (ctx != null) ctx.ExitThread();
             Environment.Exit(0);
+        }
+
+        static void CleanupOrphanedCloudflared()
+        {
+            try
+            {
+                int myPid = Process.GetCurrentProcess().Id;
+                bool otherAnyPcRunning = Process.GetProcessesByName("AnyPC").Any(p => p.Id != myPid);
+                if (otherAnyPcRunning) return;
+
+                string expectedCf = Path.Combine(BinDir, "cloudflared.exe");
+                foreach (Process cf in Process.GetProcessesByName("cloudflared"))
+                {
+                    try
+                    {
+                        string procPath = "";
+                        try { procPath = cf.MainModule != null ? cf.MainModule.FileName : ""; } catch { }
+                        if (string.IsNullOrEmpty(procPath) || string.Equals(procPath, expectedCf, StringComparison.OrdinalIgnoreCase))
+                        {
+                            cf.Kill();
+                            cf.WaitForExit(1000);
+                            NativeServer.LogDiagnostic("Startup", "Proceso cloudflared huérfano terminado (PID " + cf.Id + ").");
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         }
 
         static bool IsAnyPcServer(int port)
