@@ -307,7 +307,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.5.1 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.6.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -355,13 +355,13 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             if (hostInfo.publicTunnelUrl) {
-              globalStatusText.textContent = 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)';
               globalStatusText.title = hostInfo.publicTunnelUrl;
             } else if (hostInfo.tunnelError) {
-              globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.1)';
+              globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.6.0)';
               globalStatusText.title = hostInfo.tunnelError;
             } else {
-              globalStatusText.textContent = 'Conectando Internet... (Wi-Fi Activo • v3.5.1)';
+              globalStatusText.textContent = 'Conectando Internet... (Wi-Fi Activo • v3.6.0)';
             }
           }
           if (!hostInfo.publicTunnelUrl) {
@@ -380,12 +380,12 @@
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
                     if (globalStatusText) {
-                      globalStatusText.textContent = 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)';
+                      globalStatusText.textContent = 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)';
                       globalStatusText.title = latest.publicTunnelUrl;
                     }
                     clearInterval(tunnelWatch);
                   } else if (latest && latest.tunnelError && globalStatusText) {
-                    globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.5.1)';
+                    globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.6.0)';
                     globalStatusText.title = latest.tunnelError;
                   }
                 }
@@ -399,6 +399,7 @@
           }
           updateHostSecurityBadges(Boolean(hostInfo.hasMasterPassword));
           updateAutostartBadge(Boolean(hostInfo.autostart));
+          if (typeof updateServiceModeBadge === 'function') updateServiceModeBadge();
           if (tempPinDisplay && hostInfo.temporaryPin) {
             tempPinDisplay.textContent = hostInfo.temporaryPin;
           }
@@ -533,8 +534,8 @@
         hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
         if (globalStatusText) {
           globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
-            ? 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)'
-            : (hostInfo && hostInfo.tunnelError ? 'Wi-Fi Activo (Sin túnel Internet • v3.5.1)' : 'Conectando Internet... (Wi-Fi Activo • v3.5.1)');
+            ? 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)'
+            : (hostInfo && hostInfo.tunnelError ? 'Wi-Fi Activo (Sin túnel Internet • v3.6.0)' : 'Conectando Internet... (Wi-Fi Activo • v3.6.0)');
         }
       };
 
@@ -563,7 +564,7 @@
               publishSelfToCloudBrowser(hostInfo);
             }
             if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.5.1 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)';
             }
           }
         } catch (e) {
@@ -1840,7 +1841,7 @@
     btnInstallAnyPC.addEventListener('click', async () => {
       if (!isHostMachine) {
         const useCloudExe = window.location.hostname.includes('vercel.app') || window.location.pathname.startsWith('/app');
-        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.5.1' : '/AnyPC.exe';
+        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.6.0' : '/AnyPC.exe';
         return;
       }
       try {
@@ -1893,12 +1894,87 @@
     if (securityModal) securityModal.classList.add('hidden');
   };
 
+  const serviceModeBadge = document.getElementById('serviceModeBadge');
+  const btnCleanupOldVersions = document.getElementById('btnCleanupOldVersions');
+  const chkPurgeConfigOnUninstall = document.getElementById('chkPurgeConfigOnUninstall');
+  const btnUninstallAnyPC = document.getElementById('btnUninstallAnyPC');
+  const maintenanceMsg = document.getElementById('maintenanceMsg');
+
+  function updateServiceModeBadge() {
+    if (!serviceModeBadge) return;
+    if (hostInfo && hostInfo.serviceRunning) {
+      serviceModeBadge.textContent = '🟢 Servicio Windows Activo (Pantalla de Bloqueo y Pre-Login habilitados)';
+      serviceModeBadge.style.color = '#34d399';
+    } else if (hostInfo && hostInfo.serviceInstalled) {
+      serviceModeBadge.textContent = '🟡 Servicio Windows Instalado (Inactivo en este momento)';
+      serviceModeBadge.style.color = '#fbbf24';
+    } else {
+      serviceModeBadge.textContent = '⚪ Modo Portable (Solo activo tras iniciar sesión)';
+      serviceModeBadge.style.color = '#94a3b8';
+    }
+  }
+
+  function showMaintenanceFeedback(isError, msg) {
+    if (!maintenanceMsg) return;
+    maintenanceMsg.className = isError ? 'auth-error-msg' : 'auth-success-msg';
+    maintenanceMsg.textContent = msg;
+    maintenanceMsg.classList.remove('hidden');
+  }
+
+  if (btnCleanupOldVersions) {
+    btnCleanupOldVersions.addEventListener('click', async () => {
+      btnCleanupOldVersions.disabled = true;
+      btnCleanupOldVersions.textContent = '⏳ Limpiando versiones anteriores...';
+      try {
+        const res = await fetch('/api/settings/cleanup-old', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await res.json();
+        showMaintenanceFeedback(!res.ok, (res.ok ? '✅ ' : '⚠️ ') + (data.message || data.error || 'Limpieza completada.'));
+        fetchHostInfo();
+      } catch {
+        showMaintenanceFeedback(true, 'Error de conexión con el servidor local.');
+      } finally {
+        btnCleanupOldVersions.disabled = false;
+        btnCleanupOldVersions.textContent = '🧹 Limpiar Versiones Anteriores';
+      }
+    });
+  }
+
+  if (btnUninstallAnyPC) {
+    btnUninstallAnyPC.addEventListener('click', async () => {
+      const purgeConfig = Boolean(chkPurgeConfigOnUninstall && chkPurgeConfigOnUninstall.checked);
+      btnUninstallAnyPC.disabled = true;
+      btnUninstallAnyPC.textContent = '⏳ Desinstalando...';
+      try {
+        const res = await fetch('/api/settings/uninstall', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ purgeConfig })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          if (hostInfo) hostInfo.autostart = Boolean(data.autostart);
+          updateAutostartBadge(Boolean(data.autostart));
+          showMaintenanceFeedback(false, '✅ ' + (data.message || 'AnyPC desinstalado limpiamente.'));
+        } else {
+          showMaintenanceFeedback(true, '⚠️ ' + (data.error || 'No se pudo completar la desinstalación.'));
+        }
+      } catch {
+        showMaintenanceFeedback(true, 'Error de conexión con el servidor local.');
+      } finally {
+        btnUninstallAnyPC.disabled = false;
+        btnUninstallAnyPC.textContent = '🗑️ Desinstalar AnyPC';
+      }
+    });
+  }
+
   const openSecModal = () => {
     if (secAutoCloseTimer) {
       clearTimeout(secAutoCloseTimer);
       secAutoCloseTimer = null;
     }
     syncSecurityModalUI();
+    updateServiceModeBadge();
+    if (maintenanceMsg) maintenanceMsg.classList.add('hidden');
     securityModal.classList.remove('hidden');
     if (secErrorMsg) secErrorMsg.classList.add('hidden');
     if (secSuccessMsg) secSuccessMsg.classList.add('hidden');

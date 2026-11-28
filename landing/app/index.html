@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v3.5.1 - Control Remoto Web y Móvil</title>
+  <title>AnyPC Enterprise v3.6.0 - Control Remoto Web y Móvil</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#070a12">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="/app/style.css?v=3.5.1">
+  <link rel="stylesheet" href="/app/style.css?v=3.6.0">
   <link rel="apple-touch-icon" href="/app/app-icon.png">
 </head>
 <body class="theme-aurora">
@@ -24,7 +24,7 @@
       <div class="brand-icon" style="padding:0; overflow:hidden;"><img src="/app/app-icon.png" alt="AnyPC" width="34" height="34" style="width:100%; height:100%; object-fit:cover; border-radius:7px;"></div>
       <div class="brand-text">
         <span class="brand-name">AnyPC</span>
-        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.5.1 Enterprise</span>
+        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.6.0 Enterprise</span>
       </div>
     </div>
 
@@ -36,10 +36,10 @@
     <div class="nav-actions">
       <a href="/" id="btnBackToLanding" class="nav-btn" title="Regresar a la página principal de inicio" style="text-decoration:none; border-color: rgba(56, 189, 248, 0.45); background: rgba(15, 23, 42, 0.85); color: #38bdf8; font-weight: 600;"><span>← Volver al Inicio</span></a>
       <button type="button" id="btnInstallMobilePwa" class="nav-btn hidden" title="Instalar App AnyPC en tu Celular (Android / iPhone)" style="border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.16); color: #60a5fa;"><span>📱 Instalar App Web</span></button>
-      <a href="/downloads/AnyPC.apk?v=3.5.1" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
+      <a href="/downloads/AnyPC.apk?v=3.6.0" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
       <button type="button" id="btnThemeSwitcher" class="nav-btn" title="Cambiar Estilo Visual (Aurora Cyber / Ejecutivo Claro / Obsidian)"><span id="lblThemeSwitcher">🎨 Estilo: Aurora</span></button>
       <button type="button" id="btnInstallAnyPC" class="nav-btn" title="Instalar acceso directo en Escritorio y Menú Inicio (Estilo AnyDesk)" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v13"></path><polyline points="7 10 12 15 17 10"></polyline><rect x="3" y="17" width="18" height="4" rx="1"></rect></svg><span id="lblInstallAnyPC">⚡ Instalar AnyPC</span></button>
-      <a href="/downloads/AnyPC.exe?v=3.5.1" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
+      <a href="/downloads/AnyPC.exe?v=3.6.0" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
           <polyline points="7 10 12 15 17 10"></polyline>
@@ -603,6 +603,7 @@
             <button class="menu-item" data-action="taskmgr">Administrador de Tareas</button>
             <button class="menu-item" data-action="alttab">Cambiar Ventana (Alt + Tab)</button>
             <button class="menu-item" data-action="esc">Tecla Escape (ESC)</button>
+            <button class="menu-item" data-action="cad">Enviar Ctrl + Alt + Supr (Pantalla Bloqueo)</button>
             <div class="menu-divider"></div>
             <button class="menu-item text-danger" data-action="lock">Bloquear PC (Lock)</button>
           </div>
@@ -741,6 +742,24 @@
           <button type="button" id="btnRegeneratePin" class="btn-secondary">🔄 Generar Nuevo PIN</button>
         </div>
       </div>
+
+      <div class="modal-divider"></div>
+
+      <div class="security-section">
+        <h4>🛡️ Servicio Pre-Login y Gestión de Versiones</h4>
+        <p class="small-text" style="margin-bottom:8px;">Para entrar desde la <strong>pantalla de bloqueo / inicio de sesión</strong> de Windows sin haber iniciado usuario, usa el Servicio Windows dedicado:</p>
+        <div id="serviceModeBadge" class="small-text" style="margin-bottom:10px; font-weight:600; color:#94a3b8;">⚪ Modo Portable (Solo con sesión iniciada)</div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <a href="/downloads/AnyPC-Servicio-Windows.zip?v=3.6.0" id="btnDownloadServicePkg" download="AnyPC-Servicio-Windows.zip" class="btn-secondary" style="text-align:center; text-decoration:none; display:block; border-color:rgba(16,185,129,0.45); color:#34d399;">🛡️ Descargar Instalador de Servicio (Pre-Login)</a>
+          <button type="button" id="btnCleanupOldVersions" class="btn-secondary" style="width:100%;">🧹 Limpiar Versiones Anteriores</button>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.82rem; color:#cbd5e1; margin-top:4px;">
+            <input type="checkbox" id="chkPurgeConfigOnUninstall" style="width:16px; height:16px; accent-color:#ef4444;">
+            <span>Borrar también mi ID y contraseña al desinstalar</span>
+          </label>
+          <button type="button" id="btnUninstallAnyPC" class="btn-secondary" style="width:100%; border-color:rgba(239,68,68,0.45); color:#fca5a5;">🗑️ Desinstalar AnyPC</button>
+        </div>
+        <div id="maintenanceMsg" class="auth-success-msg hidden" style="margin-top:8px;"></div>
+      </div>
     </div>
   </div>
 
@@ -753,8 +772,8 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="/app/js/password-vault.js?v=3.5.1"></script>
-  <script src="/app/js/mobile-touch.js?v=3.5.1"></script>
-  <script src="/app/app.js?v=3.5.1"></script>
+  <script src="/app/js/password-vault.js?v=3.6.0"></script>
+  <script src="/app/js/mobile-touch.js?v=3.6.0"></script>
+  <script src="/app/app.js?v=3.6.0"></script>
 </body>
 </html>

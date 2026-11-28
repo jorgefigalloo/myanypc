@@ -441,6 +441,7 @@ namespace AnyPCApp
                 else if (sc == "desktop") SendKeyCombo(0x5B, 0x44);
                 else if (sc == "alttab") SendKeyCombo(0x12, 0x09);
                 else if (sc == "esc") SendKeyCombo(0x1B);
+                else if (sc == "cad") SendCtrlAltDel();
                 return;
             }
             else if (type == "set_quality" && data.ContainsKey("quality"))

@@ -16,16 +16,33 @@ function getAppDataDir() {
   return path.join(xdgConfig, 'anypc');
 }
 
+function getMachineConfigPath() {
+  if (process.platform === 'win32') {
+    const programData = process.env.ProgramData || 'C:\\ProgramData';
+    return path.join(programData, 'AnyPC', 'config.json');
+  }
+  return null;
+}
+
 function getGlobalConfigPath() {
   const dir = getAppDataDir();
+  const userPath = dir ? path.join(dir, 'config.json') : path.join(__dirname, '..', 'config.json');
+  const machinePath = getMachineConfigPath();
+
+  if (machinePath && fs.existsSync(machinePath)) {
+    try {
+      fs.accessSync(machinePath, fs.constants.R_OK);
+      return machinePath;
+    } catch (e) {}
+  }
+
   if (dir) {
     try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
-    const globalPath = path.join(dir, 'config.json');
     const localWorkspacePath = path.join(__dirname, '..', 'config.json');
-    if (!fs.existsSync(globalPath) && fs.existsSync(localWorkspacePath)) {
-      try { fs.copyFileSync(localWorkspacePath, globalPath); } catch (e) {}
+    if (!fs.existsSync(userPath) && fs.existsSync(localWorkspacePath)) {
+      try { fs.copyFileSync(localWorkspacePath, userPath); } catch (e) {}
     }
-    return globalPath;
+    return userPath;
   }
   return path.join(__dirname, '..', 'config.json');
 }
@@ -106,13 +123,33 @@ function loadConfig() {
 }
 
 function saveConfig(cfg) {
+  let saved = false;
+  const serialized = JSON.stringify(cfg, null, 2);
   try {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), 'utf8');
-    return true;
+    fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
+    fs.writeFileSync(CONFIG_PATH, serialized, 'utf8');
+    saved = true;
   } catch (e) {
     console.error('[Config] Failed to save config.json:', e);
-    return false;
   }
+  const machinePath = getMachineConfigPath();
+  if (machinePath && machinePath !== CONFIG_PATH) {
+    try {
+      fs.mkdirSync(path.dirname(machinePath), { recursive: true });
+      fs.writeFileSync(machinePath, serialized, 'utf8');
+    } catch (e) {}
+  }
+  const userDir = getAppDataDir();
+  if (userDir && !userDir.toLowerCase().includes('systemprofile')) {
+    const userPath = path.join(userDir, 'config.json');
+    if (userPath !== CONFIG_PATH) {
+      try {
+        fs.mkdirSync(path.dirname(userPath), { recursive: true });
+        fs.writeFileSync(userPath, serialized, 'utf8');
+      } catch (e) {}
+    }
+  }
+  return saved;
 }
 
 module.exports = {

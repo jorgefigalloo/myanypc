@@ -1,0 +1,21 @@
+AnyPC Enterprise v3.6.0 — Servicio Windows (Pre-Login y Pantalla de Bloqueo)
+==========================================================================
+
+¿Para qué sirve este paquete?
+Permite dejar tu PC encendida sin iniciar sesión (o bloqueada con Win + L),
+conectarte desde otra laptop o celular con tu Contraseña Maestra, escribir la
+contraseña de Windows en la pantalla de bloqueo (incluyendo Ctrl+Alt+Supr desde
+"Atajos Win") y continuar usando tu equipo de forma normal.
+
+Instrucciones:
+1. Extrae todos los archivos de este ZIP en una carpeta.
+2. Haz doble clic en "Instalar-Servicio-AnyPC.bat" y acepta el aviso de
+   Administrador (UAC).
+   - Se limpiarán versiones antiguas automáticamente.
+   - Se conservarán tu ID (ej: ANYPC-945-682) y tu contraseña maestra actual.
+3. Si tienes Kaspersky instalado y bloquea el acceso a Winlogon/SYSTEM:
+   agrega la carpeta "C:\Program Files\AnyPC" a Exclusiones en Kaspersky.
+
+Cómo desinstalar por completo:
+- Ejecuta "Desinstalar-AnyPC.bat", o usa el botón "Desinstalar AnyPC" dentro
+  del modal de Seguridad en la aplicación, o desde Panel de Control de Windows.

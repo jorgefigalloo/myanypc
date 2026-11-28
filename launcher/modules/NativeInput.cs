@@ -100,6 +100,11 @@ namespace AnyPCApp
             for (int i = vks.Length - 1; i >= 0; i--) SendKey(vks[i], true);
         }
 
+        static void SendCtrlAltDel()
+        {
+            SendKeyCombo(0x11, 0x10, 0x1B);
+        }
+
         static void SendUnicodeText(string text)
         {
             if (string.IsNullOrEmpty(text)) return;

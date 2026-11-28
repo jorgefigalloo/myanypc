@@ -17,9 +17,39 @@ namespace AnyPCApp
 {
     static partial class NativeServer
     {
-        static string ConfigFilePath
+        static string MachineConfigPath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "AnyPC", "config.json"
+                );
+            }
+        }
+
+        static string UserConfigPath
         {
             get { return Path.Combine(Program.AppDataRoot, "config.json"); }
+        }
+
+        static string ConfigFilePath
+        {
+            get { return UserConfigPath; }
+        }
+
+        static void LoadConfigFields(string path)
+        {
+            var dict = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
+            if (dict == null) return;
+            string savedHost = dict.ContainsKey("deviceName") && dict["deviceName"] != null ? dict["deviceName"].ToString() : "";
+            if (string.Equals(savedHost, deviceName, StringComparison.OrdinalIgnoreCase))
+            {
+                deviceId = dict.ContainsKey("deviceId") && dict["deviceId"] != null ? dict["deviceId"].ToString() : null;
+                temporaryPin = dict.ContainsKey("temporaryPin") && dict["temporaryPin"] != null ? dict["temporaryPin"].ToString() : null;
+                passwordHash = dict.ContainsKey("passwordHash") && dict["passwordHash"] != null ? dict["passwordHash"].ToString() : null;
+                passwordSalt = dict.ContainsKey("passwordSalt") && dict["passwordSalt"] != null ? dict["passwordSalt"].ToString() : null;
+            }
         }
 
         static void LoadOrCreateConfig()
@@ -28,21 +58,13 @@ namespace AnyPCApp
             deviceName = Environment.MachineName;
             Random rng = new Random(Guid.NewGuid().GetHashCode());
 
-            if (File.Exists(ConfigFilePath))
+            if (File.Exists(MachineConfigPath))
             {
-                try
-                {
-                    var dict = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(ConfigFilePath, Encoding.UTF8));
-                    string savedHost = dict.ContainsKey("deviceName") && dict["deviceName"] != null ? dict["deviceName"].ToString() : "";
-                    if (string.Equals(savedHost, deviceName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        deviceId = dict.ContainsKey("deviceId") && dict["deviceId"] != null ? dict["deviceId"].ToString() : null;
-                        temporaryPin = dict.ContainsKey("temporaryPin") && dict["temporaryPin"] != null ? dict["temporaryPin"].ToString() : null;
-                        passwordHash = dict.ContainsKey("passwordHash") && dict["passwordHash"] != null ? dict["passwordHash"].ToString() : null;
-                        passwordSalt = dict.ContainsKey("passwordSalt") && dict["passwordSalt"] != null ? dict["passwordSalt"].ToString() : null;
-                    }
-                }
-                catch { }
+                try { LoadConfigFields(MachineConfigPath); } catch { }
+            }
+            if (string.IsNullOrEmpty(deviceId) && File.Exists(UserConfigPath))
+            {
+                try { LoadConfigFields(UserConfigPath); } catch { }
             }
 
             if (string.IsNullOrEmpty(deviceId))
@@ -55,18 +77,31 @@ namespace AnyPCApp
 
         static void SaveConfig()
         {
+            var dict = new Dictionary<string, object>
+            {
+                { "deviceId", deviceId },
+                { "deviceName", deviceName },
+                { "temporaryPin", temporaryPin },
+                { "passwordHash", passwordHash },
+                { "passwordSalt", passwordSalt },
+                { "updatedAt", DateTime.UtcNow.ToString("o") }
+            };
+            string payload = json.Serialize(dict);
+
+            if (!UserConfigPath.ToLowerInvariant().Contains("systemprofile"))
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(UserConfigPath));
+                    File.WriteAllText(UserConfigPath, payload, Encoding.UTF8);
+                }
+                catch { }
+            }
+
             try
             {
-                var dict = new Dictionary<string, object>
-                {
-                    { "deviceId", deviceId },
-                    { "deviceName", deviceName },
-                    { "temporaryPin", temporaryPin },
-                    { "passwordHash", passwordHash },
-                    { "passwordSalt", passwordSalt },
-                    { "updatedAt", DateTime.UtcNow.ToString("o") }
-                };
-                File.WriteAllText(ConfigFilePath, json.Serialize(dict), Encoding.UTF8);
+                Directory.CreateDirectory(Path.GetDirectoryName(MachineConfigPath));
+                File.WriteAllText(MachineConfigPath, payload, Encoding.UTF8);
             }
             catch { }
         }

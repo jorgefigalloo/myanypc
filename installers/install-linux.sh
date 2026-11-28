@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.5.1 — Instalador para Linux"
+echo "  AnyPC Enterprise v3.6.0 — Instalador para Linux"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -58,4 +58,4 @@ mkdir -p "$HOME/.config/anypc"
 echo "[AnyPC] Iniciando servidor..."
 nohup node "$INSTALL_DIR/server.js" > "$HOME/.config/anypc/anypc.log" 2>&1 &
 sleep 2
-xdg-open "http://127.0.0.1:5050/index.html?v=3.5.1" >/dev/null 2>&1 || true
+xdg-open "http://127.0.0.1:5050/index.html?v=3.6.0" >/dev/null 2>&1 || true

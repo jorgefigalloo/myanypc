@@ -337,6 +337,8 @@ namespace AnyPCApp
                     { "temporaryPin", isLocal ? temporaryPin : null },
                     { "hasMasterPassword", !string.IsNullOrEmpty(passwordHash) },
                     { "autostart", IsAutostartEnabled() },
+                    { "serviceInstalled", IsWindowsServiceInstalled() },
+                    { "serviceRunning", IsWindowsServiceRunning() },
                     { "publicTunnelUrl", string.IsNullOrEmpty(publicTunnelUrl) ? null : publicTunnelUrl },
                     { "tunnelError", string.IsNullOrEmpty(lastTunnelError) ? null : lastTunnelError },
                     { "logPath", isLocal ? Path.Combine(Program.AppDataRoot, "anypc.log") : null },
@@ -465,8 +467,39 @@ namespace AnyPCApp
                     { "success", ok },
                     { "installedPath", installedPath },
                     { "autostart", IsAutostartEnabled() },
-                    { "message", ok ? "Instalado en Escritorio, Menú Inicio y 2do Plano." : errDetail },
+                    { "message", ok ? "Instalado en Escritorio, Menú Inicio y 2do Plano (versiones anteriores limpiadas)." : errDetail },
                     { "error", ok ? null : errDetail }
+                });
+                return;
+            }
+
+            if (urlPath == "/api/settings/cleanup-old" && method == "POST")
+            {
+                string summary;
+                bool ok = CleanupPreviousVersions(false, false, out summary);
+                WriteJsonResponse(stream, ok ? 200 : 500, new Dictionary<string, object>
+                {
+                    { "success", ok },
+                    { "message", summary }
+                });
+                return;
+            }
+
+            if (urlPath == "/api/settings/uninstall" && method == "POST")
+            {
+                Dictionary<string, object> data;
+                if (!TryParseJsonDict(stream, bodyStr, out data)) return;
+                bool purgeConfig = data.ContainsKey("purgeConfig") && data["purgeConfig"] != null && Convert.ToBoolean(data["purgeConfig"]);
+
+                string summary;
+                bool ok = CleanupPreviousVersions(true, purgeConfig, out summary);
+                bool svcTriggered = IsWindowsServiceInstalled() && TryTriggerServiceUninstall(purgeConfig);
+                WriteJsonResponse(stream, ok ? 200 : 500, new Dictionary<string, object>
+                {
+                    { "success", ok },
+                    { "serviceUninstallTriggered", svcTriggered },
+                    { "autostart", IsAutostartEnabled() },
+                    { "message", svcTriggered ? summary + " • Solicitando desinstalación del Servicio Windows..." : summary }
                 });
                 return;
             }

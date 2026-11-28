@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.5.1 — Instalador para macOS"
+echo "  AnyPC Enterprise v3.6.0 — Instalador para macOS"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -54,4 +54,4 @@ echo ""
 echo "[AnyPC] Iniciando servidor en segundo plano..."
 nohup node "$INSTALL_DIR/server.js" > "$HOME/Library/Application Support/AnyPC/anypc.log" 2>&1 &
 sleep 2
-open "http://127.0.0.1:5050/index.html?v=3.5.1" || true
+open "http://127.0.0.1:5050/index.html?v=3.6.0" || true

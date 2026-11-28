@@ -122,3 +122,10 @@ compile-launcher.bat
 - Llamar siempre `DisableHandleInheritance(handle)` (`SetHandleInformation(h, 1, 0)`) tras `listener.Start()` y `udp.Client.Bind(...)` para que subprocesos como `cloudflared.exe` jamás hereden los puertos `5050`/`5055` si `AnyPC.exe` se reinicia o cierra.
 - `POST /api/settings/password` nunca debe copiar `.exe` ni modificar registro/autostart: la clave maestra y el inicio automático se configuran de forma independiente.
 - El autostart nativo de `NativeInstaller.cs` usa acceso directo COM en `SpecialFolder.Startup` (`--silent`) apuntando al binario actual, evitando el patrón *self-copy + HKCU\Run*.
+
+---
+
+## 10. Servicio Windows Pre-Login, ID Único y Limpieza de Versiones (`v3.6.0`)
+- **Separación de Antivirus:** Las APIs `OpenInputDesktop`, `SetThreadDesktop`, `CreateProcessAsUser` y `SendSAS` viven **únicamente** en `service/` (`AnyPCService.exe` + `AnyPCDesktopWorker.exe`). Nunca importarlas en `launcher/` (`AnyPC.exe` portable).
+- **Configuración compartida en Windows:** `C:\ProgramData\AnyPC\config.json` actúa como origen principal (migrando automáticamente desde `%LOCALAPPDATA%\AnyPC\config.json`) para garantizar un solo `deviceId` y contraseña maestra entre versiones y sesiones pre-login.
+- **Limpieza y Desinstalación:** `CleanupPreviousVersions(removeCurrentShortcuts, purgeConfig)` en `NativeInstaller.cs` limpia procesos antiguos, `%LOCALAPPDATA%\Programs\AnyPC` y `HKCU\Run\AnyPC`, conservando por defecto `config.json` salvo que el usuario elija borrarlo (`purgeConfig: true` o `--purge-config`).

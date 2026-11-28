@@ -334,3 +334,16 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 2. **Autostart sin Self-Copy ni `HKCU\Run` (`NativeInstaller.cs`, `NativeHttpServer.cs`, `server.js`):**
    - Activar o cambiar la contraseña maestra en `POST /api/settings/password` ya **no** dispara automáticamente copia de ejecutables ni modificación del registro Windows (`SetAutostart`), evitando bloqueos heurísticos de Kaspersky System Watcher al guardar clave.
    - El inicio automático con Windows en `NativeInstaller.cs` crea un acceso directo `.lnk` con `--silent` en la carpeta oficial `Startup` (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\AnyPC Enterprise.lnk`) apuntando al binario actual sin auto-copiarlo a `%LOCALAPPDATA%\Programs\AnyPC` ni tocar `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+
+---
+
+### P. Servicio Windows Pre-Login / Pantalla de Bloqueo, ID Único y Desinstalador (v3.6.0)
+1. **Identidad Única de Máquina (`C:\ProgramData\AnyPC\config.json`):**
+   - `NativeDiscovery.cs` (`MachineConfigPath` / `UserConfigPath`) y `core/config.js` (`getMachineConfigPath`) unifican la configuración en `C:\ProgramData\AnyPC\config.json`, migrando automáticamente el `deviceId`, `temporaryPin`, `passwordHash` y `passwordSalt` del usuario actual para evitar generar otro ID al abrir otra versión o al arrancar antes de iniciar sesión.
+2. **Servicio Windows Dedicado en Carpeta Separada (`service/`):**
+   - `service/AnyPCService.cs` (`AnyPCService.exe`): Servicio en Sesión 0 (`SYSTEM`) que vigila `WTSGetActiveConsoleSessionId()`, lanza `AnyPCDesktopWorker.exe` en la sesión consola activa con `CreateProcessAsUser`, habilita `SoftwareSASGeneration = 1`, concede permisos ACL de modificación a `Users` sobre `C:\ProgramData\AnyPC` y registra el desinstalador oficial en `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\AnyPCEnterprise`.
+   - `service/AnyPCDesktopWorker.cs` + `service/modules/ServiceDesktopInput.cs`: Captura e inyección de ratón/teclado en `Winlogon` mediante `OpenInputDesktop`/`SetThreadDesktop` y envío nativo de `Ctrl+Alt+Supr` con `sas.dll` (`SendSAS`). Estas APIs se mantienen estrictamente separadas del ejecutable portable `AnyPC.exe`.
+   - Paquete descargable `AnyPC-Servicio-Windows.zip` con `Instalar-Servicio-AnyPC.bat`, `Desinstalar-AnyPC.bat` y `LEEME-SERVICIO.txt`.
+3. **Limpiador de Versiones Anteriores y Desinstalación Segura (`NativeInstaller.cs`, `NativeHttpServer.cs`, `public/app.js`):**
+   - `POST /api/settings/cleanup-old` y `POST /api/settings/uninstall` detienen instancias previas duplicadas, limpian `%LOCALAPPDATA%\Programs\AnyPC`, `HKCU\Run\AnyPC`, accesos directos heredados y (opcionalmente con `purgeConfig: true`) borran `config.json`, conservando por defecto tu ID y contraseña al actualizar o limpiar.
+   - Controles integrados directamente en `#securityModal` (`#serviceModeBadge`, `#btnCleanupOldVersions`, `#chkPurgeConfigOnUninstall`, `#btnUninstallAnyPC`) y acción `Enviar Ctrl + Alt + Supr (Pantalla Bloqueo)` en `#specialKeysMenu`.
