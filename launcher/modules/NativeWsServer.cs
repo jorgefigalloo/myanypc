@@ -432,6 +432,42 @@ namespace AnyPCApp
                 try { SendUnicodeText(data["text"].ToString()); } catch { }
                 return;
             }
+            else if (type == "clipboard_set" && data.ContainsKey("text"))
+            {
+                if (!ws.AllowClipboard) return;
+                string clipText = data["text"] != null ? data["text"].ToString() : "";
+                bool shouldPaste = false;
+                if (data.ContainsKey("paste") && data["paste"] != null)
+                {
+                    try { shouldPaste = Convert.ToBoolean(data["paste"]); } catch { }
+                }
+                SetClipboardTextNative(clipText);
+                if (shouldPaste && ws.PermissionProfile != "view_only" && ws.AllowInput)
+                {
+                    Thread.Sleep(35);
+                    SendKeyCombo(0x11, 0x56);
+                }
+                return;
+            }
+            else if (type == "clipboard_get")
+            {
+                if (!ws.AllowClipboard) return;
+                string current = GetClipboardTextNative();
+                if (!string.IsNullOrEmpty(current))
+                {
+                    lock (clipboardLock)
+                    {
+                        lastClipboardText = current;
+                        lastClipboardSeq = GetClipboardSequenceNumber();
+                    }
+                    ws.SendText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "clipboard_sync" },
+                        { "text", current }
+                    }));
+                }
+                return;
+            }
             else if (type == "shortcut")
             {
                 if (!ws.AllowShortcuts) return;
@@ -442,6 +478,8 @@ namespace AnyPCApp
                 else if (sc == "alttab") SendKeyCombo(0x12, 0x09);
                 else if (sc == "esc") SendKeyCombo(0x1B);
                 else if (sc == "cad") SendCtrlAltDel();
+                else if (sc == "paste" && ws.AllowInput && ws.PermissionProfile != "view_only") SendKeyCombo(0x11, 0x56);
+                else if (sc == "copy" && ws.AllowInput && ws.PermissionProfile != "view_only") SendKeyCombo(0x11, 0x43);
                 return;
             }
             else if (type == "set_quality" && data.ContainsKey("quality"))

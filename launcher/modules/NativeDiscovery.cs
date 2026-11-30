@@ -538,6 +538,23 @@ namespace AnyPCApp
             }
         }
 
+        static volatile bool forceTunnelHttp2 = false;
+        static DateTime tunnelStartUtc = DateTime.MinValue;
+
+        static void FallbackTunnelToHttp2(Process targetProc, string reason)
+        {
+            if (isStopping || forceTunnelHttp2 || !string.IsNullOrEmpty(publicTunnelUrl)) return;
+            forceTunnelHttp2 = true;
+            LogDiagnostic("Tunnel", reason + " Cambiando a HTTP/2 (TCP 7844) para firewall/FortiGate...");
+            try
+            {
+                if (targetProc != null && !targetProc.HasExited) targetProc.Kill();
+            }
+            catch { }
+            if (activeCloudflared == targetProc) activeCloudflared = null;
+            StartCloudflaredTunnel();
+        }
+
         static void StartCloudflaredTunnel()
         {
             try
@@ -591,10 +608,13 @@ namespace AnyPCApp
 
                     if (isStopping || !File.Exists(cfPath)) return;
 
+                    string protoArg = forceTunnelHttp2 ? " --protocol http2" : "";
+                    tunnelStartUtc = DateTime.UtcNow;
+
                     ProcessStartInfo psi = new ProcessStartInfo
                     {
                         FileName = cfPath,
-                        Arguments = "tunnel --url http://127.0.0.1:" + serverPort + " --no-autoupdate",
+                        Arguments = "tunnel --url http://127.0.0.1:" + serverPort + protoArg + " --no-autoupdate",
                         CreateNoWindow = true,
                         WindowStyle = ProcessWindowStyle.Hidden,
                         UseShellExecute = false,
@@ -612,19 +632,47 @@ namespace AnyPCApp
                         {
                             publicTunnelUrl = m.Value;
                             lastTunnelError = "";
-                            LogDiagnostic("Tunnel", "Túnel activo: " + publicTunnelUrl);
+                            LogDiagnostic("Tunnel", "Túnel activo" + (forceTunnelHttp2 ? " (HTTP/2)" : "") + ": " + publicTunnelUrl);
                             PublishToCloud(true);
                             BroadcastToHostMonitors(new Dictionary<string, object>
                             {
                                 { "type", "tunnel_ready" },
                                 { "publicTunnelUrl", publicTunnelUrl }
                             });
+                            return;
+                        }
+
+                        if (!forceTunnelHttp2 && string.IsNullOrEmpty(publicTunnelUrl))
+                        {
+                            string lower = e.Data.ToLowerInvariant();
+                            if (lower.Contains("failed to dial to edge with quic") ||
+                                lower.Contains("timeout: no recent network activity") ||
+                                lower.Contains("quic: no recent network activity"))
+                            {
+                                ThreadPool.QueueUserWorkItem(__ => FallbackTunnelToHttp2(p, "QUIC (UDP 7844) bloqueado o sin respuesta."));
+                            }
                         }
                     };
                     p.OutputDataReceived += handler;
                     p.ErrorDataReceived += handler;
                     p.BeginOutputReadLine();
                     p.BeginErrorReadLine();
+
+                    if (!forceTunnelHttp2)
+                    {
+                        ThreadPool.QueueUserWorkItem(__ =>
+                        {
+                            Thread.Sleep(16000);
+                            try
+                            {
+                                if (!isStopping && activeCloudflared == p && !p.HasExited && string.IsNullOrEmpty(publicTunnelUrl) && !forceTunnelHttp2)
+                                {
+                                    FallbackTunnelToHttp2(p, "Tiempo agotado esperando QUIC (UDP 7844).");
+                                }
+                            }
+                            catch { }
+                        });
+                    }
                 }
                 catch (Exception ex)
                 {

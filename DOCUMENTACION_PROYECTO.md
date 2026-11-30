@@ -347,3 +347,22 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 3. **Limpiador de Versiones Anteriores y Desinstalación Segura (`NativeInstaller.cs`, `NativeHttpServer.cs`, `public/app.js`):**
    - `POST /api/settings/cleanup-old` y `POST /api/settings/uninstall` detienen instancias previas duplicadas, limpian `%LOCALAPPDATA%\Programs\AnyPC`, `HKCU\Run\AnyPC`, accesos directos heredados y (opcionalmente con `purgeConfig: true`) borran `config.json`, conservando por defecto tu ID y contraseña al actualizar o limpiar.
    - Controles integrados directamente en `#securityModal` (`#serviceModeBadge`, `#btnCleanupOldVersions`, `#chkPurgeConfigOnUninstall`, `#btnUninstallAnyPC`) y acción `Enviar Ctrl + Alt + Supr (Pantalla Bloqueo)` en `#specialKeysMenu`.
+
+
+---
+
+### Q. Sincronización Bidireccional de Portapapeles y Puertos / Firewall FortiGate (v3.7.0)
+1. **Sincronización Bidireccional de Portapapeles (`Ctrl+C` / `Ctrl+V` en ambos sentidos):**
+   - **Módulo Nativo Win32 Limpio (`launcher/modules/NativeClipboard.cs`):** Usa exclusivamente `user32.dll` (`OpenClipboard`, `GetClipboardData(CF_UNICODETEXT)`, `SetClipboardData`, `EmptyClipboard`, `GetClipboardSequenceNumber`) y `kernel32.dll` (`GlobalAlloc`/`GlobalLock`/`GlobalUnlock`) sin invocar `OpenInputDesktop` en `AnyPC.exe`; el servicio `AnyPCDesktopWorker.exe` implementa `PrepareDesktopForClipboard()` en `service/modules/ServiceDesktopInput.cs` para sincronizar incluso en escritorio seguro.
+   - **Protocolo WebSocket (`NativeWsServer.cs` & `server.js`):**
+     - `clipboard_set` (`{ type: "clipboard_set", text, paste }`): escribe en el portapapeles de la PC remota e inyecta opcionalmente `Ctrl+V` (o `Cmd+V` en macOS).
+     - `clipboard_get` / `clipboard_sync` (`{ type: "clipboard_sync", text }`): observa cambios en el portapapeles remoto (`ClipboardWatchLoop` en C# / `setInterval` con `core/platform/clipboard.js` en Node.js para Windows, macOS `pbpaste`/`pbcopy` y Linux `wl-copy`/`xclip`/`xsel`) y empuja el texto nuevo al cliente autorizado.
+   - **Cliente Web (`public/app.js` + `public/index.html`):** Intercepta `Ctrl+V` / `Cmd+V` sobre el canvas mediante `#hiddenPasteSink` + evento nativo `paste` (compatible con HTTP LAN y HTTPS) + `navigator.clipboard.readText()`, solicita `clipboard_get` tras `Ctrl+C` / `Ctrl+X`, escribe en el portapapeles local con toast `#clipboardSyncToast` (y botón de respaldo en un clic `#btnClipboardSyncCopy` + acciones rápidas `#btnModalPasteClipboard` / `#btnModalPullClipboard` dentro de `#textModal`).
+2. **Resiliencia FortiGate y Puertos / Dominios Corporativos:**
+   - **Fallback automático QUIC -> HTTP/2 (`NativeDiscovery.cs` & `core/tunnel-manager.js`):** Si el firewall bloquea UDP `7844` (QUIC) o tarda más de `16 s` sin levantar túnel, `cloudflared` cambia automáticamente a `--protocol http2` usando **TCP `7844`**.
+   - **Reglas de Firewall Saliente (Internet / WAN, sin abrir puertos entrantes):**
+     - **TCP `443` (HTTPS / WSS):** hacia `myanypc.vercel.app`, `ntfy.sh`, `*.trycloudflare.com`, `github.com`, `objects.githubusercontent.com` y `release-assets.githubusercontent.com`.
+     - **TCP `7844` (HTTP/2) y UDP `7844` (QUIC):** hacia `*.argotunnel.com` / rangos Cloudflare Tunnel (`region1.v2.argotunnel.com`, `region2.v2.argotunnel.com`, `198.41.192.0/24`, `198.41.200.0/24`). En FortiGate conviene usar *Certificate Inspection* (sin *SSL Deep Inspection*) para estos dominios.
+   - **Reglas en Red Local Interna (LAN / VLANs corporativas):**
+     - **TCP `5050`** (respaldo `5051–5065`): streaming HTTP/WebSocket local (`0–2 ms`).
+     - **UDP `5055`** (opcional en la misma subred): autodescubrimiento Wi-Fi / LAN.

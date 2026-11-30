@@ -13,6 +13,8 @@ let publicTunnelUrl = null;
 let lastTunnelError = null;
 let isDownloading = false;
 let tunnelReadyCallbacks = [];
+let forceHttp2 = false;
+let quicWatchdogTimer = null;
 
 function getTunnelUrl() {
   return publicTunnelUrl;
@@ -162,41 +164,95 @@ function ensureAndStartTunnel(localPort = 5050) {
   });
 }
 
+function switchToHttp2AndRestart(proc, localPort, reason) {
+  if (forceHttp2 || publicTunnelUrl) return;
+  forceHttp2 = true;
+  if (quicWatchdogTimer) {
+    clearTimeout(quicWatchdogTimer);
+    quicWatchdogTimer = null;
+  }
+  console.warn(`[Tunnel] ${reason} Cambiando a --protocol http2 (TCP 7844) para firewall/FortiGate...`);
+  try {
+    if (proc && !proc.killed) proc.kill();
+  } catch (e) {}
+}
+
 function spawnTunnel(binPath, localPort) {
   try {
-    tunnelProcess = spawn(
+    const args = ['tunnel', '--url', `http://127.0.0.1:${localPort}`];
+    if (forceHttp2) args.push('--protocol', 'http2');
+    args.push('--no-autoupdate');
+
+    const proc = spawn(
       binPath,
-      ['tunnel', '--url', `http://127.0.0.1:${localPort}`, '--no-autoupdate'],
+      args,
       { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
     );
+    tunnelProcess = proc;
+
+    if (quicWatchdogTimer) {
+      clearTimeout(quicWatchdogTimer);
+      quicWatchdogTimer = null;
+    }
+    if (!forceHttp2) {
+      quicWatchdogTimer = setTimeout(() => {
+        if (tunnelProcess === proc && !publicTunnelUrl && !forceHttp2) {
+          switchToHttp2AndRestart(proc, localPort, 'Tiempo agotado esperando QUIC (UDP 7844).');
+        }
+      }, 16000);
+    }
 
     const handleOutput = (data) => {
       const text = data.toString('utf8');
       const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
       if (match && match[0] && match[0] !== publicTunnelUrl) {
+        if (quicWatchdogTimer) {
+          clearTimeout(quicWatchdogTimer);
+          quicWatchdogTimer = null;
+        }
         publicTunnelUrl = match[0];
         lastTunnelError = null;
-        console.log(`🌐 [Internet / WAN] Túnel Público Activo: ${publicTunnelUrl}`);
+        console.log(`🌐 [Internet / WAN] Túnel Público Activo${forceHttp2 ? ' (HTTP/2)' : ''}: ${publicTunnelUrl}`);
         for (const cb of tunnelReadyCallbacks) {
           try { cb(publicTunnelUrl); } catch (e) {}
+        }
+        return;
+      }
+
+      if (!forceHttp2 && !publicTunnelUrl) {
+        const lower = text.toLowerCase();
+        if (
+          lower.includes('failed to dial to edge with quic') ||
+          lower.includes('timeout: no recent network activity') ||
+          lower.includes('quic: no recent network activity')
+        ) {
+          switchToHttp2AndRestart(proc, localPort, 'QUIC (UDP 7844) bloqueado o sin respuesta.');
         }
       }
     };
 
-    tunnelProcess.stdout.on('data', handleOutput);
-    tunnelProcess.stderr.on('data', handleOutput);
+    proc.stdout.on('data', handleOutput);
+    proc.stderr.on('data', handleOutput);
 
-    tunnelProcess.on('exit', (code) => {
-      console.warn(`[Tunnel] cloudflared salió con código ${code}. Reiniciando túnel en 3s...`);
-      tunnelProcess = null;
+    proc.on('exit', (code) => {
+      if (quicWatchdogTimer) {
+        clearTimeout(quicWatchdogTimer);
+        quicWatchdogTimer = null;
+      }
+      console.warn(`[Tunnel] cloudflared salió con código ${code}. Reiniciando túnel en ${forceHttp2 ? 500 : 3000}ms...`);
+      if (tunnelProcess === proc) tunnelProcess = null;
       publicTunnelUrl = null;
-      setTimeout(() => ensureAndStartTunnel(localPort), 3000);
+      setTimeout(() => ensureAndStartTunnel(localPort), forceHttp2 ? 500 : 3000);
     });
 
-    tunnelProcess.on('error', (err) => {
+    proc.on('error', (err) => {
+      if (quicWatchdogTimer) {
+        clearTimeout(quicWatchdogTimer);
+        quicWatchdogTimer = null;
+      }
       lastTunnelError = 'Error al iniciar cloudflared: ' + err.message;
       console.warn('[Tunnel] Error al iniciar cloudflared:', err.message);
-      tunnelProcess = null;
+      if (tunnelProcess === proc) tunnelProcess = null;
     });
   } catch (e) {
     lastTunnelError = 'Excepción al lanzar cloudflared: ' + e.message;

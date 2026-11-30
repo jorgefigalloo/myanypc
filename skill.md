@@ -129,3 +129,11 @@ compile-launcher.bat
 - **Separación de Antivirus:** Las APIs `OpenInputDesktop`, `SetThreadDesktop`, `CreateProcessAsUser` y `SendSAS` viven **únicamente** en `service/` (`AnyPCService.exe` + `AnyPCDesktopWorker.exe`). Nunca importarlas en `launcher/` (`AnyPC.exe` portable).
 - **Configuración compartida en Windows:** `C:\ProgramData\AnyPC\config.json` actúa como origen principal (migrando automáticamente desde `%LOCALAPPDATA%\AnyPC\config.json`) para garantizar un solo `deviceId` y contraseña maestra entre versiones y sesiones pre-login.
 - **Limpieza y Desinstalación:** `CleanupPreviousVersions(removeCurrentShortcuts, purgeConfig)` en `NativeInstaller.cs` limpia procesos antiguos, `%LOCALAPPDATA%\Programs\AnyPC` y `HKCU\Run\AnyPC`, conservando por defecto `config.json` salvo que el usuario elija borrarlo (`purgeConfig: true` o `--purge-config`).
+
+---
+
+## 11. Portapapeles Bidireccional y Compatibilidad FortiGate (`v3.7.0`)
+- **Win32 Clipboard Nativo (`launcher/modules/NativeClipboard.cs`):** Lee y escribe `CF_UNICODETEXT` vía `OpenClipboard`/`GetClipboardData`/`SetClipboardData` y detecta cambios mediante `GetClipboardSequenceNumber()`. En `AnyPC.exe` portable no invoca APIs de escritorio privilegiado; en `service/`, `ServiceDesktopInput.cs` implementa `PrepareDesktopForClipboard()` llamando a `EnsureInputDesktop()`.
+- **Multiplataforma Node (`core/platform/clipboard.js`):** Usa PowerShell Base64 (`ANYPC_CLIP_B64`), `pbcopy`/`pbpaste` en macOS y `wl-copy`/`xclip`/`xsel` en Linux.
+- **Cliente Web (`public/app.js`):** Intercepta `Ctrl+V`/`Cmd+V` mediante `#hiddenPasteSink` + evento `paste` y `navigator.clipboard.readText()` -> `clipboard_set` (`paste: true`), pide `clipboard_get` tras `Ctrl+C`/`Ctrl+X` y recibe `clipboard_sync` (con toast `#clipboardSyncToast`). Respeta siempre `AllowClipboard`.
+- **FortiGate HTTP/2 Fallback (`NativeDiscovery.cs`, `core/tunnel-manager.js`):** Ante fallos QUIC o timeout de `16 s`, `cloudflared` reinicia con `--protocol http2` (TCP `7844`), requiriendo solo salida **TCP 443**, **TCP/UDP 7844** (`*.argotunnel.com`) y **TCP 5050 / UDP 5055** en LAN.

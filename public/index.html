@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v3.6.0 - Control Remoto Web y Móvil</title>
+  <title>AnyPC Enterprise v3.7.0 - Control Remoto Web y Móvil</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#070a12">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=3.6.0">
+  <link rel="stylesheet" href="style.css?v=3.7.0">
   <link rel="apple-touch-icon" href="favicon.ico">
 </head>
 <body class="theme-aurora">
@@ -24,7 +24,7 @@
       <div class="brand-icon" style="padding:0; overflow:hidden;"><img src="favicon.ico" alt="AnyPC" width="34" height="34" style="width:100%; height:100%; object-fit:cover; border-radius:7px;"></div>
       <div class="brand-text">
         <span class="brand-name">AnyPC</span>
-        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.6.0 Enterprise</span>
+        <span class="brand-version" style="color: #34d399; font-weight: 700;">v3.7.0 Enterprise</span>
       </div>
     </div>
 
@@ -35,7 +35,7 @@
 
     <div class="nav-actions">
       <button type="button" id="btnInstallMobilePwa" class="nav-btn hidden" title="Instalar App AnyPC en tu Celular (Android / iPhone)" style="border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.16); color: #60a5fa;"><span>📱 Instalar App Web</span></button>
-      <a href="https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.6.0" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
+      <a href="https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.7.0" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
       <button type="button" id="btnThemeSwitcher" class="nav-btn" title="Cambiar Estilo Visual (Aurora Cyber / Ejecutivo Claro / Obsidian)"><span id="lblThemeSwitcher">🎨 Estilo: Aurora</span></button>
       <button type="button" id="btnInstallAnyPC" class="nav-btn" title="Instalar acceso directo en Escritorio y Menú Inicio (Estilo AnyDesk)" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v13"></path><polyline points="7 10 12 15 17 10"></polyline><rect x="3" y="17" width="18" height="4" rx="1"></rect></svg><span id="lblInstallAnyPC">⚡ Instalar AnyPC</span></button>
       <a href="/AnyPC.exe" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
@@ -664,6 +664,11 @@
       <canvas id="remoteCanvas" tabindex="0"></canvas>
       <div id="privacyPauseOverlay" class="loading-overlay hidden" style="background:rgba(7,10,18,0.92); backdrop-filter:blur(12px);"><div style="font-size:2.6rem; margin-bottom:10px;">🔒</div><h3 style="color:#f8fafc; margin-bottom:6px;">Pantalla en Pausa por Privacidad</h3><p style="color:#94a3b8; font-size:0.9rem;">El anfitrión ha pausado temporalmente la visualización de su pantalla.</p></div>
       <aside id="clientChatDrawer" class="client-chat-drawer hidden"><div class="ccd-header"><span>💬 Chat y Archivos con Anfitrión</span><button type="button" id="btnCloseClientChat" class="btn-close-modal" style="font-size:1.2rem;">&times;</button></div><div class="ccd-tabs"><button type="button" id="tabCcdChat" class="ccd-tab active">Chat</button><button type="button" id="tabCcdFiles" class="ccd-tab">Archivos</button></div><div id="ccdChatPane" class="ccd-pane"><div id="ccdChatStream" class="hsw-chat-box" style="max-height:260px;"><div class="hsw-chat-empty">Escribe un mensaje para el anfitrión...</div></div><div class="hsw-chat-input-row"><input type="text" id="ccdChatInput" placeholder="Escribe un mensaje..." autocomplete="off"><button type="button" id="btnCcdSendChat" class="hsw-btn-send">➤</button></div></div><div id="ccdFilesPane" class="ccd-pane hidden"><input type="file" id="ccdFileInput" class="hidden"><button type="button" id="btnCcdSelectFile" class="btn-primary" style="width:100%; padding:8px 12px; font-size:0.82rem; margin-bottom:10px;">📤 Enviar Archivo al Anfitrión</button><div id="ccdFileList" class="hsw-file-list"><div class="hsw-chat-empty">Sin archivos compartidos aún.</div></div></div></aside>
+      <div id="clipboardSyncToast" class="clipboard-sync-toast hidden" role="status">
+        <span id="clipboardSyncToastText">📋 Portapapeles sincronizado</span>
+        <button type="button" id="btnClipboardSyncCopy" class="btn-clip-toast hidden">Copiar aquí</button>
+      </div>
+      <textarea id="hiddenPasteSink" tabindex="-1" aria-hidden="true" style="position:fixed; left:-9999px; top:0; width:1px; height:1px; opacity:0; pointer-events:none;"></textarea>
       <div id="loadingOverlay" class="loading-overlay">
         <div class="spinner"></div>
         <p>Conectando al flujo AnyPC...</p>
@@ -676,6 +681,10 @@
         <h3>Enviar Texto o Portapapeles a la PC</h3>
         <p class="modal-desc">Escribe o pega texto para inyectarlo en la computadora:</p>
         <textarea id="remoteTextInput" rows="4" placeholder="Escribe aquí tu texto, contraseñas, URLs o comandos..."></textarea>
+        <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+          <button type="button" id="btnModalPasteClipboard" class="btn-secondary" style="flex:1; font-size:0.82rem; padding:7px 10px;">📋 Pegar mi Portapapeles</button>
+          <button type="button" id="btnModalPullClipboard" class="btn-secondary" style="flex:1; font-size:0.82rem; padding:7px 10px;">📥 Traer de PC Remota</button>
+        </div>
         <div class="modal-actions">
           <button id="btnCancelText" class="btn-secondary">Cancelar</button>
           <button id="btnSendText" class="btn-primary">Enviar a la PC</button>
@@ -749,7 +758,7 @@
         <p class="small-text" style="margin-bottom:8px;">Para entrar desde la <strong>pantalla de bloqueo / inicio de sesión</strong> de Windows sin haber iniciado usuario, usa el Servicio Windows dedicado:</p>
         <div id="serviceModeBadge" class="small-text" style="margin-bottom:10px; font-weight:600; color:#94a3b8;">⚪ Modo Portable (Solo con sesión iniciada)</div>
         <div style="display:flex; flex-direction:column; gap:8px;">
-          <a href="https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.6.0" id="btnDownloadServicePkg" download="AnyPC-Servicio-Windows.zip" class="btn-secondary" style="text-align:center; text-decoration:none; display:block; border-color:rgba(16,185,129,0.45); color:#34d399;">🛡️ Descargar Instalador de Servicio (Pre-Login)</a>
+          <a href="https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.7.0" id="btnDownloadServicePkg" download="AnyPC-Servicio-Windows.zip" class="btn-secondary" style="text-align:center; text-decoration:none; display:block; border-color:rgba(16,185,129,0.45); color:#34d399;">🛡️ Descargar Instalador de Servicio (Pre-Login)</a>
           <button type="button" id="btnCleanupOldVersions" class="btn-secondary" style="width:100%;">🧹 Limpiar Versiones Anteriores</button>
           <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.82rem; color:#cbd5e1; margin-top:4px;">
             <input type="checkbox" id="chkPurgeConfigOnUninstall" style="width:16px; height:16px; accent-color:#ef4444;">
@@ -771,8 +780,8 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="js/password-vault.js?v=3.6.0"></script>
-  <script src="js/mobile-touch.js?v=3.6.0"></script>
-  <script src="app.js?v=3.6.0"></script>
+  <script src="js/password-vault.js?v=3.7.0"></script>
+  <script src="js/mobile-touch.js?v=3.7.0"></script>
+  <script src="app.js?v=3.7.0"></script>
 </body>
 </html>

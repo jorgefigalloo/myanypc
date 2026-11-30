@@ -104,6 +104,9 @@ namespace AnyPCApp
             Thread captureThread = new Thread(CaptureLoop) { IsBackground = true };
             captureThread.Start();
 
+            Thread clipboardThread = new Thread(ClipboardWatchLoop) { IsBackground = true };
+            clipboardThread.Start();
+
             Thread cloudHeartbeat = new Thread(() =>
             {
                 Thread.Sleep(5000);

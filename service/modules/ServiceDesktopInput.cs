@@ -120,6 +120,11 @@ namespace AnyPCApp
             }
         }
 
+        static partial void PrepareDesktopForClipboard()
+        {
+            EnsureInputDesktop();
+        }
+
         static bool SetCursorPos(int X, int Y)
         {
             EnsureInputDesktop();

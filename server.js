@@ -14,6 +14,7 @@ const lanDiscovery = require('./core/lan-discovery');
 const peerRegistry = require('./core/peer-registry');
 const tunnelManager = require('./core/tunnel-manager');
 const AgentManager = require('./core/agent-manager');
+const platformClipboard = require('./core/platform/clipboard');
 
 const PORT = process.env.PORT || 5050;
 let config = configModule.loadConfig();
@@ -43,6 +44,8 @@ let isCapturing = false;
 let currentQuality = 52;
 let targetFps = 35;
 let captureTimer = null;
+let lastHostClipboardText = '';
+let isReadingHostClipboard = false;
 
 const agent = new AgentManager({
   onFrame: (wsFrame) => {
@@ -789,10 +792,64 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (data.type === 'clipboard_set') {
+        if (!perms.clipboard) return;
+        const clipText = String(data.text || '').slice(0, 262144);
+        lastHostClipboardText = clipText;
+        platformClipboard.writeClipboardText(clipText).then((ok) => {
+          if (ok && data.paste && ws.permissionProfile !== 'view_only' && perms.input) {
+            const modVk = process.platform === 'darwin' ? 91 : 17;
+            setTimeout(() => {
+              agent.sendInput(`KDOWN ${modVk}`);
+              agent.sendInput('KDOWN 86');
+              setTimeout(() => {
+                agent.sendInput('KUP 86');
+                agent.sendInput(`KUP ${modVk}`);
+                setTimeout(requestFrame, 20);
+              }, 25);
+            }, 35);
+          }
+        });
+        return;
+      }
+
+      if (data.type === 'clipboard_get') {
+        if (!perms.clipboard) return;
+        platformClipboard.readClipboardText().then((txt) => {
+          if (txt) {
+            lastHostClipboardText = txt;
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ type: 'clipboard_sync', text: txt }));
+            }
+          }
+        });
+        return;
+      }
+
       // System Shortcut
       if (data.type === 'shortcut') {
         if (!perms.shortcuts) return;
         const scName = (data.name || data.action || '').toUpperCase();
+        if (scName === 'PASTE' && perms.input && ws.permissionProfile !== 'view_only') {
+          const modVk = process.platform === 'darwin' ? 91 : 17;
+          agent.sendInput(`KDOWN ${modVk}`);
+          agent.sendInput('KDOWN 86');
+          setTimeout(() => {
+            agent.sendInput('KUP 86');
+            agent.sendInput(`KUP ${modVk}`);
+          }, 25);
+          return;
+        }
+        if (scName === 'COPY' && perms.input && ws.permissionProfile !== 'view_only') {
+          const modVk = process.platform === 'darwin' ? 91 : 17;
+          agent.sendInput(`KDOWN ${modVk}`);
+          agent.sendInput('KDOWN 67');
+          setTimeout(() => {
+            agent.sendInput('KUP 67');
+            agent.sendInput(`KUP ${modVk}`);
+          }, 25);
+          return;
+        }
         if (scName) agent.sendInput(`SHORTCUT ${scName}`);
         return;
       }
@@ -913,6 +970,38 @@ wss.on('connection', (ws, req) => {
     }
   });
 });
+
+// -------------------------------------------------------------
+// Clipboard Bidirectional Watcher (Host -> Connected Clients)
+// -------------------------------------------------------------
+setInterval(() => {
+  if (isReadingHostClipboard) return;
+  let hasClipClient = false;
+  for (const c of wss.clients) {
+    if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor && (!c.permissions || c.permissions.clipboard !== false)) {
+      hasClipClient = true;
+      break;
+    }
+  }
+  if (!hasClipClient) return;
+
+  isReadingHostClipboard = true;
+  platformClipboard.readClipboardText()
+    .then((txt) => {
+      if (txt && txt !== lastHostClipboardText) {
+        lastHostClipboardText = txt;
+        const payload = JSON.stringify({ type: 'clipboard_sync', text: txt });
+        for (const c of wss.clients) {
+          if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor && (!c.permissions || c.permissions.clipboard !== false)) {
+            c.send(payload);
+          }
+        }
+      }
+    })
+    .finally(() => {
+      isReadingHostClipboard = false;
+    });
+}, 1000);
 
 // -------------------------------------------------------------
 // Server Boot & Console Display

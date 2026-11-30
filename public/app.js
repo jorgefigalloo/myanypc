@@ -96,6 +96,12 @@
   const remoteTextInput = document.getElementById('remoteTextInput');
   const btnSendText = document.getElementById('btnSendText');
   const btnCancelText = document.getElementById('btnCancelText');
+  const btnModalPasteClipboard = document.getElementById('btnModalPasteClipboard');
+  const btnModalPullClipboard = document.getElementById('btnModalPullClipboard');
+  const hiddenPasteSink = document.getElementById('hiddenPasteSink');
+  const clipboardSyncToast = document.getElementById('clipboardSyncToast');
+  const clipboardSyncToastText = document.getElementById('clipboardSyncToastText');
+  const btnClipboardSyncCopy = document.getElementById('btnClipboardSyncCopy');
 
   // Mobile keys
   const mobileRibbon = document.getElementById('mobileRibbon');
@@ -112,6 +118,12 @@
   let hostScreenHeight = 768;
   let fitMode = 'contain';
   let activeProfile = 'full';
+  let clientAllowClipboard = true;
+  let lastRemoteClipboardText = '';
+  let lastSyncedLocalClip = '';
+  let suppressKeyUpCodes = new Set();
+  let pendingPasteFallbackTimer = null;
+  let clipboardToastTimer = null;
   let activeIncomingRequestId = null;
   let incomingTimerInterval = null;
   let audioCtx = null;
@@ -1270,6 +1282,8 @@
           appendFileTransfer(msg);
         } else if (msg.type === 'file_transfer_blocked') {
           showNoticeModal('Transferencia Bloqueada', msg.error || 'El anfitrión ha desactivado la transferencia de archivos.', '🛡️');
+        } else if (msg.type === 'clipboard_sync') {
+          handleRemoteClipboardSync(typeof msg.text === 'string' ? msg.text : '');
         } else if (msg.type === 'pong') {
           const now = performance.now();
           const latency = Math.max(1, Math.round(now - (msg.clientTime || msg.time || now)));
@@ -1295,6 +1309,10 @@
   function onClientAuthSuccess(msg) {
     isConnected = true;
     activeProfile = msg.profile || activeProfile || 'full';
+    clientAllowClipboard = activeProfile !== 'view_only';
+    lastRemoteClipboardText = '';
+    lastSyncedLocalClip = '';
+    suppressKeyUpCodes.clear();
     if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
     authPortal.classList.add('hidden');
     remoteWorkspace.classList.remove('hidden');
@@ -1354,6 +1372,17 @@
 
   function handleClientDisconnect() {
     isConnected = false;
+    clientAllowClipboard = true;
+    suppressKeyUpCodes.clear();
+    if (pendingPasteFallbackTimer) {
+      clearTimeout(pendingPasteFallbackTimer);
+      pendingPasteFallbackTimer = null;
+    }
+    if (clipboardToastTimer) {
+      clearTimeout(clipboardToastTimer);
+      clipboardToastTimer = null;
+    }
+    if (clipboardSyncToast) clipboardSyncToast.classList.add('hidden');
     if (pingInterval) clearInterval(pingInterval);
     pingInterval = null;
     loadingOverlay.classList.remove('hidden');
@@ -1692,9 +1721,128 @@
     Delete: 46, MetaLeft: 91, MetaRight: 92
   };
 
+  function isTypingElement(el) {
+    if (!el || el === hiddenPasteSink) return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || Boolean(el.isContentEditable);
+  }
+
+  function showClipboardToast(message, showCopyBtn) {
+    if (!clipboardSyncToast || !clipboardSyncToastText) return;
+    clipboardSyncToastText.textContent = message;
+    if (btnClipboardSyncCopy) {
+      btnClipboardSyncCopy.classList.toggle('hidden', !showCopyBtn);
+    }
+    clipboardSyncToast.classList.remove('hidden');
+    if (clipboardToastTimer) clearTimeout(clipboardToastTimer);
+    clipboardToastTimer = setTimeout(() => {
+      clipboardSyncToast.classList.add('hidden');
+      clipboardToastTimer = null;
+    }, showCopyBtn ? 8000 : 2600);
+  }
+
+  async function writeLocalClipboard(text) {
+    if (!text) return false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed; left:-9999px; top:0; width:1px; height:1px; opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (remoteCanvas && isConnected) {
+        try { remoteCanvas.focus({ preventScroll: true }); } catch (_) {}
+      }
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function handleRemoteClipboardSync(clipText) {
+    if (!clipText) return;
+    if (textModal && !textModal.classList.contains('hidden') && remoteTextInput) {
+      remoteTextInput.value = clipText;
+    }
+    if (clipText === lastSyncedLocalClip) return;
+    lastRemoteClipboardText = clipText;
+    lastSyncedLocalClip = clipText;
+    writeLocalClipboard(clipText).then((copied) => {
+      if (copied) {
+        showClipboardToast('📋 Portapapeles copiado desde la PC remota', false);
+      } else {
+        showClipboardToast('📋 Texto listo desde la PC remota', true);
+      }
+    });
+  }
+
+  if (btnClipboardSyncCopy) {
+    btnClipboardSyncCopy.addEventListener('click', () => {
+      if (!lastRemoteClipboardText) return;
+      writeLocalClipboard(lastRemoteClipboardText).then((copied) => {
+        if (copied) {
+          showClipboardToast('✅ Texto copiado a tu portapapeles', false);
+        } else if (textModal && remoteTextInput) {
+          remoteTextInput.value = lastRemoteClipboardText;
+          textModal.classList.remove('hidden');
+          remoteTextInput.select();
+        }
+      });
+    });
+  }
+
+  function dispatchRemotePastePayload(text) {
+    if (!clientWs || clientWs.readyState !== WebSocket.OPEN) return;
+    if (text) {
+      lastSyncedLocalClip = text;
+      clientWs.send(JSON.stringify({ type: 'clipboard_set', text, paste: true }));
+    } else {
+      clientWs.send(JSON.stringify({ type: 'shortcut', action: 'paste' }));
+    }
+  }
+
   window.addEventListener('keydown', (e) => {
     if (!isConnected || activeProfile === 'view_only') return;
-    if (document.activeElement === remoteTextInput || document.activeElement.tagName === 'INPUT') return;
+    if (isTypingElement(document.activeElement)) return;
+
+    const isMod = (e.ctrlKey || e.metaKey) && !e.altKey;
+    if (clientAllowClipboard && isMod && e.code === 'KeyV') {
+      suppressKeyUpCodes.add(e.code);
+      if (pendingPasteFallbackTimer) clearTimeout(pendingPasteFallbackTimer);
+      if (hiddenPasteSink) {
+        hiddenPasteSink.value = '';
+        try { hiddenPasteSink.focus({ preventScroll: true }); } catch (_) { hiddenPasteSink.focus(); }
+      }
+      pendingPasteFallbackTimer = setTimeout(() => {
+        pendingPasteFallbackTimer = null;
+        if (remoteCanvas && isConnected) {
+          try { remoteCanvas.focus({ preventScroll: true }); } catch (_) {}
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+          navigator.clipboard.readText()
+            .then((txt) => dispatchRemotePastePayload(txt))
+            .catch(() => dispatchRemotePastePayload(''));
+        } else {
+          dispatchRemotePastePayload('');
+        }
+      }, 85);
+      return;
+    }
+
+    if (clientAllowClipboard && isMod && (e.code === 'KeyC' || e.code === 'KeyX')) {
+      setTimeout(() => {
+        if (isConnected && clientAllowClipboard && clientWs && clientWs.readyState === WebSocket.OPEN) {
+          clientWs.send(JSON.stringify({ type: 'clipboard_get' }));
+        }
+      }, 220);
+    }
 
     const vk = KEY_MAP[e.code] || e.keyCode;
     if (vk) {
@@ -1705,13 +1853,51 @@
 
   window.addEventListener('keyup', (e) => {
     if (!isConnected || activeProfile === 'view_only') return;
-    if (document.activeElement === remoteTextInput || document.activeElement.tagName === 'INPUT') return;
+    if (isTypingElement(document.activeElement)) return;
+
+    if (suppressKeyUpCodes.has(e.code)) {
+      suppressKeyUpCodes.delete(e.code);
+      e.preventDefault();
+      return;
+    }
 
     const vk = KEY_MAP[e.code] || e.keyCode;
     if (vk) {
       e.preventDefault();
       clientWs.send(JSON.stringify({ type: 'key', action: 'up', vk }));
     }
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (!isConnected || activeProfile === 'view_only' || !clientAllowClipboard) return;
+    if (isTypingElement(document.activeElement)) return;
+    if (pendingPasteFallbackTimer) {
+      clearTimeout(pendingPasteFallbackTimer);
+      pendingPasteFallbackTimer = null;
+    }
+    e.preventDefault();
+    const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (hiddenPasteSink) hiddenPasteSink.value = '';
+    if (remoteCanvas) {
+      try { remoteCanvas.focus({ preventScroll: true }); } catch (_) {}
+    }
+    dispatchRemotePastePayload(text);
+  });
+
+  window.addEventListener('focus', () => {
+    if (!isConnected || activeProfile === 'view_only' || !clientAllowClipboard) return;
+    if (!clientWs || clientWs.readyState !== WebSocket.OPEN) return;
+    if (!navigator.permissions || !navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return;
+    navigator.permissions.query({ name: 'clipboard-read' }).then((status) => {
+      if (status && status.state === 'granted') {
+        navigator.clipboard.readText().then((txt) => {
+          if (txt && txt !== lastSyncedLocalClip && isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
+            lastSyncedLocalClip = txt;
+            clientWs.send(JSON.stringify({ type: 'clipboard_set', text: txt, paste: false }));
+          }
+        }).catch(() => {});
+      }
+    }).catch(() => {});
   });
 
   // =============================================================
@@ -2314,6 +2500,33 @@
     }
   });
 
+  if (btnModalPasteClipboard) {
+    btnModalPasteClipboard.addEventListener('click', async () => {
+      let clipText = '';
+      if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        try { clipText = await navigator.clipboard.readText(); } catch (_) {}
+      }
+      if (!clipText && remoteTextInput) clipText = remoteTextInput.value;
+      if (clipText && clientWs && clientWs.readyState === WebSocket.OPEN) {
+        lastSyncedLocalClip = clipText;
+        clientWs.send(JSON.stringify({ type: 'clipboard_set', text: clipText, paste: true }));
+        if (remoteTextInput) remoteTextInput.value = '';
+        textModal.classList.add('hidden');
+        if (remoteCanvas) remoteCanvas.focus();
+      } else {
+        showClipboardToast('Pega el texto en el cuadro o copia algo primero', false);
+      }
+    });
+  }
+
+  if (btnModalPullClipboard) {
+    btnModalPullClipboard.addEventListener('click', () => {
+      if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'clipboard_get' }));
+      }
+    });
+  }
+
   // =============================================================
   // CUSTOM NOTICE MODAL, THEME SWITCHER, LIVE PERMISSIONS & CHAT/FILES
   // =============================================================
@@ -2573,6 +2786,7 @@
   function applyClientPermissionsUpdate(msg) {
     if (msg.profile) activeProfile = msg.profile;
     const perms = msg.permissions || {};
+    clientAllowClipboard = perms.clipboard !== false;
     if (perms.input === false) activeProfile = 'view_only';
     else if (perms.input === true) activeProfile = 'full';
 
