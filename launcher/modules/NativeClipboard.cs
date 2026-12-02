@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 
 namespace AnyPCApp
 {
@@ -43,13 +47,56 @@ namespace AnyPCApp
         const uint CF_UNICODETEXT = 13;
         const uint GMEM_MOVEABLE = 0x0002;
         const int MAX_CLIPBOARD_CHARS = 262144;
+        const int MAX_CLIPBOARD_IMAGE_BYTES = 3 * 1024 * 1024;
 
         static readonly object clipboardLock = new object();
         static uint lastClipboardSeq = 0;
         static string lastClipboardText = "";
+        static string lastClipboardImageSig = "";
 
         // Hook implemented only in ServiceDesktopInput.cs (never in portable launcher, keeping Kaspersky happy).
         static partial void PrepareDesktopForClipboard();
+
+        static T RunOnStaThread<T>(Func<T> action, T fallback)
+        {
+            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            {
+                try
+                {
+                    PrepareDesktopForClipboard();
+                    return action();
+                }
+                catch
+                {
+                    return fallback;
+                }
+            }
+
+            T result = fallback;
+            Thread sta = new Thread(() =>
+            {
+                try
+                {
+                    PrepareDesktopForClipboard();
+                    result = action();
+                }
+                catch { }
+            });
+            sta.IsBackground = true;
+            sta.SetApartmentState(ApartmentState.STA);
+            sta.Start();
+            sta.Join(1800);
+            return result;
+        }
+
+        static string ComputeShortImageSig(string b64)
+        {
+            if (string.IsNullOrEmpty(b64)) return "";
+            int n = b64.Length;
+            string head = n > 24 ? b64.Substring(0, 24) : b64;
+            string tail = n > 24 ? b64.Substring(n - 24, 24) : b64;
+            return n + ":" + head + ":" + tail;
+        }
 
         static bool TryOpenClipboardWithRetry()
         {
@@ -145,6 +192,7 @@ namespace AnyPCApp
 
                     ownershipTransferred = true;
                     lastClipboardText = normalized;
+                    lastClipboardImageSig = "";
                     return true;
                 }
                 catch
@@ -164,6 +212,69 @@ namespace AnyPCApp
                     }
                 }
             }
+        }
+
+        static string GetClipboardImagePngBase64Native()
+        {
+            lock (clipboardLock)
+            {
+                return RunOnStaThread(() =>
+                {
+                    if (!Clipboard.ContainsImage()) return "";
+                    using (Image img = Clipboard.GetImage())
+                    {
+                        if (img == null) return "";
+                        using (MemoryStream ms = new MemoryStream())
+                        {
+                            img.Save(ms, ImageFormat.Png);
+                            if (ms.Length <= 0 || ms.Length > MAX_CLIPBOARD_IMAGE_BYTES) return "";
+                            return Convert.ToBase64String(ms.ToArray());
+                        }
+                    }
+                }, "");
+            }
+        }
+
+        static bool SetClipboardImageFromBase64Native(string base64OrDataUrl)
+        {
+            if (string.IsNullOrEmpty(base64OrDataUrl)) return false;
+            string rawB64 = base64OrDataUrl;
+            int commaIdx = rawB64.IndexOf("base64,", StringComparison.OrdinalIgnoreCase);
+            if (commaIdx >= 0) rawB64 = rawB64.Substring(commaIdx + 7);
+            rawB64 = rawB64.Trim();
+            if (string.IsNullOrEmpty(rawB64) || rawB64.Length > 5 * 1024 * 1024) return false;
+
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(rawB64); }
+            catch { return false; }
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 4 * 1024 * 1024) return false;
+
+            lock (clipboardLock)
+            {
+                bool ok = RunOnStaThread(() =>
+                {
+                    using (MemoryStream ms = new MemoryStream(bytes))
+                    using (Image img = Image.FromStream(ms))
+                    using (Bitmap bmp = new Bitmap(img))
+                    {
+                        Clipboard.SetImage(bmp);
+                        return true;
+                    }
+                }, false);
+
+                if (ok)
+                {
+                    lastClipboardText = "";
+                    lastClipboardImageSig = ComputeShortImageSig(GetClipboardImageUnsafeNoLockSigHint(bytes));
+                    lastClipboardSeq = GetClipboardSequenceNumber();
+                }
+                return ok;
+            }
+        }
+
+        static string GetClipboardImageUnsafeNoLockSigHint(byte[] rawBytes)
+        {
+            return rawBytes != null ? Convert.ToBase64String(rawBytes, 0, Math.Min(rawBytes.Length, 48)) + ":" + rawBytes.Length : "";
         }
 
         static void ClipboardWatchLoop()
@@ -194,25 +305,68 @@ namespace AnyPCApp
                     uint seq = GetClipboardSequenceNumber();
                     if (seq != lastClipboardSeq)
                     {
-                        string current = GetClipboardTextNative();
-                        bool shouldBroadcast = false;
-                        lock (clipboardLock)
+                        string currentText = GetClipboardTextNative();
+                        string payload = null;
+
+                        if (!string.IsNullOrEmpty(currentText))
                         {
-                            lastClipboardSeq = GetClipboardSequenceNumber();
-                            if (!string.IsNullOrEmpty(current) && !string.Equals(current, lastClipboardText, StringComparison.Ordinal))
+                            lock (clipboardLock)
                             {
-                                lastClipboardText = current;
-                                shouldBroadcast = true;
+                                lastClipboardSeq = GetClipboardSequenceNumber();
+                                if (!string.Equals(currentText, lastClipboardText, StringComparison.Ordinal))
+                                {
+                                    lastClipboardText = currentText;
+                                    lastClipboardImageSig = "";
+                                    payload = json.Serialize(new Dictionary<string, object>
+                                    {
+                                        { "type", "clipboard_sync" },
+                                        { "format", "text" },
+                                        { "text", currentText }
+                                    });
+                                }
+                            }
+                        }
+                        else
+                        {
+                            string b64Img = GetClipboardImagePngBase64Native();
+                            if (!string.IsNullOrEmpty(b64Img))
+                            {
+                                string sig = ComputeShortImageSig(b64Img);
+                                lock (clipboardLock)
+                                {
+                                    lastClipboardSeq = GetClipboardSequenceNumber();
+                                    if (!string.Equals(sig, lastClipboardImageSig, StringComparison.Ordinal))
+                                    {
+                                        lastClipboardImageSig = sig;
+                                        lastClipboardText = "";
+                                        payload = json.Serialize(new Dictionary<string, object>
+                                        {
+                                            { "type", "clipboard_sync" },
+                                            { "format", "image" },
+                                            { "dataUrl", "data:image/png;base64," + b64Img }
+                                        });
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                lock (clipboardLock)
+                                {
+                                    lastClipboardSeq = GetClipboardSequenceNumber();
+                                    lastClipboardText = "";
+                                    lastClipboardImageSig = "";
+                                }
+                                payload = json.Serialize(new Dictionary<string, object>
+                                {
+                                    { "type", "clipboard_sync" },
+                                    { "format", "nontext" },
+                                    { "text", "" }
+                                });
                             }
                         }
 
-                        if (shouldBroadcast)
+                        if (!string.IsNullOrEmpty(payload))
                         {
-                            string payload = json.Serialize(new Dictionary<string, object>
-                            {
-                                { "type", "clipboard_sync" },
-                                { "text", current }
-                            });
                             foreach (var c in clients.Values)
                             {
                                 if (c.IsAuthenticated && !c.IsHostMonitor && c.AllowClipboard)

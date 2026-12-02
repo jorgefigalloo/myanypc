@@ -16,15 +16,15 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.8.0.0")]
-[assembly: AssemblyFileVersion("3.8.0.0")]
-[assembly: AssemblyInformationalVersion("3.8.0 Enterprise")]
+[assembly: AssemblyVersion("3.9.0.0")]
+[assembly: AssemblyFileVersion("3.9.0.0")]
+[assembly: AssemblyInformationalVersion("3.9.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.8.0";
+        public const string AppVersion = "3.9.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "AnyPC"

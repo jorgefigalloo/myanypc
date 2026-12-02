@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ANYPC ENTERPRISE CLIENT ENGINE
  * Ultra-Low Latency Canvas Streaming & Bidirectional Win32 Remote Controller
  * Full AnyDesk Dual-Card Workflow + Realtime Interactive Consent System
@@ -119,8 +119,11 @@
   let fitMode = 'contain';
   let activeProfile = 'full';
   let clientAllowClipboard = true;
+  let lastLocalClipboardKnown = '';
   let lastRemoteClipboardText = '';
-  let lastSyncedLocalClip = '';
+  let lastRemoteClipboardImage = '';
+  let remoteClipboardFormat = '';
+  let remoteClipboardChangedAt = 0;
   let suppressKeyUpCodes = new Set();
   let pendingPasteFallbackTimer = null;
   let clipboardToastTimer = null;
@@ -319,7 +322,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.8.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.9.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -418,7 +421,7 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '3.8.0';
+        const verStr = hostInfo.version || '3.9.0';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
                         window.location.hostname === '127.0.0.1';
@@ -1353,7 +1356,7 @@
         } else if (msg.type === 'file_transfer_blocked') {
           showNoticeModal('Transferencia Bloqueada', msg.error || 'El anfitrión ha desactivado la transferencia de archivos.', '🛡️');
         } else if (msg.type === 'clipboard_sync') {
-          handleRemoteClipboardSync(typeof msg.text === 'string' ? msg.text : '');
+          handleRemoteClipboardSync(msg);
         } else if (msg.type === 'capture_error') {
           const loadP = loadingOverlay ? loadingOverlay.querySelector('p') : null;
           if (loadP && msg.error) loadP.textContent = '⚠️ ' + msg.error;
@@ -1383,8 +1386,11 @@
     isConnected = true;
     activeProfile = msg.profile || activeProfile || 'full';
     clientAllowClipboard = activeProfile !== 'view_only';
+    lastLocalClipboardKnown = '';
     lastRemoteClipboardText = '';
-    lastSyncedLocalClip = '';
+    lastRemoteClipboardImage = '';
+    remoteClipboardFormat = '';
+    remoteClipboardChangedAt = 0;
     suppressKeyUpCodes.clear();
     if (anydeskHostSessionModal) anydeskHostSessionModal.classList.add('hidden');
     authPortal.classList.add('hidden');
@@ -1446,6 +1452,11 @@
   function handleClientDisconnect() {
     isConnected = false;
     clientAllowClipboard = true;
+    lastLocalClipboardKnown = '';
+    lastRemoteClipboardText = '';
+    lastRemoteClipboardImage = '';
+    remoteClipboardFormat = '';
+    remoteClipboardChangedAt = 0;
     suppressKeyUpCodes.clear();
     if (pendingPasteFallbackTimer) {
       clearTimeout(pendingPasteFallbackTimer);
@@ -1842,16 +1853,62 @@
     }
   }
 
-  function handleRemoteClipboardSync(clipText) {
+  async function writeLocalClipboardImage(dataUrl) {
+    if (!dataUrl || !navigator.clipboard || typeof navigator.clipboard.write !== 'function' || typeof window.ClipboardItem !== 'function') {
+      return false;
+    }
+    try {
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      await navigator.clipboard.write([new window.ClipboardItem({ [blob.type || 'image/png']: blob })]);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function handleRemoteClipboardSync(msg) {
+    if (!msg) return;
+    const fmt = msg.format || (msg.dataUrl ? 'image' : 'text');
+
+    if (fmt === 'nontext') {
+      remoteClipboardFormat = 'nontext';
+      remoteClipboardChangedAt = Date.now();
+      lastRemoteClipboardText = '';
+      lastRemoteClipboardImage = '';
+      return;
+    }
+
+    if (fmt === 'image' && msg.dataUrl) {
+      remoteClipboardFormat = 'image';
+      remoteClipboardChangedAt = Date.now();
+      lastRemoteClipboardText = '';
+      if (msg.dataUrl === lastRemoteClipboardImage) return;
+      lastRemoteClipboardImage = msg.dataUrl;
+      writeLocalClipboardImage(msg.dataUrl).then((copied) => {
+        if (copied) {
+          showClipboardToast('🖼️ Imagen copiada desde la PC remota', false);
+        } else {
+          showClipboardToast('🖼️ Imagen lista desde la PC remota', true);
+        }
+      });
+      return;
+    }
+
+    const clipText = typeof msg.text === 'string' ? msg.text : '';
     if (!clipText) return;
+    remoteClipboardFormat = 'text';
+    remoteClipboardChangedAt = Date.now();
+    lastRemoteClipboardImage = '';
     if (textModal && !textModal.classList.contains('hidden') && remoteTextInput) {
       remoteTextInput.value = clipText;
     }
-    if (clipText === lastSyncedLocalClip) return;
+    if (clipText === lastRemoteClipboardText && clipText === lastLocalClipboardKnown) return;
     lastRemoteClipboardText = clipText;
-    lastSyncedLocalClip = clipText;
     writeLocalClipboard(clipText).then((copied) => {
       if (copied) {
+        // Only mark local clipboard as synced when browser write ACTUALLY succeeded!
+        lastLocalClipboardKnown = clipText;
         showClipboardToast('📋 Portapapeles copiado desde la PC remota', false);
       } else {
         showClipboardToast('📋 Texto listo desde la PC remota', true);
@@ -1861,9 +1918,20 @@
 
   if (btnClipboardSyncCopy) {
     btnClipboardSyncCopy.addEventListener('click', () => {
+      if (remoteClipboardFormat === 'image' && lastRemoteClipboardImage) {
+        writeLocalClipboardImage(lastRemoteClipboardImage).then((copied) => {
+          if (copied) {
+            showClipboardToast('✅ Imagen copiada a tu portapapeles', false);
+          } else {
+            showClipboardToast('Tu navegador requiere HTTPS o permiso de portapapeles para imágenes', false);
+          }
+        });
+        return;
+      }
       if (!lastRemoteClipboardText) return;
       writeLocalClipboard(lastRemoteClipboardText).then((copied) => {
         if (copied) {
+          lastLocalClipboardKnown = lastRemoteClipboardText;
           showClipboardToast('✅ Texto copiado a tu portapapeles', false);
         } else if (textModal && remoteTextInput) {
           remoteTextInput.value = lastRemoteClipboardText;
@@ -1874,11 +1942,27 @@
     });
   }
 
+  function decideRemotePasteAction(localText) {
+    if (!localText) return { action: 'paste_shortcut' };
+    // CRITICAL ARBITRATION: if local text equals what we already saw on local PC AND remote PC copied something newer (text/image/nontext),
+    // do NOT overwrite the remote clipboard with stale local text — just trigger remote Ctrl+V!
+    if (localText === lastLocalClipboardKnown && remoteClipboardChangedAt > 0) {
+      return { action: 'paste_shortcut' };
+    }
+    if (localText === lastRemoteClipboardText && remoteClipboardFormat === 'text') {
+      return { action: 'paste_shortcut' };
+    }
+    return { action: 'clipboard_set', text: localText };
+  }
+
   function dispatchRemotePastePayload(text) {
     if (!clientWs || clientWs.readyState !== WebSocket.OPEN) return;
-    if (text) {
-      lastSyncedLocalClip = text;
-      clientWs.send(JSON.stringify({ type: 'clipboard_set', text, paste: true }));
+    const decision = decideRemotePasteAction(text);
+    if (decision.action === 'clipboard_set') {
+      lastLocalClipboardKnown = decision.text;
+      remoteClipboardFormat = 'text';
+      remoteClipboardChangedAt = 0;
+      clientWs.send(JSON.stringify({ type: 'clipboard_set', text: decision.text, paste: true }));
     } else {
       clientWs.send(JSON.stringify({ type: 'shortcut', action: 'paste' }));
     }
@@ -1913,6 +1997,8 @@
     }
 
     if (clientAllowClipboard && isMod && (e.code === 'KeyC' || e.code === 'KeyX')) {
+      // Mark immediately so fast Ctrl+C -> Ctrl+V on the remote PC never gets clobbered by stale local text
+      remoteClipboardChangedAt = Date.now();
       setTimeout(() => {
         if (isConnected && clientAllowClipboard && clientWs && clientWs.readyState === WebSocket.OPEN) {
           clientWs.send(JSON.stringify({ type: 'clipboard_get' }));
@@ -1952,6 +2038,37 @@
       pendingPasteFallbackTimer = null;
     }
     e.preventDefault();
+
+    const clipItems = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+    const imgItem = clipItems.find(it => it.type && it.type.startsWith('image/'));
+    if (imgItem) {
+      const file = imgItem.getAsFile();
+      if (file && file.size <= 3 * 1024 * 1024) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          if (hiddenPasteSink) hiddenPasteSink.value = '';
+          if (remoteCanvas) {
+            try { remoteCanvas.focus({ preventScroll: true }); } catch (_) {}
+          }
+          if (!dataUrl || (dataUrl === lastRemoteClipboardImage && remoteClipboardChangedAt > 0)) {
+            if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+              clientWs.send(JSON.stringify({ type: 'shortcut', action: 'paste' }));
+            }
+            return;
+          }
+          remoteClipboardFormat = 'image';
+          remoteClipboardChangedAt = 0;
+          lastRemoteClipboardImage = dataUrl;
+          if (clientWs && clientWs.readyState === WebSocket.OPEN) {
+            clientWs.send(JSON.stringify({ type: 'clipboard_set_image', dataUrl, paste: true }));
+          }
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+    }
+
     const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
     if (hiddenPasteSink) hiddenPasteSink.value = '';
     if (remoteCanvas) {
@@ -1967,8 +2084,9 @@
     navigator.permissions.query({ name: 'clipboard-read' }).then((status) => {
       if (status && status.state === 'granted') {
         navigator.clipboard.readText().then((txt) => {
-          if (txt && txt !== lastSyncedLocalClip && isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
-            lastSyncedLocalClip = txt;
+          if (txt && txt !== lastLocalClipboardKnown && txt !== lastRemoteClipboardText && isConnected && clientWs && clientWs.readyState === WebSocket.OPEN) {
+            lastLocalClipboardKnown = txt;
+            remoteClipboardChangedAt = 0;
             clientWs.send(JSON.stringify({ type: 'clipboard_set', text: txt, paste: false }));
           }
         }).catch(() => {});
@@ -2584,7 +2702,8 @@
       }
       if (!clipText && remoteTextInput) clipText = remoteTextInput.value;
       if (clipText && clientWs && clientWs.readyState === WebSocket.OPEN) {
-        lastSyncedLocalClip = clipText;
+        lastLocalClipboardKnown = clipText;
+        remoteClipboardChangedAt = 0;
         clientWs.send(JSON.stringify({ type: 'clipboard_set', text: clipText, paste: true }));
         if (remoteTextInput) remoteTextInput.value = '';
         textModal.classList.add('hidden');

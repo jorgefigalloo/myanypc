@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.8.0 — Instalador para macOS"
+echo "  AnyPC Enterprise v3.9.0 — Instalador para macOS"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -60,4 +60,13 @@ sleep 1
 echo "[AnyPC] Iniciando servidor en segundo plano..."
 nohup node "$INSTALL_DIR/server.js" > "$HOME/Library/Application Support/AnyPC/anypc.log" 2>&1 &
 sleep 2
-open "http://127.0.0.1:5050/index.html?v=3.8.0" || true
+APP_URL="http://127.0.0.1:5050/index.html?v=3.9.0"
+if [ -d "/Applications/Google Chrome.app" ]; then
+  open -a "Google Chrome" --args --app="$APP_URL" --window-size=1180,780
+elif [ -d "/Applications/Brave Browser.app" ]; then
+  open -a "Brave Browser" --args --app="$APP_URL" --window-size=1180,780
+elif [ -d "/Applications/Microsoft Edge.app" ]; then
+  open -a "Microsoft Edge" --args --app="$APP_URL" --window-size=1180,780
+else
+  open "$APP_URL" || true
+fi

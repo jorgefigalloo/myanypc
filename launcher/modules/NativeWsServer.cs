@@ -449,6 +449,22 @@ namespace AnyPCApp
                 }
                 return;
             }
+            else if (type == "clipboard_set_image" && data.ContainsKey("dataUrl"))
+            {
+                if (!ws.AllowClipboard) return;
+                string imgUrl = data["dataUrl"] != null ? data["dataUrl"].ToString() : "";
+                bool shouldPaste = false;
+                if (data.ContainsKey("paste") && data["paste"] != null)
+                {
+                    try { shouldPaste = Convert.ToBoolean(data["paste"]); } catch { }
+                }
+                if (SetClipboardImageFromBase64Native(imgUrl) && shouldPaste && ws.PermissionProfile != "view_only" && ws.AllowInput)
+                {
+                    Thread.Sleep(45);
+                    SendKeyCombo(0x11, 0x56);
+                }
+                return;
+            }
             else if (type == "clipboard_get")
             {
                 if (!ws.AllowClipboard) return;
@@ -458,14 +474,40 @@ namespace AnyPCApp
                     lock (clipboardLock)
                     {
                         lastClipboardText = current;
+                        lastClipboardImageSig = "";
                         lastClipboardSeq = GetClipboardSequenceNumber();
                     }
                     ws.SendText(json.Serialize(new Dictionary<string, object>
                     {
                         { "type", "clipboard_sync" },
+                        { "format", "text" },
                         { "text", current }
                     }));
+                    return;
                 }
+                string imgB64 = GetClipboardImagePngBase64Native();
+                if (!string.IsNullOrEmpty(imgB64))
+                {
+                    lock (clipboardLock)
+                    {
+                        lastClipboardText = "";
+                        lastClipboardImageSig = ComputeShortImageSig(imgB64);
+                        lastClipboardSeq = GetClipboardSequenceNumber();
+                    }
+                    ws.SendText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "clipboard_sync" },
+                        { "format", "image" },
+                        { "dataUrl", "data:image/png;base64," + imgB64 }
+                    }));
+                    return;
+                }
+                ws.SendText(json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "clipboard_sync" },
+                    { "format", "nontext" },
+                    { "text", "" }
+                }));
                 return;
             }
             else if (type == "shortcut")

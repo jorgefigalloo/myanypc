@@ -2,12 +2,12 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.8.0 — Instalador para Linux"
+echo "  AnyPC Enterprise v3.9.0 — Instalador para Linux"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "[ERROR] Node.js no está instalado."
-  echo "Ubuntu/Debian: sudo apt update && sudo apt install -y nodejs npm scrot ffmpeg xdotool xclip"
+  echo "Ubuntu/Debian: sudo apt update && sudo apt install -y nodejs npm scrot ffmpeg xdotool xclip gnome-screenshot"
   exit 1
 fi
 
@@ -24,8 +24,13 @@ fi
 if ! command -v xclip >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1; then
   MISSING_TOOLS="$MISSING_TOOLS xclip"
 fi
-if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] && ! command -v grim >/dev/null 2>&1; then
-  MISSING_TOOLS="$MISSING_TOOLS grim"
+if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  if ! command -v grim >/dev/null 2>&1; then
+    MISSING_TOOLS="$MISSING_TOOLS grim"
+  fi
+  if ! command -v gnome-screenshot >/dev/null 2>&1; then
+    MISSING_TOOLS="$MISSING_TOOLS gnome-screenshot"
+  fi
 fi
 
 if [ -n "$MISSING_TOOLS" ]; then
@@ -77,8 +82,72 @@ fi
 pkill -f "$INSTALL_DIR/server.js" >/dev/null 2>&1 || true
 sleep 1
 
-mkdir -p "$HOME/.config/anypc"
-echo "[AnyPC] Iniciando servidor..."
-nohup node "$INSTALL_DIR/server.js" > "$HOME/.config/anypc/anypc.log" 2>&1 &
-sleep 2
-xdg-open "http://127.0.0.1:5050/index.html?v=3.8.0" >/dev/null 2>&1 || true
+mkdir -p "$HOME/.config/anypc" "$HOME/.local/bin" "$HOME/.local/share/applications"
+
+NODE_BIN="$(command -v node)"
+LAUNCHER_SH="$INSTALL_DIR/anypc-launch.sh"
+cat > "$LAUNCHER_SH" <<EOF
+#!/usr/bin/env bash
+APP_DIR="$INSTALL_DIR"
+NODE_BIN="$NODE_BIN"
+URL="http://127.0.0.1:5050/index.html?v=3.9.0"
+mkdir -p "\$HOME/.config/anypc" "\$HOME/.config/anypc/app-profile"
+
+if ! curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
+  nohup "\$NODE_BIN" "\$APP_DIR/server.js" > "\$HOME/.config/anypc/anypc.log" 2>&1 &
+  for i in \$(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+fi
+
+for b in brave-browser google-chrome google-chrome-stable chromium chromium-browser microsoft-edge vivaldi opera; do
+  if command -v "\$b" >/dev/null 2>&1; then
+    nohup "\$b" --app="\$URL" --window-size=1180,780 --class=AnyPC --user-data-dir="\$HOME/.config/anypc/app-profile" >/dev/null 2>&1 &
+    exit 0
+  fi
+done
+
+xdg-open "\$URL" >/dev/null 2>&1 || true
+EOF
+chmod +x "$LAUNCHER_SH"
+ln -sf "$LAUNCHER_SH" "$HOME/.local/bin/anypc"
+
+ICON_PATH="$INSTALL_DIR/public/app-icon.png"
+DESKTOP_CONTENT="[Desktop Entry]
+Type=Application
+Name=AnyPC Enterprise
+Comment=Control Remoto Web y Escritorio AnyPC
+Exec=$LAUNCHER_SH
+Icon=$ICON_PATH
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=AnyPC
+StartupNotify=true
+"
+printf "%s" "$DESKTOP_CONTENT" > "$HOME/.local/share/applications/anypc.desktop"
+chmod +x "$HOME/.local/share/applications/anypc.desktop"
+
+for DDIR in "$HOME/Desktop" "$HOME/Escritorio"; do
+  if [ -d "$DDIR" ]; then
+    printf "%s" "$DESKTOP_CONTENT" > "$DDIR/AnyPC.desktop"
+    chmod +x "$DDIR/AnyPC.desktop"
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$DDIR/AnyPC.desktop" metadata::trusted true >/dev/null 2>&1 || true
+    fi
+  fi
+done
+
+if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  echo ""
+  echo "[AVISO WAYLAND] Tu Linux está usando Wayland."
+  echo "  Si desde otra PC ves pantalla negra al conectarte a este equipo:"
+  echo "  cierra sesión -> clic en el engranaje (abajo derecha) -> elige 'Ubuntu on Xorg'."
+  echo ""
+fi
+
+echo "[AnyPC] Iniciando programa AnyPC Enterprise..."
+"$LAUNCHER_SH"
+echo "[OK] Instalado. La próxima vez solo abre 'AnyPC Enterprise' desde tu Escritorio/Menú o ejecuta: anypc"

@@ -49,6 +49,7 @@ let currentQuality = 52;
 let targetFps = 35;
 let captureTimer = null;
 let lastHostClipboardText = '';
+let lastHostClipboardSig = '';
 let isReadingHostClipboard = false;
 
 const agent = new AgentManager({
@@ -859,6 +860,7 @@ wss.on('connection', (ws, req) => {
         if (!perms.clipboard) return;
         const clipText = String(data.text || '').slice(0, 262144);
         lastHostClipboardText = clipText;
+        lastHostClipboardSig = 'text:' + clipText;
         platformClipboard.writeClipboardText(clipText).then((ok) => {
           if (ok && data.paste && ws.permissionProfile !== 'view_only' && perms.input) {
             const modVk = process.platform === 'darwin' ? 91 : 17;
@@ -876,13 +878,49 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (data.type === 'clipboard_set_image') {
+        if (!perms.clipboard) return;
+        const imgUrl = String(data.dataUrl || '');
+        lastHostClipboardText = '';
+        lastHostClipboardSig = 'image:' + imgUrl.length + ':' + imgUrl.slice(-24);
+        platformClipboard.writeClipboardImage(imgUrl).then((ok) => {
+          if (ok && data.paste && ws.permissionProfile !== 'view_only' && perms.input) {
+            const modVk = process.platform === 'darwin' ? 91 : 17;
+            setTimeout(() => {
+              agent.sendInput(`KDOWN ${modVk}`);
+              agent.sendInput('KDOWN 86');
+              setTimeout(() => {
+                agent.sendInput('KUP 86');
+                agent.sendInput(`KUP ${modVk}`);
+                setTimeout(requestFrame, 20);
+              }, 25);
+            }, 45);
+          }
+        });
+        return;
+      }
+
       if (data.type === 'clipboard_get') {
         if (!perms.clipboard) return;
-        platformClipboard.readClipboardText().then((txt) => {
-          if (txt) {
-            lastHostClipboardText = txt;
+        platformClipboard.readClipboardState().then((state) => {
+          if (!state) return;
+          if (state.format === 'text' && state.text) {
+            lastHostClipboardText = state.text;
+            lastHostClipboardSig = 'text:' + state.text;
             if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ type: 'clipboard_sync', text: txt }));
+              ws.send(JSON.stringify({ type: 'clipboard_sync', format: 'text', text: state.text }));
+            }
+          } else if (state.format === 'image' && state.dataUrl) {
+            lastHostClipboardText = '';
+            lastHostClipboardSig = 'image:' + state.dataUrl.length + ':' + state.dataUrl.slice(-24);
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ type: 'clipboard_sync', format: 'image', dataUrl: state.dataUrl }));
+            }
+          } else {
+            lastHostClipboardText = '';
+            lastHostClipboardSig = 'nontext';
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ type: 'clipboard_sync', format: 'nontext', text: '' }));
             }
           }
         });
@@ -1049,11 +1087,26 @@ setInterval(() => {
   if (!hasClipClient) return;
 
   isReadingHostClipboard = true;
-  platformClipboard.readClipboardText()
-    .then((txt) => {
-      if (txt && txt !== lastHostClipboardText) {
-        lastHostClipboardText = txt;
-        const payload = JSON.stringify({ type: 'clipboard_sync', text: txt });
+  platformClipboard.readClipboardState()
+    .then((state) => {
+      if (!state) return;
+      let sig = '';
+      let payloadObj = null;
+      if (state.format === 'text' && state.text) {
+        sig = 'text:' + state.text;
+        payloadObj = { type: 'clipboard_sync', format: 'text', text: state.text };
+      } else if (state.format === 'image' && state.dataUrl) {
+        sig = 'image:' + state.dataUrl.length + ':' + state.dataUrl.slice(-24);
+        payloadObj = { type: 'clipboard_sync', format: 'image', dataUrl: state.dataUrl };
+      } else {
+        sig = 'nontext';
+        payloadObj = { type: 'clipboard_sync', format: 'nontext', text: '' };
+      }
+
+      if (sig && sig !== lastHostClipboardSig && (sig !== 'nontext' || lastHostClipboardSig !== '')) {
+        lastHostClipboardSig = sig;
+        lastHostClipboardText = state.format === 'text' ? state.text : '';
+        const payload = JSON.stringify(payloadObj);
         for (const c of wss.clients) {
           if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor && (!c.permissions || c.permissions.clipboard !== false)) {
             c.send(payload);

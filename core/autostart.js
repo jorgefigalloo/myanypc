@@ -115,21 +115,84 @@ function installAnyPC() {
     }
 
     if (process.platform === 'linux') {
+      const appDir = path.dirname(SERVER_PATH);
+      const launcherSh = path.join(appDir, 'anypc-launch.sh');
+      const localBin = path.join(os.homedir(), '.local', 'bin');
       const appsDir = path.join(os.homedir(), '.local', 'share', 'applications');
+      const iconPath = path.join(appDir, 'public', 'app-icon.png');
+      const url = 'http://127.0.0.1:5050/index.html?v=3.9.0';
+
+      const launcherContent = `#!/usr/bin/env bash
+APP_DIR="${appDir}"
+NODE_BIN="${process.execPath}"
+URL="${url}"
+mkdir -p "$HOME/.config/anypc" "$HOME/.config/anypc/app-profile"
+
+if ! curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
+  nohup "$NODE_BIN" "$APP_DIR/server.js" > "$HOME/.config/anypc/anypc.log" 2>&1 &
+  for i in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+fi
+
+for b in brave-browser google-chrome google-chrome-stable chromium chromium-browser microsoft-edge vivaldi opera; do
+  if command -v "$b" >/dev/null 2>&1; then
+    nohup "$b" --app="$URL" --window-size=1180,780 --class=AnyPC --user-data-dir="$HOME/.config/anypc/app-profile" >/dev/null 2>&1 &
+    exit 0
+  fi
+done
+
+xdg-open "$URL" >/dev/null 2>&1 || true
+`;
+
+      try {
+        fs.writeFileSync(launcherSh, launcherContent, 'utf8');
+        fs.chmodSync(launcherSh, 0o755);
+        fs.mkdirSync(localBin, { recursive: true });
+        fs.writeFileSync(path.join(localBin, 'anypc'), launcherContent, 'utf8');
+        fs.chmodSync(path.join(localBin, 'anypc'), 0o755);
+      } catch (e) {}
+
+      const desktopEntry = `[Desktop Entry]
+Type=Application
+Name=AnyPC Enterprise
+Comment=Control Remoto Web y Escritorio AnyPC
+Exec="${launcherSh}"
+Icon=${iconPath}
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupWMClass=AnyPC
+StartupNotify=true
+`;
+
       try {
         fs.mkdirSync(appsDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(appsDir, 'anypc.desktop'),
-          `[Desktop Entry]\nType=Application\nName=AnyPC Enterprise\nExec="${process.execPath}" "${SERVER_PATH}"\nTerminal=false\nCategories=Network;\n`,
-          'utf8'
-        );
+        const appDesktop = path.join(appsDir, 'anypc.desktop');
+        fs.writeFileSync(appDesktop, desktopEntry, 'utf8');
+        fs.chmodSync(appDesktop, 0o755);
       } catch (e) {}
+
+      for (const deskName of ['Desktop', 'Escritorio']) {
+        const dPath = path.join(os.homedir(), deskName);
+        if (fs.existsSync(dPath)) {
+          try {
+            const deskFile = path.join(dPath, 'AnyPC.desktop');
+            fs.writeFileSync(deskFile, desktopEntry, 'utf8');
+            fs.chmodSync(deskFile, 0o755);
+            try { execSync(`gio set "${deskFile}" metadata::trusted true`, { stdio: 'ignore' }); } catch (_) {}
+          } catch (e) {}
+        }
+      }
+
       const res = setAutostart(true);
       return {
         success: res.success,
         autostart: res.enabled,
         error: res.error || null,
-        message: 'AnyPC se registró en ~/.config/autostart para iniciar en 2do plano en Linux.'
+        message: 'AnyPC se instaló en tu Escritorio y Menú de Aplicaciones (ejecutable sin volver a instalar).'
       };
     }
 

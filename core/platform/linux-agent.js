@@ -4,6 +4,8 @@ const os = require('os');
 const { execFile, execFileSync } = require('child_process');
 const { toX11KeySym } = require('./vk-map');
 
+const X11_ONLY_TOOLS = new Set(['ffmpeg', 'scrot', 'import', 'xfce4-screenshooter', 'mate-screenshot']);
+
 function commandExists(cmd) {
   try {
     execFileSync('which', [cmd], { stdio: 'ignore' });
@@ -22,9 +24,16 @@ function isValidImageBuffer(buf) {
 
 function getOrderedBackends(isWaylandSession) {
   if (isWaylandSession) {
-    return ['grim', 'spectacle', 'gnome-screenshot', 'ffmpeg', 'scrot', 'import', 'xfce4-screenshooter', 'mate-screenshot'];
+    return ['grim', 'spectacle', 'gnome-screenshot', 'gdbus-gnome', 'ffmpeg', 'scrot', 'import', 'xfce4-screenshooter', 'mate-screenshot'];
   }
-  return ['ffmpeg', 'scrot', 'import', 'gnome-screenshot', 'spectacle', 'xfce4-screenshooter', 'mate-screenshot'];
+  return ['ffmpeg', 'scrot', 'import', 'gnome-screenshot', 'gdbus-gnome', 'spectacle', 'xfce4-screenshooter', 'mate-screenshot'];
+}
+
+function isLikelyBlackXWaylandFrame(buf, tool, isWayland, avgLuma = null) {
+  if (!isWayland || !X11_ONLY_TOOLS.has(tool)) return false;
+  if (!buf || buf.length < 7500) return true;
+  if (typeof avgLuma === 'number' && !Number.isNaN(avgLuma) && avgLuma <= 18.0) return true;
+  return false;
 }
 
 class LinuxAgent {
@@ -135,9 +144,28 @@ class LinuxAgent {
 
   buildNoBackendMessage() {
     if (this.isWayland) {
-      return 'Esta PC Linux usa Wayland y no tiene un capturador compatible. Instala "grim" (o "sudo apt install -y scrot ffmpeg xdotool xclip" e inicia sesión en "Ubuntu on Xorg").';
+      return 'Esta PC Linux está en sesión Wayland (bloquea captura X11 y envía pantalla negra). En la PC Linux: cierra sesión, haz clic en el engranaje (⚙️) abajo a la derecha y elige "Ubuntu on Xorg" (X11), o instala gnome-screenshot / grim.';
     }
     return 'Esta PC Linux no tiene herramienta de captura funcional. Ejecuta en la PC Linux: sudo apt update && sudo apt install -y scrot ffmpeg xdotool xclip';
+  }
+
+  probeMeanLuma(buf, cb) {
+    if (!commandExists('ffmpeg') || !buf || !buf.length) return cb(null);
+    try {
+      const child = execFile(
+        'ffmpeg',
+        ['-loglevel', 'error', '-i', 'pipe:0', '-vf', 'signalstats,metadata=mode=print:file=-', '-f', 'null', '-'],
+        { encoding: 'utf8', timeout: 2500 },
+        (err, stdout) => {
+          if (err || !stdout) return cb(null);
+          const m = stdout.match(/lavfi\.signalstats\.YAVG=([0-9.]+)/);
+          cb(m ? parseFloat(m[1]) : null);
+        }
+      );
+      if (child.stdin) child.stdin.end(buf);
+    } catch (e) {
+      cb(null);
+    }
   }
 
   runCaptureBackend(tool, quality, cb) {
@@ -189,6 +217,18 @@ class LinuxAgent {
       cleanupAndRun('spectacle', ['-b', '-n', '-o', this.tmpPngPath], this.tmpPngPath);
     } else if (tool === 'gnome-screenshot') {
       cleanupAndRun('gnome-screenshot', ['-f', this.tmpPngPath], this.tmpPngPath);
+    } else if (tool === 'gdbus-gnome') {
+      cleanupAndRun(
+        'gdbus',
+        [
+          'call', '--session',
+          '--dest', 'org.gnome.Shell.Screenshot',
+          '--object-path', '/org/gnome/Shell/Screenshot',
+          '--method', 'org.gnome.Shell.Screenshot.Screenshot',
+          'false', 'false', this.tmpPngPath
+        ],
+        this.tmpPngPath
+      );
     } else if (tool === 'xfce4-screenshooter') {
       cleanupAndRun('xfce4-screenshooter', ['-f', '-s', this.tmpPngPath], this.tmpPngPath);
     } else if (tool === 'mate-screenshot') {
@@ -218,17 +258,30 @@ class LinuxAgent {
       }
 
       const candidate = this.captureBackends[idx];
-      this.runCaptureBackend(candidate, 55, (err) => {
-        if (!err) {
+      this.runCaptureBackend(candidate, 55, (err, buf) => {
+        if (err || !buf) {
+          console.warn(`[LinuxAgent] Backend "${candidate}" falló en prueba (${err ? err.message : 'vacío'}); probando siguiente...`);
+          return tryIdx(idx + 1);
+        }
+
+        const finalize = (avgLuma) => {
+          if (isLikelyBlackXWaylandFrame(buf, candidate, this.isWayland, avgLuma)) {
+            console.warn(`[LinuxAgent] Backend X11 "${candidate}" en Wayland devolvió pantalla negra (bytes=${buf.length}, luma=${avgLuma}); omitiendo...`);
+            return tryIdx(idx + 1);
+          }
           this.isProbing = false;
           this.captureTool = candidate;
           this.consecutiveErrors = 0;
           this.lastCaptureError = '';
           console.log(`[LinuxAgent] Backend verificado: ${candidate} (${this.screenWidth}x${this.screenHeight}, wayland=${this.isWayland}, input=${this.inputTool || 'solo-ver'})`);
-          return;
+        };
+
+        if (this.isWayland && X11_ONLY_TOOLS.has(candidate)) {
+          if (buf.length < 7500) return finalize(0);
+          this.probeMeanLuma(buf, finalize);
+        } else {
+          finalize(null);
         }
-        console.warn(`[LinuxAgent] Backend "${candidate}" falló en prueba (${err.message}); probando siguiente...`);
-        tryIdx(idx + 1);
       });
     };
 
@@ -238,7 +291,10 @@ class LinuxAgent {
   start() {
     this.detectScreenSize();
 
-    this.captureBackends = getOrderedBackends(this.isWayland).filter(commandExists);
+    this.captureBackends = getOrderedBackends(this.isWayland).filter((t) => {
+      if (t === 'gdbus-gnome') return commandExists('gdbus');
+      return commandExists(t);
+    });
 
     if (commandExists('xdotool') && !this.isWayland) this.inputTool = 'xdotool';
     else if (commandExists('ydotool')) this.inputTool = 'ydotool';
@@ -248,14 +304,14 @@ class LinuxAgent {
       console.warn('[LinuxAgent] No se encontró xdotool ni ydotool para controlar ratón/teclado remoto.');
     }
 
-    // Set tentative backend synchronously and verify via real probe
+    // Set tentative backend until probe completes; if Wayland + X11-only, let probe reject black frames
     this.captureTool = this.captureBackends[0] || null;
     this.isReady = true;
     if (!this.captureTool) {
       this.lastCaptureError = this.buildNoBackendMessage();
       console.warn('[LinuxAgent]', this.lastCaptureError);
     } else {
-      console.log(`[LinuxAgent] Detectado (${this.screenWidth}x${this.screenHeight}) candidatos=[${this.captureBackends.join(',')}] entrada=${this.inputTool || 'solo-ver'}`);
+      console.log(`[LinuxAgent] Detectado (${this.screenWidth}x${this.screenHeight}, wayland=${this.isWayland}) candidatos=[${this.captureBackends.join(',')}] entrada=${this.inputTool || 'solo-ver'}`);
       this.probeWorkingBackend(0);
     }
     return this.isReady;
@@ -273,6 +329,18 @@ class LinuxAgent {
     this.runCaptureBackend(activeTool, quality, (err, data) => {
       this.isCapturing = false;
       if (!err && data) {
+        if (this.isWayland && X11_ONLY_TOOLS.has(activeTool) && data.length < 7500) {
+          this.consecutiveErrors++;
+          if (this.consecutiveErrors >= 3) {
+            this.consecutiveErrors = 0;
+            this.lastCaptureError = this.buildNoBackendMessage();
+            this.emitCaptureError(this.lastCaptureError);
+            const curIdx = this.captureBackends.indexOf(activeTool);
+            if (curIdx >= 0 && curIdx + 1 < this.captureBackends.length) this.probeWorkingBackend(curIdx + 1);
+            else this.captureTool = null;
+          }
+          return;
+        }
         this.consecutiveErrors = 0;
         this.lastCaptureError = '';
         this.emitBinaryFrame(data);
@@ -371,4 +439,5 @@ class LinuxAgent {
 
 LinuxAgent.isValidImageBuffer = isValidImageBuffer;
 LinuxAgent.getOrderedBackends = getOrderedBackends;
+LinuxAgent.isLikelyBlackXWaylandFrame = isLikelyBlackXWaylandFrame;
 module.exports = LinuxAgent;

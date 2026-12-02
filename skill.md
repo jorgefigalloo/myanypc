@@ -145,3 +145,11 @@ compile-launcher.bat
 - **`core/platform/linux-agent.js`:** Soporta Wayland y X11 probando en vivo `grim`, `spectacle`, `gnome-screenshot`, `ffmpeg`, `scrot` (sin `-o`), `import`, `xfce4-screenshooter` y `mate-screenshot`; valida bytes JPEG/PNG (`isValidImageBuffer`), nunca fuerza `-video_size` sin resolución verificada y rota de backend ante 3 errores emitiendo `capture_error`.
 - **Self-Healing + Registro (`NativeDiscovery.cs`, `core/tunnel-manager.js`, `api/peer.js`):** Health-check cada ~90 s a `<tunnelUrl>/api/info` (reinicia `cloudflared` tras 2 fallos). `api/peer.js` usa caché `15 s`, no borra `tunnelUrl` válido por `120 s`, limita `ntfy.sh` a 10 min/firma y `app.js` fusiona `recentTunnelUrls` con reintento automático.
 - **Actualizador (`landing/version.json`, `POST /api/settings/update`):** Botón `#btnUpdateAvailable` que auto-actualiza y reinicia en Linux/macOS vía API local o descarga `AnyPC.exe` limpio en Windows (conservando `deviceId` y clave en `config.json`).
+
+
+---
+
+## 13. Linux Ventana App, Anti-Pantalla Negra Wayland y Portapapeles de Imágenes + Arbitraje (`v3.9.0`)
+- **`core/platform/linux-agent.js`:** Añade `gdbus-gnome`, prioriza backends nativos Wayland y descarta frames negros de XWayland (`isLikelyBlackXWaylandFrame`: `< 7500` bytes o `YAVG <= 18.0`), emitiendo `capture_error` accionable para cambiar a Xorg (`Ubuntu on Xorg`).
+- **Lanzador Linux (`installers/install-linux.sh`, `core/autostart.js`):** Instala `anypc-launch.sh`, `~/.local/bin/anypc`, `.desktop` en Aplicaciones + Escritorio con `app-icon.png`, y abre AnyPC en ventana independiente Chromium `--app=... --class=AnyPC --window-size=1180,780` sin volver a ejecutar el instalador.
+- **Portapapeles de Imágenes + Arbitraje (`NativeClipboard.cs`, `core/platform/clipboard.js`, `public/app.js`):** Soporte bidireccional PNG (`clipboard_set_image` / `clipboard_sync` con `format: 'text' | 'image' | 'nontext'`) y regla `decideRemotePasteAction`: si la copia más reciente ocurrió en la PC remota (`remoteClipboardChangedAt > 0` y el texto local no cambió desde `lastLocalClipboardKnown`), `Ctrl+V` envía `shortcut: paste` sin sobrescribir la imagen o texto remoto.

@@ -382,3 +382,16 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
      - **Linux / macOS:** Ejecuta `POST /api/settings/update` (`git pull`/`tar.gz` + `npm install` + reinicio automático en caliente del servidor y recarga del navegador).
      - **Windows:** Descarga el nuevo `AnyPC.exe` (sin auto-parcheo invasivo para mantener 100% limpio a Kaspersky); al abrirlo reemplaza la instancia activa conservando ID y contraseña.
      - **Web / Móvil (`myanypc.vercel.app/app`):** Se actualiza instantáneamente sin descargar nada.
+
+
+---
+
+### S. Linux Wayland Anti-Negro, Ventana de App Independiente y Portapapeles de Imágenes + Arbitraje (v3.9.0)
+1. **Solución de Pantalla Negra (`1 KB/s`) en Linux Wayland (`core/platform/linux-agent.js`):**
+   - En sesiones **Wayland** (`XDG_SESSION_TYPE=wayland` / `WAYLAND_DISPLAY`), herramientas X11 (`ffmpeg x11grab`, `scrot`, `import`) devuelven un lienzo negro uniforme (`~1–6 KB`). `LinuxAgent` añade `gdbus-gnome`, prioriza capturadores Wayland (`grim`, `spectacle`, `gnome-screenshot`, `gdbus-gnome`), rechaza durante la prueba y en tiempo real frames XWayland negros (`isLikelyBlackXWaylandFrame`, comprobando tamaño `< 7500 B` y luminancia media `YAVG <= 18.0` vía `ffmpeg signalstats`) y muestra el aviso `capture_error` indicando cómo cambiar a `Ubuntu on Xorg` (X11) o instalar `gnome-screenshot`/`grim`.
+2. **Programa Independiente e Ícono en Escritorio en Linux (`installers/install-linux.sh`, `core/autostart.js`):**
+   - Genera `$INSTALL_DIR/anypc-launch.sh` y `~/.local/bin/anypc` (inicia `server.js` en segundo plano solo si el puerto `5050` no responde y abre AnyPC en ventana dedicada `--app=http://127.0.0.1:5050/index.html?v=3.9.0 --window-size=1180,780 --class=AnyPC` usando Brave/Chrome/Chromium/Edge/Vivaldi/Opera, sin pestañas ni barra de URL).
+   - Crea accesos directos `.desktop` con ícono `public/app-icon.png` en `~/.local/share/applications/anypc.desktop`, `~/Desktop/AnyPC.desktop` y `~/Escritorio/AnyPC.desktop`.
+3. **Arbitraje de Portapapeles y Sincronización Real de Imágenes (`NativeClipboard.cs`, `NativeWsServer.cs`, `core/platform/clipboard.js`, `server.js`, `public/app.js`):**
+   - **Problema corregido:** Si el usuario había copiado texto previamente en su PC local y luego copiaba una **imagen** o nuevo **texto** dentro de la PC remota, al presionar `Ctrl+V` dentro de la sesión remota el navegador enviaba el texto antiguo local (`clipboard_set`) sobrescribiendo la copia remota.
+   - **Solución:** Se agregaron los mensajes `clipboard_sync` con `format: "text" | "image" | "nontext"` y `clipboard_set_image` (PNG Base64 hasta 3 MB en STA Win32 + PowerShell/xclip/wl-copy/osascript en Node). En `public/app.js`, `decideRemotePasteAction(localText)` solo envía `clipboard_set` cuando `localText` es realmente nuevo en la PC local (`!== lastLocalClipboardKnown` o sin cambios remotos más recientes); si la PC remota copió más recientemente, `Ctrl+V` envía `{ type: "shortcut", action: "paste" }` sin machacar el portapapeles remoto. Al copiar imágenes en la PC remota, además de sincronizarlas por `ClipboardItem`, `lastLocalClipboardKnown` solo se actualiza cuando `writeLocalClipboard` tuvo éxito real.
