@@ -15,6 +15,8 @@ let isDownloading = false;
 let tunnelReadyCallbacks = [];
 let forceHttp2 = false;
 let quicWatchdogTimer = null;
+let healthCheckTimer = null;
+let consecutiveHealthFailures = 0;
 
 function getTunnelUrl() {
   return publicTunnelUrl;
@@ -212,7 +214,36 @@ function spawnTunnel(binPath, localPort) {
         }
         publicTunnelUrl = match[0];
         lastTunnelError = null;
+        consecutiveHealthFailures = 0;
         console.log(`🌐 [Internet / WAN] Túnel Público Activo${forceHttp2 ? ' (HTTP/2)' : ''}: ${publicTunnelUrl}`);
+        if (!healthCheckTimer) {
+          healthCheckTimer = setInterval(() => {
+            if (!publicTunnelUrl || !tunnelProcess) return;
+            const req = https.get(`${publicTunnelUrl.replace(/\/+$/, '')}/api/info`, { timeout: 6000 }, (res) => {
+              let b = '';
+              res.on('data', (c) => (b += c));
+              res.on('end', () => {
+                if (res.statusCode === 200 && b.includes('"deviceId"')) {
+                  consecutiveHealthFailures = 0;
+                } else {
+                  handleUnhealthy();
+                }
+              });
+            });
+            const handleUnhealthy = () => {
+              consecutiveHealthFailures++;
+              if (consecutiveHealthFailures >= 2) {
+                consecutiveHealthFailures = 0;
+                console.warn(`[Tunnel] Túnel público (${publicTunnelUrl}) dejó de responder; reiniciando cloudflared...`);
+                const dying = tunnelProcess;
+                publicTunnelUrl = null;
+                try { if (dying && !dying.killed) dying.kill(); } catch (e) {}
+              }
+            };
+            req.on('timeout', () => { req.destroy(); handleUnhealthy(); });
+            req.on('error', handleUnhealthy);
+          }, 90000);
+        }
         for (const cb of tunnelReadyCallbacks) {
           try { cb(publicTunnelUrl); } catch (e) {}
         }

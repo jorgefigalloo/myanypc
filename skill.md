@@ -137,3 +137,11 @@ compile-launcher.bat
 - **Multiplataforma Node (`core/platform/clipboard.js`):** Usa PowerShell Base64 (`ANYPC_CLIP_B64`), `pbcopy`/`pbpaste` en macOS y `wl-copy`/`xclip`/`xsel` en Linux.
 - **Cliente Web (`public/app.js`):** Intercepta `Ctrl+V`/`Cmd+V` mediante `#hiddenPasteSink` + evento `paste` y `navigator.clipboard.readText()` -> `clipboard_set` (`paste: true`), pide `clipboard_get` tras `Ctrl+C`/`Ctrl+X` y recibe `clipboard_sync` (con toast `#clipboardSyncToast`). Respeta siempre `AllowClipboard`.
 - **FortiGate HTTP/2 Fallback (`NativeDiscovery.cs`, `core/tunnel-manager.js`):** Ante fallos QUIC o timeout de `16 s`, `cloudflared` reinicia con `--protocol http2` (TCP `7844`), requiriendo solo salida **TCP 443**, **TCP/UDP 7844** (`*.argotunnel.com`) y **TCP 5050 / UDP 5055** en LAN.
+
+
+---
+
+## 12. Linux Multi-Backend, Túneles Auto-Reparables y Actualizador (`v3.8.0`)
+- **`core/platform/linux-agent.js`:** Soporta Wayland y X11 probando en vivo `grim`, `spectacle`, `gnome-screenshot`, `ffmpeg`, `scrot` (sin `-o`), `import`, `xfce4-screenshooter` y `mate-screenshot`; valida bytes JPEG/PNG (`isValidImageBuffer`), nunca fuerza `-video_size` sin resolución verificada y rota de backend ante 3 errores emitiendo `capture_error`.
+- **Self-Healing + Registro (`NativeDiscovery.cs`, `core/tunnel-manager.js`, `api/peer.js`):** Health-check cada ~90 s a `<tunnelUrl>/api/info` (reinicia `cloudflared` tras 2 fallos). `api/peer.js` usa caché `15 s`, no borra `tunnelUrl` válido por `120 s`, limita `ntfy.sh` a 10 min/firma y `app.js` fusiona `recentTunnelUrls` con reintento automático.
+- **Actualizador (`landing/version.json`, `POST /api/settings/update`):** Botón `#btnUpdateAvailable` que auto-actualiza y reinicia en Linux/macOS vía API local o descarga `AnyPC.exe` limpio en Windows (conservando `deviceId` y clave en `config.json`).

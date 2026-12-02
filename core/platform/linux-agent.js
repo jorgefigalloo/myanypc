@@ -13,83 +13,143 @@ function commandExists(cmd) {
   }
 }
 
+function isValidImageBuffer(buf) {
+  if (!buf || buf.length < 256) return false;
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8;
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  return isJpeg || isPng;
+}
+
+function getOrderedBackends(isWaylandSession) {
+  if (isWaylandSession) {
+    return ['grim', 'spectacle', 'gnome-screenshot', 'ffmpeg', 'scrot', 'import', 'xfce4-screenshooter', 'mate-screenshot'];
+  }
+  return ['ffmpeg', 'scrot', 'import', 'gnome-screenshot', 'spectacle', 'xfce4-screenshooter', 'mate-screenshot'];
+}
+
 class LinuxAgent {
   constructor(options = {}) {
     this.onFrameCallback = options.onFrame || (() => {});
+    this.onCaptureErrorCallback = options.onCaptureError || (() => {});
     this.isReady = false;
     this.isCapturing = false;
+    this.isProbing = false;
     this.screenWidth = 1366;
     this.screenHeight = 768;
-    this.display = process.env.DISPLAY || ':0';
+    this.verifiedScreenSize = false;
+    this.isWayland = Boolean(
+      process.env.WAYLAND_DISPLAY ||
+      (process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland'
+    );
+    this.display = this.detectDisplay();
+    this.captureBackends = [];
     this.captureTool = null;
     this.inputTool = null;
+    this.consecutiveErrors = 0;
+    this.lastCaptureError = '';
+    this.lastErrorEmitAt = 0;
     this.tmpCapPath = path.join(os.tmpdir(), `anypc_linux_${process.pid}.jpg`);
+    this.tmpPngPath = path.join(os.tmpdir(), `anypc_linux_${process.pid}.png`);
   }
 
-  emitBinaryFrame(jpegData) {
-    const wsFrame = Buffer.alloc(1 + 8 + jpegData.length);
+  detectDisplay() {
+    if (process.env.DISPLAY) return process.env.DISPLAY;
+    try {
+      if (fs.existsSync('/tmp/.X11-unix/X0')) return ':0';
+      if (fs.existsSync('/tmp/.X11-unix/X1')) return ':1';
+    } catch (e) {}
+    return ':0';
+  }
+
+  emitBinaryFrame(imageData) {
+    const wsFrame = Buffer.alloc(1 + 8 + imageData.length);
     wsFrame.writeUInt8(0x01, 0);
     wsFrame.writeBigInt64LE(BigInt(Date.now()), 1);
-    jpegData.copy(wsFrame, 9);
+    imageData.copy(wsFrame, 9);
     this.onFrameCallback(wsFrame);
   }
 
+  emitCaptureError(msg) {
+    const now = Date.now();
+    if (now - this.lastErrorEmitAt < 4000) return;
+    this.lastErrorEmitAt = now;
+    this.onCaptureErrorCallback(msg);
+  }
+
   detectScreenSize() {
+    const env = { ...process.env, DISPLAY: this.display };
     try {
-      const out = execFileSync('xrandr', ['--current'], { encoding: 'utf8', env: { ...process.env, DISPLAY: this.display } });
-      const m = out.match(/current\s+(\d+)\s*x\s*(\d+)/i);
+      const out = execFileSync('xrandr', ['--current'], { encoding: 'utf8', env, timeout: 2500 });
+      const curMatch = out.match(/current\s+(\d+)\s*x\s*(\d+)/i);
+      if (curMatch) {
+        this.screenWidth = parseInt(curMatch[1], 10) || this.screenWidth;
+        this.screenHeight = parseInt(curMatch[2], 10) || this.screenHeight;
+        this.verifiedScreenSize = true;
+        return;
+      }
+      const modeMatch = out.match(/(\d{3,4})x(\d{3,4})\+/);
+      if (modeMatch) {
+        this.screenWidth = parseInt(modeMatch[1], 10) || this.screenWidth;
+        this.screenHeight = parseInt(modeMatch[2], 10) || this.screenHeight;
+        this.verifiedScreenSize = true;
+        return;
+      }
+    } catch (e) {}
+
+    try {
+      const out = execFileSync('xdpyinfo', [], { encoding: 'utf8', env, timeout: 2500 });
+      const m = out.match(/dimensions:\s+(\d+)x(\d+)/i);
       if (m) {
         this.screenWidth = parseInt(m[1], 10) || this.screenWidth;
         this.screenHeight = parseInt(m[2], 10) || this.screenHeight;
+        this.verifiedScreenSize = true;
+        return;
       }
-    } catch (e) {
+    } catch (e) {}
+
+    if (commandExists('wlr-randr')) {
       try {
-        const out = execFileSync('xdpyinfo', [], { encoding: 'utf8', env: { ...process.env, DISPLAY: this.display } });
-        const m = out.match(/dimensions:\s+(\d+)x(\d+)/i);
+        const out = execFileSync('wlr-randr', [], { encoding: 'utf8', timeout: 2500 });
+        const m = out.match(/(\d{3,4})x(\d{3,4})\s+px.*\(current\)/i) || out.match(/(\d{3,4})x(\d{3,4})/);
         if (m) {
           this.screenWidth = parseInt(m[1], 10) || this.screenWidth;
           this.screenHeight = parseInt(m[2], 10) || this.screenHeight;
+          this.verifiedScreenSize = true;
+          return;
         }
-      } catch (e2) {}
+      } catch (e) {}
     }
+
+    try {
+      if (fs.existsSync('/sys/class/graphics/fb0/virtual_size')) {
+        const raw = fs.readFileSync('/sys/class/graphics/fb0/virtual_size', 'utf8').trim();
+        const m = raw.match(/^(\d+),(\d+)$/);
+        if (m) {
+          this.screenWidth = parseInt(m[1], 10) || this.screenWidth;
+          this.screenHeight = parseInt(m[2], 10) || this.screenHeight;
+          this.verifiedScreenSize = true;
+        }
+      }
+    } catch (e) {}
   }
 
-  start() {
-    this.detectScreenSize();
-
-    if (commandExists('ffmpeg')) this.captureTool = 'ffmpeg';
-    else if (commandExists('scrot')) this.captureTool = 'scrot';
-    else if (commandExists('import')) this.captureTool = 'import';
-    else if (commandExists('grim')) this.captureTool = 'grim';
-
-    if (commandExists('xdotool')) this.inputTool = 'xdotool';
-    else if (commandExists('ydotool')) this.inputTool = 'ydotool';
-
-    if (!this.captureTool) {
-      console.warn('[LinuxAgent] No se encontró ffmpeg, scrot, import ni grim. Instala: sudo apt install scrot xdotool');
+  buildNoBackendMessage() {
+    if (this.isWayland) {
+      return 'Esta PC Linux usa Wayland y no tiene un capturador compatible. Instala "grim" (o "sudo apt install -y scrot ffmpeg xdotool xclip" e inicia sesión en "Ubuntu on Xorg").';
     }
-    if (!this.inputTool) {
-      console.warn('[LinuxAgent] No se encontró xdotool ni ydotool para controlar ratón/teclado remoto.');
-    }
-
-    this.isReady = Boolean(this.captureTool);
-    if (this.isReady) {
-      console.log(`[LinuxAgent] Listo (${this.screenWidth}x${this.screenHeight}) captura=${this.captureTool} entrada=${this.inputTool || 'solo-ver'}`);
-    }
-    return this.isReady;
+    return 'Esta PC Linux no tiene herramienta de captura funcional. Ejecuta en la PC Linux: sudo apt update && sudo apt install -y scrot ffmpeg xdotool xclip';
   }
 
-  requestFrame(quality = 60) {
-    if (!this.isReady || this.isCapturing || !this.captureTool) return;
-    this.isCapturing = true;
+  runCaptureBackend(tool, quality, cb) {
     const env = { ...process.env, DISPLAY: this.display };
+    const qSafe = Math.max(20, Math.min(95, quality || 60));
 
-    if (this.captureTool === 'ffmpeg') {
-      const qVal = Math.max(2, Math.min(31, Math.round(31 - (quality / 100) * 26)));
+    if (tool === 'ffmpeg') {
+      const qVal = Math.max(2, Math.min(31, Math.round(31 - (qSafe / 100) * 26)));
       const args = [
         '-loglevel', 'error', '-y',
         '-f', 'x11grab',
-        '-video_size', `${this.screenWidth}x${this.screenHeight}`,
+        ...(this.verifiedScreenSize ? ['-video_size', `${this.screenWidth}x${this.screenHeight}`] : []),
         '-i', this.display,
         '-vframes', '1',
         '-q:v', String(qVal),
@@ -97,30 +157,144 @@ class LinuxAgent {
         '-vcodec', 'mjpeg',
         'pipe:1'
       ];
-      execFile('ffmpeg', args, { encoding: 'buffer', maxBuffer: 12 * 1024 * 1024, env }, (err, stdout) => {
-        this.isCapturing = false;
-        if (!err && stdout && stdout.length > 100) this.emitBinaryFrame(stdout);
+      execFile('ffmpeg', args, { encoding: 'buffer', maxBuffer: 12 * 1024 * 1024, timeout: 4000, env }, (err, stdout, stderr) => {
+        if (!err && isValidImageBuffer(stdout)) return cb(null, stdout);
+        const msg = stderr ? stderr.toString('utf8').trim() : (err ? err.message : 'Salida inválida');
+        cb(new Error(msg));
       });
       return;
     }
 
-    const doneFileCapture = (err) => {
-      if (err) { this.isCapturing = false; return; }
-      fs.readFile(this.tmpCapPath, (rErr, data) => {
-        this.isCapturing = false;
-        if (!rErr && data && data.length > 100) this.emitBinaryFrame(data);
+    const cleanupAndRun = (bin, args, outFile) => {
+      try { if (fs.existsSync(outFile)) fs.unlinkSync(outFile); } catch (e) {}
+      execFile(bin, args, { timeout: 4500, env }, (err, _stdout, stderr) => {
+        if (err) {
+          const detail = stderr ? stderr.toString('utf8').trim() : err.message;
+          return cb(new Error(detail));
+        }
+        fs.readFile(outFile, (rErr, data) => {
+          if (!rErr && isValidImageBuffer(data)) return cb(null, data);
+          cb(new Error(rErr ? rErr.message : 'Archivo capturado vacío o inválido'));
+        });
       });
     };
 
-    if (this.captureTool === 'scrot') {
-      execFile('scrot', ['-o', '-q', String(Math.max(15, Math.min(95, quality))), this.tmpCapPath], { env }, doneFileCapture);
-    } else if (this.captureTool === 'import') {
-      execFile('import', ['-window', 'root', '-quality', String(quality), this.tmpCapPath], { env }, doneFileCapture);
-    } else if (this.captureTool === 'grim') {
-      execFile('grim', ['-t', 'jpeg', '-q', String(quality), this.tmpCapPath], { env }, doneFileCapture);
+    if (tool === 'scrot') {
+      cleanupAndRun('scrot', ['-q', String(qSafe), this.tmpCapPath], this.tmpCapPath);
+    } else if (tool === 'import') {
+      cleanupAndRun('import', ['-window', 'root', '-quality', String(qSafe), this.tmpCapPath], this.tmpCapPath);
+    } else if (tool === 'grim') {
+      cleanupAndRun('grim', ['-t', 'jpeg', '-q', String(qSafe), this.tmpCapPath], this.tmpCapPath);
+    } else if (tool === 'spectacle') {
+      cleanupAndRun('spectacle', ['-b', '-n', '-o', this.tmpPngPath], this.tmpPngPath);
+    } else if (tool === 'gnome-screenshot') {
+      cleanupAndRun('gnome-screenshot', ['-f', this.tmpPngPath], this.tmpPngPath);
+    } else if (tool === 'xfce4-screenshooter') {
+      cleanupAndRun('xfce4-screenshooter', ['-f', '-s', this.tmpPngPath], this.tmpPngPath);
+    } else if (tool === 'mate-screenshot') {
+      cleanupAndRun('mate-screenshot', ['-f', this.tmpPngPath], this.tmpPngPath);
     } else {
-      this.isCapturing = false;
+      cb(new Error('Backend desconocido: ' + tool));
     }
+  }
+
+  probeWorkingBackend(startIdx = 0) {
+    if (this.isProbing) return;
+    if (!this.captureBackends.length) {
+      this.captureTool = null;
+      this.lastCaptureError = this.buildNoBackendMessage();
+      console.warn('[LinuxAgent]', this.lastCaptureError);
+      return;
+    }
+
+    this.isProbing = true;
+    const tryIdx = (idx) => {
+      if (idx >= this.captureBackends.length) {
+        this.isProbing = false;
+        this.captureTool = null;
+        this.lastCaptureError = this.buildNoBackendMessage();
+        console.warn('[LinuxAgent] Ningún backend pudo capturar pantalla:', this.lastCaptureError);
+        return;
+      }
+
+      const candidate = this.captureBackends[idx];
+      this.runCaptureBackend(candidate, 55, (err) => {
+        if (!err) {
+          this.isProbing = false;
+          this.captureTool = candidate;
+          this.consecutiveErrors = 0;
+          this.lastCaptureError = '';
+          console.log(`[LinuxAgent] Backend verificado: ${candidate} (${this.screenWidth}x${this.screenHeight}, wayland=${this.isWayland}, input=${this.inputTool || 'solo-ver'})`);
+          return;
+        }
+        console.warn(`[LinuxAgent] Backend "${candidate}" falló en prueba (${err.message}); probando siguiente...`);
+        tryIdx(idx + 1);
+      });
+    };
+
+    tryIdx(startIdx);
+  }
+
+  start() {
+    this.detectScreenSize();
+
+    this.captureBackends = getOrderedBackends(this.isWayland).filter(commandExists);
+
+    if (commandExists('xdotool') && !this.isWayland) this.inputTool = 'xdotool';
+    else if (commandExists('ydotool')) this.inputTool = 'ydotool';
+    else if (commandExists('xdotool')) this.inputTool = 'xdotool';
+
+    if (!this.inputTool) {
+      console.warn('[LinuxAgent] No se encontró xdotool ni ydotool para controlar ratón/teclado remoto.');
+    }
+
+    // Set tentative backend synchronously and verify via real probe
+    this.captureTool = this.captureBackends[0] || null;
+    this.isReady = true;
+    if (!this.captureTool) {
+      this.lastCaptureError = this.buildNoBackendMessage();
+      console.warn('[LinuxAgent]', this.lastCaptureError);
+    } else {
+      console.log(`[LinuxAgent] Detectado (${this.screenWidth}x${this.screenHeight}) candidatos=[${this.captureBackends.join(',')}] entrada=${this.inputTool || 'solo-ver'}`);
+      this.probeWorkingBackend(0);
+    }
+    return this.isReady;
+  }
+
+  requestFrame(quality = 60) {
+    if (!this.isReady || this.isCapturing || this.isProbing) return;
+    if (!this.captureTool) {
+      this.emitCaptureError(this.lastCaptureError || this.buildNoBackendMessage());
+      return;
+    }
+
+    this.isCapturing = true;
+    const activeTool = this.captureTool;
+    this.runCaptureBackend(activeTool, quality, (err, data) => {
+      this.isCapturing = false;
+      if (!err && data) {
+        this.consecutiveErrors = 0;
+        this.lastCaptureError = '';
+        this.emitBinaryFrame(data);
+        return;
+      }
+
+      this.consecutiveErrors++;
+      if (this.consecutiveErrors === 1 || this.consecutiveErrors % 5 === 0) {
+        console.warn(`[LinuxAgent] Error capturando con ${activeTool}:`, err ? err.message : 'desconocido');
+      }
+      if (this.consecutiveErrors >= 3) {
+        const curIdx = this.captureBackends.indexOf(activeTool);
+        this.consecutiveErrors = 0;
+        if (curIdx >= 0 && curIdx + 1 < this.captureBackends.length) {
+          this.probeWorkingBackend(curIdx + 1);
+        } else {
+          this.lastCaptureError = this.buildNoBackendMessage();
+          this.emitCaptureError(this.lastCaptureError);
+          this.probeWorkingBackend(0);
+        }
+      }
+    });
   }
 
   sendInput(command) {
@@ -174,6 +348,19 @@ class LinuxAgent {
         else if (sc === 'LOCK') execFile('loginctl', ['lock-session'], { env }, () => {});
         else if (sc === 'TASKMGR') execFile('xdotool', ['key', 'ctrl+shift+Escape'], { env }, () => {});
       }
+      return;
+    }
+
+    if (this.inputTool === 'ydotool') {
+      if (op === 'MOVE' && parts.length >= 3) {
+        execFile('ydotool', ['mousemove', '--absolute', '-x', String(Math.round(Number(parts[1]) || 0)), '-y', String(Math.round(Number(parts[2]) || 0))], () => {});
+      } else if (op === 'MDOWN' || op === 'MUP') {
+        const b = Number(parts[1]) === 2 ? 0xC1 : (Number(parts[1]) === 1 ? 0xC2 : 0xC0);
+        execFile('ydotool', ['click', '0x' + b.toString(16)], () => {});
+      } else if (op === 'TEXT' && parts[1]) {
+        const text = Buffer.from(parts[1], 'base64').toString('utf8');
+        if (text) execFile('ydotool', ['type', text], () => {});
+      }
     }
   }
 
@@ -182,4 +369,6 @@ class LinuxAgent {
   }
 }
 
+LinuxAgent.isValidImageBuffer = isValidImageBuffer;
+LinuxAgent.getOrderedBackends = getOrderedBackends;
 module.exports = LinuxAgent;

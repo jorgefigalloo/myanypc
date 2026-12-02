@@ -319,7 +319,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.6.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.8.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -344,6 +344,71 @@
     }
   }
 
+  function isNewerVersion(remoteVer, localVer) {
+    const parse = (v) => String(v || '0.0.0').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const r = parse(remoteVer);
+    const l = parse(localVer);
+    for (let i = 0; i < Math.max(r.length, l.length); i++) {
+      const rv = r[i] || 0;
+      const lv = l[i] || 0;
+      if (rv > lv) return true;
+      if (rv < lv) return false;
+    }
+    return false;
+  }
+
+  async function checkForAppUpdates(localVersion, platform) {
+    const btnUpd = document.getElementById('btnUpdateAvailable');
+    if (!btnUpd || !localVersion) return;
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+      const res = await fetch(`https://myanypc.vercel.app/version.json?t=${Date.now()}`, {
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (!res.ok) return;
+      const info = await res.json();
+      if (!info || !info.version || !isNewerVersion(info.version, localVersion)) return;
+
+      btnUpd.innerHTML = `<span>⬆️ Actualizar a v${escapeHtml(info.version)}</span>`;
+      btnUpd.classList.remove('hidden');
+      btnUpd.onclick = async () => {
+        const plat = String(platform || '').toLowerCase();
+        if (plat === 'linux' || plat === 'darwin') {
+          btnUpd.disabled = true;
+          btnUpd.innerHTML = '<span>⏳ Actualizando...</span>';
+          try {
+            const uRes = await fetch('/api/settings/update', { method: 'POST' });
+            const uData = await uRes.json().catch(() => ({}));
+            if (uRes.ok && uData.success) {
+              showNoticeModal('Actualizando AnyPC', `Actualizando a v${info.version}. La página se recargará automáticamente en unos segundos...`, '⬆️');
+              setTimeout(() => window.location.reload(), 4500);
+              return;
+            }
+            showNoticeModal('No se pudo actualizar', uData.error || 'Ejecuta el comando de actualización en Terminal.', '⚠️');
+          } catch (_) {
+            showNoticeModal('Error de conexión', 'No se pudo contactar al servidor local para actualizar.', '⚠️');
+          }
+          btnUpd.disabled = false;
+          btnUpd.innerHTML = `<span>⬆️ Actualizar a v${escapeHtml(info.version)}</span>`;
+          return;
+        }
+
+        // Windows Kaspersky-clean 1-click download: running the downloaded exe auto-replaces active server cleanly
+        const exeUrl = (info.downloads && info.downloads.windowsExe) || 'https://myanypc.vercel.app/downloads/AnyPC.exe';
+        const a = document.createElement('a');
+        a.href = exeUrl;
+        a.download = 'AnyPC.exe';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showNoticeModal('Nueva Versión v' + info.version + ' Descargándose', 'Abre el nuevo AnyPC.exe descargado para reemplazar la versión actual automáticamente conservando tu mismo ID y contraseña.', '⬆️');
+      };
+    } catch (_) {}
+  }
+
   async function fetchHostInfo() {
     try {
       const res = await fetch('/api/info');
@@ -353,12 +418,14 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
+        const verStr = hostInfo.version || '3.8.0';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
                         window.location.hostname === '127.0.0.1';
 
         if (isHostMachine) {
-          // You are on the Host PC (DESKTOP-37BDKT7)
+          // You are on the Host PC
+          checkForAppUpdates(verStr, hostInfo.platform);
           initHostMonitor();
           publishSelfToCloudBrowser(hostInfo);
           setInterval(() => { if (hostInfo) publishSelfToCloudBrowser(hostInfo); }, 180000);
@@ -367,13 +434,13 @@
           tbHostName.textContent = hostInfo.deviceName;
           if (globalStatusText) {
             if (hostInfo.publicTunnelUrl) {
-              globalStatusText.textContent = 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)';
+              globalStatusText.textContent = `Listo (v${verStr} • Cloud + Wi-Fi Activo)`;
               globalStatusText.title = hostInfo.publicTunnelUrl;
             } else if (hostInfo.tunnelError) {
-              globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.6.0)';
+              globalStatusText.textContent = `Wi-Fi Activo (Sin túnel Internet • v${verStr})`;
               globalStatusText.title = hostInfo.tunnelError;
             } else {
-              globalStatusText.textContent = 'Conectando Internet... (Wi-Fi Activo • v3.6.0)';
+              globalStatusText.textContent = `Conectando Internet... (Wi-Fi Activo • v${verStr})`;
             }
           }
           if (!hostInfo.publicTunnelUrl) {
@@ -392,12 +459,12 @@
                     hostInfo = latest;
                     publishSelfToCloudBrowser(hostInfo);
                     if (globalStatusText) {
-                      globalStatusText.textContent = 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)';
+                      globalStatusText.textContent = `Listo (v${verStr} • Cloud + Wi-Fi Activo)`;
                       globalStatusText.title = latest.publicTunnelUrl;
                     }
                     clearInterval(tunnelWatch);
                   } else if (latest && latest.tunnelError && globalStatusText) {
-                    globalStatusText.textContent = 'Wi-Fi Activo (Sin túnel Internet • v3.6.0)';
+                    globalStatusText.textContent = `Wi-Fi Activo (Sin túnel Internet • v${verStr})`;
                     globalStatusText.title = latest.tunnelError;
                   }
                 }
@@ -782,21 +849,26 @@
         }
       } catch (e) {}
 
-      // Also check directly from browser to ntfy.sh in case local backend lookup timed out or lacked tunnelUrl
-      const hasTunnelCandidate = candidateUrls.some(u => u.includes('trycloudflare.com'));
-      if (!hasTunnelCandidate) {
-        const cloudPeer = await lookupCloudPeerFromBrowser(inputClean);
-        if (cloudPeer) {
-          if (Array.isArray(cloudPeer.lanIps)) {
-            for (const ip of cloudPeer.lanIps) {
-              const cleanIp = typeof ip === 'string' ? ip : ip.address;
-              if (cleanIp && !String(cleanIp).startsWith('192.168.56.')) {
-                addCandidate(`ws://${cleanIp}:${cloudPeer.port || 5050}`);
-              }
-            }
+      // Always check directly from browser (Vercel + ntfy.sh) and merge freshest tunnel/LAN candidates
+      const cloudPeer = await lookupCloudPeerFromBrowser(inputClean);
+      if (cloudPeer) {
+        if (cloudPeer.tunnelUrl) {
+          const freshWs = cloudPeer.tunnelUrl.replace(/^http/i, 'ws');
+          const idx = candidateUrls.indexOf(freshWs);
+          if (idx !== -1) candidateUrls.splice(idx, 1);
+          candidateUrls.unshift(freshWs);
+        }
+        if (Array.isArray(cloudPeer.recentTunnelUrls)) {
+          for (const rt of cloudPeer.recentTunnelUrls) {
+            if (rt) addCandidate(String(rt).replace(/^http/i, 'ws'));
           }
-          if (cloudPeer.tunnelUrl) {
-            addCandidate(cloudPeer.tunnelUrl.replace(/^http/i, 'ws'));
+        }
+        if (Array.isArray(cloudPeer.lanIps)) {
+          for (const ip of cloudPeer.lanIps) {
+            const cleanIp = typeof ip === 'string' ? ip : ip.address;
+            if (cleanIp && !String(cleanIp).startsWith('192.168.56.')) {
+              addCandidate(`ws://${cleanIp}:${cloudPeer.port || 5050}`);
+            }
           }
         }
       }
@@ -921,9 +993,9 @@
       btnConnect.querySelector('.btn-text').textContent = 'Conectando...';
     }
 
-    function tryConnectCandidate(index) {
+    function tryConnectCandidate(index, isTunnelRetry = false) {
       if (index >= candidateUrls.length) {
-        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC.');
+        showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC y tenga acceso a Internet o misma red Wi-Fi.');
         resetClientButtons();
         waitingModal.classList.add('hidden');
         return;
@@ -937,14 +1009,18 @@
         if (fallbackTriggered || opened) return;
         fallbackTriggered = true;
         try { if (wsAttempt) wsAttempt.close(); } catch (e) {}
-        tryConnectCandidate(index + 1);
+        if (!isTunnelRetry && currentUrl.includes('trycloudflare.com') && index === candidateUrls.length - 1) {
+          setTimeout(() => tryConnectCandidate(index, true), 1200);
+          return;
+        }
+        tryConnectCandidate(index + 1, false);
       };
 
       let wsAttempt = null;
       const isLanCandidate = !currentUrl.includes('trycloudflare.com');
-      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 1200 : 6500;
+      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 1500 : 7500;
       const connectTimeout = setTimeout(() => {
-        if (!opened && index + 1 < candidateUrls.length) {
+        if (!opened) {
           tryNext();
         }
       }, timeoutMs);
@@ -968,21 +1044,15 @@
 
         wsAttempt.onerror = (err) => {
           clearTimeout(connectTimeout);
-          if (!opened && index + 1 < candidateUrls.length) {
+          if (!opened) {
             tryNext();
             return;
-          }
-          if (!opened) {
-            console.error('Client WS Error:', err);
-            showAuthError('No se pudo establecer conexión con el equipo de destino. Verifica que AnyPC esté abierto en esa otra PC.');
-            resetClientButtons();
-            waitingModal.classList.add('hidden');
           }
         };
 
         wsAttempt.onclose = () => {
           clearTimeout(connectTimeout);
-          if (!opened && !fallbackTriggered && index + 1 < candidateUrls.length) {
+          if (!opened && !fallbackTriggered) {
             tryNext();
             return;
           }
@@ -1284,6 +1354,9 @@
           showNoticeModal('Transferencia Bloqueada', msg.error || 'El anfitrión ha desactivado la transferencia de archivos.', '🛡️');
         } else if (msg.type === 'clipboard_sync') {
           handleRemoteClipboardSync(typeof msg.text === 'string' ? msg.text : '');
+        } else if (msg.type === 'capture_error') {
+          const loadP = loadingOverlay ? loadingOverlay.querySelector('p') : null;
+          if (loadP && msg.error) loadP.textContent = '⚠️ ' + msg.error;
         } else if (msg.type === 'pong') {
           const now = performance.now();
           const latency = Math.max(1, Math.round(now - (msg.clientTime || msg.time || now)));
@@ -1386,6 +1459,8 @@
     if (pingInterval) clearInterval(pingInterval);
     pingInterval = null;
     loadingOverlay.classList.remove('hidden');
+    const loadP = loadingOverlay ? loadingOverlay.querySelector('p') : null;
+    if (loadP) loadP.textContent = 'Conectando al flujo AnyPC...';
     const privOverlay = document.getElementById('privacyPauseOverlay');
     if (privOverlay) privOverlay.classList.add('hidden');
     const cDrawer = document.getElementById('clientChatDrawer');
@@ -1566,8 +1641,9 @@
     const buf = latestFrameBuffer;
     latestFrameBuffer = null;
 
-    const jpegBytes = new Uint8Array(buf, 9);
-    const blob = new Blob([jpegBytes], { type: 'image/jpeg' });
+    const imgBytes = new Uint8Array(buf, 9);
+    const isPng = imgBytes.length >= 4 && imgBytes[0] === 0x89 && imgBytes[1] === 0x50;
+    const blob = new Blob([imgBytes], { type: isPng ? 'image/png' : 'image/jpeg' });
 
     if (typeof window.createImageBitmap === 'function') {
       createImageBitmap(blob).then((bitmap) => {

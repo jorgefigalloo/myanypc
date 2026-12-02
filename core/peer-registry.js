@@ -118,7 +118,7 @@ function lookupPeerAsync(id) {
     if (!clean) return resolve(null);
 
     const cached = lookupPeer(clean);
-    if (cached && cached.tunnelUrl && (Date.now() - cached.lastSeen < 45000)) {
+    if (cached && cached.tunnelUrl && (Date.now() - cached.lastSeen < 15000)) {
       return resolve(cached);
     }
 
@@ -137,6 +137,7 @@ function lookupPeerAsync(id) {
                 id: vData.peer.id,
                 name: vData.peer.name || 'PC Remota',
                 tunnelUrl: vData.peer.tunnelUrl || '',
+                recentTunnelUrls: Array.isArray(vData.peer.recentTunnelUrls) ? vData.peer.recentTunnelUrls : [],
                 localUrl: vData.peer.localUrl || '',
                 lanIps: vData.peer.lanIps || [],
                 port: vData.peer.port || 5050,
@@ -173,15 +174,21 @@ function lookupPeerAsync(id) {
             const lines = body.trim().split('\n').filter(Boolean);
             let newestPeer = null;
             let newestWithTunnel = null;
+            const distinctTunnels = [];
 
-            for (const line of lines) {
+            for (let i = lines.length - 1; i >= 0; i--) {
               try {
-                const evt = JSON.parse(line);
+                const evt = JSON.parse(lines[i]);
                 if (evt.event === 'message' && evt.message) {
                   const parsed = JSON.parse(evt.message);
                   if (parsed && parsed.id) {
-                    newestPeer = parsed;
-                    if (parsed.tunnelUrl) newestWithTunnel = parsed;
+                    if (!newestPeer) newestPeer = parsed;
+                    if (parsed.tunnelUrl) {
+                      if (!newestWithTunnel) newestWithTunnel = parsed;
+                      if (!distinctTunnels.includes(parsed.tunnelUrl)) {
+                        distinctTunnels.push(parsed.tunnelUrl);
+                      }
+                    }
                   }
                 }
               } catch (e) {}
@@ -194,6 +201,7 @@ function lookupPeerAsync(id) {
                 id: chosen.id,
                 name: chosen.name || (vercelPeer ? vercelPeer.name : 'PC Remota'),
                 tunnelUrl: chosen.tunnelUrl || (newestWithTunnel ? newestWithTunnel.tunnelUrl : ''),
+                recentTunnelUrls: distinctTunnels.slice(0, 2),
                 localUrl: chosen.localUrl || (lanSource ? lanSource.localUrl : ''),
                 lanIps: (chosen.lanIps && chosen.lanIps.length > 0) ? chosen.lanIps : (lanSource && lanSource.lanIps ? lanSource.lanIps : []),
                 port: chosen.port || 5050,

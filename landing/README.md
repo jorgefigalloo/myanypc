@@ -59,9 +59,9 @@ git push -u origin main
 
 ## 🔒 Verificación de Integridad
 
-- **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.7.0)
-- **Tamaño:** 200 KB
-- **Hash SHA-256:** `17FB47BF25935B4409426FE0FD50FA4702F4A3ACA8400DA229F19B6A5BD2CE09`
-- **Ejecutable Directo:** `downloads/AnyPC.exe` (`432 KB`, SHA-256: `C9E15C3B826B71B968DE6F30600AF953A8777068FD072225E955BEAE7B3E927B`)
-- **Servicio Windows Pre-Login:** `downloads/AnyPC-Servicio-Windows.zip` (`409 KB`, SHA-256: `00B6FE44BB89CCF8DCAFC4FC655F5A2241FCEF9ECC280456847CC98B60B80E5D`)
-- **App Android APK:** `downloads/AnyPC.apk` (`897 KB`, SHA-256: `12248FEF6B7CDA2D85F8238E2C8E9D4670AD1B6DBD9C9ABBAA6F6985B28AEEE5`)
+- **Archivo:** `downloads/anypc-laptop.zip` (Contiene únicamente `AnyPC.exe` standalone v3.8.0)
+- **Tamaño:** 201 KB
+- **Hash SHA-256:** `BA19F338DE8938C1DC856D9ACCEB471031A0EC6BB219467B903B4AE8F87C26E1`
+- **Ejecutable Directo:** `downloads/AnyPC.exe` (`436 KB`, SHA-256: `E5FF0FF1E12AEFC6AA574A864E1192E546D9827E63FF4BF3A2BDDBB262E67B45`)
+- **Servicio Windows Pre-Login:** `downloads/AnyPC-Servicio-Windows.zip` (`411 KB`, SHA-256: `42A96910E726EDD03AB96B3B3AB415488D6F748322185B958FEA9E22972A663D`)
+- **App Android APK:** `downloads/AnyPC.apk` (`897 KB`, SHA-256: `E8A44DAA4CAD3DB8D8738930524A65BF413C096A342D933793CFF6EFFDC72992`)

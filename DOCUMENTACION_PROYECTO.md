@@ -366,3 +366,19 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - **Reglas en Red Local Interna (LAN / VLANs corporativas):**
      - **TCP `5050`** (respaldo `5051–5065`): streaming HTTP/WebSocket local (`0–2 ms`).
      - **UDP `5055`** (opcional en la misma subred): autodescubrimiento Wi-Fi / LAN.
+
+
+---
+
+### R. Captura Linux Multi-Backend, Túneles Auto-Reparables y Actualizador Integrado (v3.8.0)
+1. **Solución de Pantalla Negra / Carga Infinita en Linux (`core/platform/linux-agent.js`, `server.js`, `public/app.js`):**
+   - **Diagnóstico:** En distribuciones Linux modernas, `xrandr` podía no devolver la línea estándar y `ffmpeg -f x11grab -video_size 1366x768` fallaba si la pantalla era más pequeña o si corría en **Wayland**, dejando `isCapturing` o sin emisión de frames mientras el chat WebSocket sí funcionaba.
+   - **Solución:** `LinuxAgent` detecta Wayland vs X11, valida resolución real (`xrandr`, `xdpyinfo`, `wlr-randr`, `fb0`) sin forzar `-video_size` si no está verificada, prueba en vivo los backends instalados (`grim`, `spectacle`, `gnome-screenshot`, `ffmpeg`, `scrot`, `import`, `xfce4-screenshooter`, `mate-screenshot`) verificando encabezados reales JPEG (`FF D8`) / PNG (`89 50 4E 47`), rota automáticamente ante 3 fallos seguidos y emite `{ type: 'capture_error' }` legible si falta herramienta de captura. En `public/app.js`, `pumpNextFrame()` soporta tanto `image/png` como `image/jpeg`.
+2. **Conexión Confiable Linux <-> Windows (`api/peer.js`, `core/peer-registry.js`, `NativeDiscovery.cs`, `core/tunnel-manager.js`, `public/app.js`):**
+   - **Auto-reparación de túneles:** `CheckPublicTunnelHealth()` (`NativeDiscovery.cs` / `NativeHttpServer.cs`) y el watchdog paralelo en `core/tunnel-manager.js` prueban `GET <publicTunnelUrl>/api/info` periódicamente; tras 2 fallos seguidos reinician `cloudflared` y republish automático.
+   - **Directorio cloud endurecido (`api/peer.js` + `landing/api/peer.js`):** Caché en memoria acortado a `15 s`, protección contra sobrescritura de `tunnelUrl` con cadena vacía dentro de `120 s`, throttling de reenvío a `ntfy.sh` cada `10 min` por firma (evitando saturar límites diarios), devolución de `recentTunnelUrls` y fusión completa + 1 reintento automático en `resolveTargetUrl()` / `tryConnectCandidate()`.
+3. **Actualizador Integrado en 1 Clic (`landing/version.json`, `POST /api/settings/update`, `public/app.js`):**
+   - Al abrir el panel local, `checkForAppUpdates()` consulta `https://myanypc.vercel.app/version.json`. Si existe una versión más nueva, muestra `#btnUpdateAvailable` (`⬆️ Actualizar a vX.Y.Z`):
+     - **Linux / macOS:** Ejecuta `POST /api/settings/update` (`git pull`/`tar.gz` + `npm install` + reinicio automático en caliente del servidor y recarga del navegador).
+     - **Windows:** Descarga el nuevo `AnyPC.exe` (sin auto-parcheo invasivo para mantener 100% limpio a Kaspersky); al abrirlo reemplaza la instancia activa conservando ID y contraseña.
+     - **Web / Móvil (`myanypc.vercel.app/app`):** Se actualiza instantáneamente sin descargar nada.

@@ -540,6 +540,44 @@ namespace AnyPCApp
 
         static volatile bool forceTunnelHttp2 = false;
         static DateTime tunnelStartUtc = DateTime.MinValue;
+        static int consecutiveTunnelFailures = 0;
+
+        static void CheckPublicTunnelHealth()
+        {
+            if (isStopping || string.IsNullOrEmpty(publicTunnelUrl)) return;
+            Process p = activeCloudflared;
+            try
+            {
+                if (p == null || p.HasExited) return;
+                ConfigureHttpDefaults();
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(publicTunnelUrl.TrimEnd('/') + "/api/info");
+                req.Method = "GET";
+                req.Timeout = 6000;
+                req.ReadWriteTimeout = 6000;
+                using (WebResponse resp = req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string body = sr.ReadToEnd();
+                    if (body.Contains("\"deviceId\""))
+                    {
+                        consecutiveTunnelFailures = 0;
+                        return;
+                    }
+                }
+            }
+            catch { }
+
+            consecutiveTunnelFailures++;
+            if (consecutiveTunnelFailures >= 2)
+            {
+                LogDiagnostic("Tunnel", "Túnel público no responde (" + publicTunnelUrl + "); reiniciando cloudflared...");
+                consecutiveTunnelFailures = 0;
+                publicTunnelUrl = "";
+                try { if (p != null && !p.HasExited) p.Kill(); } catch { }
+                if (activeCloudflared == p) activeCloudflared = null;
+                StartCloudflaredTunnel();
+            }
+        }
 
         static void FallbackTunnelToHttp2(Process targetProc, string reason)
         {

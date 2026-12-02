@@ -3,6 +3,10 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { WebSocketServer } = require('ws');
+const { execSync, spawn } = require('child_process');
+const APP_VERSION = (() => {
+  try { return require('./package.json').version || '3.8.0'; } catch (e) { return '3.8.0'; }
+})();
 
 // -------------------------------------------------------------
 // Core Modules
@@ -51,6 +55,16 @@ const agent = new AgentManager({
   onFrame: (wsFrame) => {
     broadcastFrame(wsFrame);
     isCapturing = false;
+  },
+  onCaptureError: (errMsg) => {
+    isCapturing = false;
+    if (typeof wss === 'undefined' || !wss.clients) return;
+    const payload = JSON.stringify({ type: 'capture_error', error: errMsg });
+    for (const client of wss.clients) {
+      if (client.readyState === 1 && client.isAuthenticated && !client.isHostMonitor) {
+        client.send(payload);
+      }
+    }
   }
 });
 agent.start();
@@ -158,7 +172,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
-        version: '3.6.0',
+        version: APP_VERSION,
         deviceId: config.deviceId,
         deviceName: config.deviceName,
         platform: os.platform(),
@@ -171,6 +185,8 @@ const server = http.createServer((req, res) => {
         autostart: autostart.isAutostartEnabled(),
         publicTunnelUrl: configModule.getPublicTunnelUrl(),
         tunnelError: tunnelManager.getTunnelError() || null,
+        captureTool: agent.captureTool || null,
+        captureError: agent.lastCaptureError || null,
         lanIps: getLocalIps(),
         port: PORT
       })
@@ -320,6 +336,46 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Self-update for Linux / macOS installations (called only from local host UI)
+  if (urlPath === '/api/settings/update' && req.method === 'POST') {
+    if (process.platform === 'win32') {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'En Windows descarga directamente el nuevo AnyPC.exe.' }));
+      return;
+    }
+    try {
+      const hasGit = fs.existsSync(path.join(__dirname, '.git'));
+      if (hasGit) {
+        try {
+          execSync('git fetch --all --prune && git reset --hard origin/main', { cwd: __dirname, timeout: 25000, stdio: 'pipe' });
+        } catch (gitErr) {
+          execSync('git pull --ff-only', { cwd: __dirname, timeout: 25000, stdio: 'pipe' });
+        }
+      } else {
+        execSync('curl -fsSL https://github.com/jorgefigalloo/myanypc/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1', { cwd: __dirname, timeout: 30000, stdio: 'pipe' });
+      }
+      execSync('npm install --omit=dev --no-audit --no-fund', { cwd: __dirname, timeout: 30000, stdio: 'pipe' });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, restarting: true, message: 'Actualización aplicada. Reiniciando AnyPC...' }));
+
+      setTimeout(() => {
+        try {
+          const child = spawn(process.execPath, [path.join(__dirname, 'server.js')], {
+            cwd: __dirname,
+            detached: true,
+            stdio: 'ignore'
+          });
+          child.unref();
+        } catch (e) {}
+        process.exit(0);
+      }, 650);
+    } catch (updErr) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'No se pudo actualizar automáticamente: ' + updErr.message }));
+    }
+    return;
+  }
+
   // API LAN Peers
   if (urlPath === '/api/lan_peers' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -362,6 +418,13 @@ const server = http.createServer((req, res) => {
         if (peer.tunnelUrl) {
           const cleanTunnel = peer.tunnelUrl.replace(/^http/i, 'ws');
           if (!candidateUrls.includes(cleanTunnel)) candidateUrls.push(cleanTunnel);
+        }
+        if (Array.isArray(peer.recentTunnelUrls)) {
+          for (const rt of peer.recentTunnelUrls) {
+            if (!rt) continue;
+            const cleanRt = String(rt).replace(/^http/i, 'ws');
+            if (!candidateUrls.includes(cleanRt)) candidateUrls.push(cleanRt);
+          }
         }
       }
 

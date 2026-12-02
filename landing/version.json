@@ -1,0 +1,13 @@
+{
+  "version": "3.8.0",
+  "releasedAt": "2026-12-02",
+  "notes": "Soporte de captura multi-backend en Linux (X11/Wayland), túneles auto-reparables y actualizador integrado en 1 clic.",
+  "downloads": {
+    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=3.8.0",
+    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=3.8.0",
+    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.8.0",
+    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.8.0",
+    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=3.8.0",
+    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=3.8.0"
+  }
+}

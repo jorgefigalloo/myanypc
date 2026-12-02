@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.6.0 — Instalador para macOS"
+echo "  AnyPC Enterprise v3.8.0 — Instalador para macOS"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -51,7 +51,13 @@ echo ""
 echo "[OK] Instalación lista. Recuerda conceder permisos a Terminal / Node en:"
 echo "     Ajustes del Sistema -> Privacidad y Seguridad -> Grabación de Pantalla y Accesibilidad"
 echo ""
+if command -v curl >/dev/null 2>&1; then
+  curl -s -X POST -H "x-anypc-control: local-upgrade" http://127.0.0.1:5050/api/settings/shutdown >/dev/null 2>&1 || true
+fi
+pkill -f "$INSTALL_DIR/server.js" >/dev/null 2>&1 || true
+sleep 1
+
 echo "[AnyPC] Iniciando servidor en segundo plano..."
 nohup node "$INSTALL_DIR/server.js" > "$HOME/Library/Application Support/AnyPC/anypc.log" 2>&1 &
 sleep 2
-open "http://127.0.0.1:5050/index.html?v=3.6.0" || true
+open "http://127.0.0.1:5050/index.html?v=3.8.0" || true

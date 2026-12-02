@@ -130,6 +130,10 @@ namespace AnyPCApp
                         }
                     }
                     catch { }
+                    if (tick % 3 == 0)
+                    {
+                        try { CheckPublicTunnelHealth(); } catch { }
+                    }
                     PublishToCloud(tick % 40 == 0);
                 }
             }) { IsBackground = true };
