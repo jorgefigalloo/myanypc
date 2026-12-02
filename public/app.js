@@ -75,6 +75,21 @@
   const hudFps = document.getElementById('hudFps');
   const hudBitrate = document.getElementById('hudBitrate');
   const btnSwitchDevice = document.getElementById('btnSwitchDevice');
+  const btnNewConnection = document.getElementById('btnNewConnection');
+  const newConnectionModal = document.getElementById('newConnectionModal');
+  const btnCloseNewConnModal = document.getElementById('btnCloseNewConnModal');
+  const btnCancelNewConn = document.getElementById('btnCancelNewConn');
+  const btnNewConnSwitch = document.getElementById('btnNewConnSwitch');
+  const btnNewConnWindow = document.getElementById('btnNewConnWindow');
+  const newConnTargetInput = document.getElementById('newConnTargetInput');
+  const newConnQuickList = document.getElementById('newConnQuickList');
+  const renameDeviceModal = document.getElementById('renameDeviceModal');
+  const btnCloseRenameModal = document.getElementById('btnCloseRenameModal');
+  const renameDeviceSubtitle = document.getElementById('renameDeviceSubtitle');
+  const renameDeviceInput = document.getElementById('renameDeviceInput');
+  const btnClearDeviceAlias = document.getElementById('btnClearDeviceAlias');
+  const btnCancelRename = document.getElementById('btnCancelRename');
+  const btnSaveRename = document.getElementById('btnSaveRename');
   const btnTextModal = document.getElementById('btnTextModal');
   const btnSpecialKeys = document.getElementById('btnSpecialKeys');
   const specialKeysMenu = document.getElementById('specialKeysMenu');
@@ -322,7 +337,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.9.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v3.10.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -421,7 +436,7 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '3.9.0';
+        const verStr = hostInfo.version || '3.10.0';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
                         window.location.hostname === '127.0.0.1';
@@ -546,7 +561,21 @@
     }
   }
 
-  fetchHostInfo();
+  fetchHostInfo().finally(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const autoConnectId = (params.get('connect') || '').trim();
+      if (autoConnectId && remoteTargetInput && btnConnect) {
+        params.delete('connect');
+        const cleanQuery = params.toString();
+        const nextUrl = window.location.pathname + (cleanQuery ? '?' + cleanQuery : '') + window.location.hash;
+        try { window.history.replaceState({}, '', nextUrl); } catch (_) {}
+        remoteTargetInput.value = autoConnectId;
+        syncSavedPwdUI();
+        setTimeout(() => { btnConnect.click(); }, 300);
+      }
+    } catch (_) {}
+  });
 
   // Copy ID
   btnCopyId.addEventListener('click', () => {
@@ -1396,7 +1425,15 @@
     authPortal.classList.add('hidden');
     remoteWorkspace.classList.remove('hidden');
 
-    tbHostName.textContent = msg.deviceName || 'PC Remota';
+    let displayTitle = msg.deviceName || 'PC Remota';
+    if (msg.deviceId) {
+      const existingList = typeof getRecentSessions === 'function' ? getRecentSessions() : [];
+      const savedEntry = existingList.find(x => normalizeAnyPcId(x.id) === normalizeAnyPcId(msg.deviceId));
+      if (savedEntry && savedEntry.alias && savedEntry.alias.trim()) {
+        displayTitle = `${savedEntry.alias.trim()} (${displayTitle})`;
+      }
+    }
+    tbHostName.textContent = displayTitle;
     tbProfileBadge.textContent = activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL';
     tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : '#06b6d4';
 
@@ -1477,6 +1514,7 @@
     const cDrawer = document.getElementById('clientChatDrawer');
     if (cDrawer) cDrawer.classList.add('hidden');
     if (textModal) textModal.classList.add('hidden');
+    if (newConnectionModal) newConnectionModal.classList.add('hidden');
     closeToolbarDropdowns();
     resetToolbarPosition();
     if (mobileTouchCtrl && typeof mobileTouchCtrl.resetView === 'function') mobileTouchCtrl.resetView();
@@ -3317,6 +3355,160 @@
     });
   }
 
+  function getDisplayName(item) {
+    if (!item) return 'PC Remota';
+    if (item.alias && item.alias.trim()) return item.alias.trim();
+    return item.name || 'PC Remota';
+  }
+
+  let renameTargetDeviceId = '';
+
+  function openRenameDeviceModal(item) {
+    if (!renameDeviceModal || !item) return;
+    renameTargetDeviceId = item.id || '';
+    if (renameDeviceSubtitle) {
+      renameDeviceSubtitle.textContent = `${item.id}${item.name ? ' • Nombre real: ' + item.name : ''}`;
+    }
+    if (renameDeviceInput) {
+      renameDeviceInput.value = item.alias || '';
+      renameDeviceModal.classList.remove('hidden');
+      setTimeout(() => { renameDeviceInput.focus(); renameDeviceInput.select(); }, 50);
+    } else {
+      renameDeviceModal.classList.remove('hidden');
+    }
+  }
+
+  function closeRenameDeviceModal() {
+    if (renameDeviceModal) renameDeviceModal.classList.add('hidden');
+    renameTargetDeviceId = '';
+  }
+
+  function applyDeviceAlias(newAlias) {
+    if (!renameTargetDeviceId) return;
+    const cleanTarget = normalizeAnyPcId(renameTargetDeviceId);
+    const full = getRecentSessions();
+    const target = full.find(x => normalizeAnyPcId(x.id) === cleanTarget);
+    if (target) {
+      const trimmed = String(newAlias || '').trim().slice(0, 40);
+      if (trimmed) target.alias = trimmed;
+      else delete target.alias;
+      saveRecentSessions(full);
+    }
+    closeRenameDeviceModal();
+  }
+
+  if (btnSaveRename) btnSaveRename.addEventListener('click', () => applyDeviceAlias(renameDeviceInput ? renameDeviceInput.value : ''));
+  if (btnClearDeviceAlias) btnClearDeviceAlias.addEventListener('click', () => applyDeviceAlias(''));
+  if (btnCancelRename) btnCancelRename.addEventListener('click', closeRenameDeviceModal);
+  if (btnCloseRenameModal) btnCloseRenameModal.addEventListener('click', closeRenameDeviceModal);
+  if (renameDeviceModal) {
+    renameDeviceModal.addEventListener('click', (e) => {
+      if (e.target === renameDeviceModal) closeRenameDeviceModal();
+    });
+  }
+  if (renameDeviceInput) {
+    renameDeviceInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyDeviceAlias(renameDeviceInput.value);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRenameDeviceModal();
+      }
+    });
+  }
+
+  function openNewConnectionModal() {
+    if (!newConnectionModal) return;
+    closeToolbarDropdowns();
+    if (newConnTargetInput) newConnTargetInput.value = '';
+    if (newConnQuickList) {
+      newConnQuickList.innerHTML = '';
+      const all = getRecentSessions().filter(item => {
+        const myIdClean = hostInfo && hostInfo.deviceId ? normalizeAnyPcId(hostInfo.deviceId) : '';
+        const cid = normalizeAnyPcId(item.id);
+        return cid && cid !== myIdClean;
+      });
+      all.sort((a, b) => (b.isFavorite ? 1 : 0) - (a.isFavorite ? 1 : 0));
+      if (all.length === 0) {
+        newConnQuickList.innerHTML = '<div style="font-size:0.8rem; color:#94a3b8; padding:6px 2px;">Sin favoritos ni recientes guardados aún.</div>';
+      } else {
+        all.slice(0, 8).forEach(item => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'btn-secondary';
+          row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; width:100%; padding:8px 10px; font-size:0.84rem; text-align:left;';
+          const star = item.isFavorite ? '★ ' : '';
+          row.innerHTML = `<span>${star}${escapeHtml(getDisplayName(item))}</span><code style="font-size:0.78rem; color:#93c5fd;">${escapeHtml(item.id)}</code>`;
+          row.addEventListener('click', () => {
+            if (newConnTargetInput) newConnTargetInput.value = item.id;
+          });
+          row.addEventListener('dblclick', () => {
+            if (newConnTargetInput) newConnTargetInput.value = item.id;
+            if (btnNewConnWindow) btnNewConnWindow.click();
+          });
+          newConnQuickList.appendChild(row);
+        });
+      }
+    }
+    newConnectionModal.classList.remove('hidden');
+    if (newConnTargetInput) setTimeout(() => newConnTargetInput.focus(), 50);
+  }
+
+  function closeNewConnectionModal() {
+    if (newConnectionModal) newConnectionModal.classList.add('hidden');
+    if (remoteCanvas && isConnected) {
+      try { remoteCanvas.focus(); } catch (_) {}
+    }
+  }
+
+  if (btnNewConnection) btnNewConnection.addEventListener('click', openNewConnectionModal);
+  if (btnCancelNewConn) btnCancelNewConn.addEventListener('click', closeNewConnectionModal);
+  if (btnCloseNewConnModal) btnCloseNewConnModal.addEventListener('click', closeNewConnectionModal);
+  if (newConnectionModal) {
+    newConnectionModal.addEventListener('click', (e) => {
+      if (e.target === newConnectionModal) closeNewConnectionModal();
+    });
+  }
+  if (newConnTargetInput) {
+    newConnTargetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (btnNewConnWindow) btnNewConnWindow.click();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeNewConnectionModal();
+      }
+    });
+  }
+  if (btnNewConnWindow) {
+    btnNewConnWindow.addEventListener('click', () => {
+      const target = newConnTargetInput ? newConnTargetInput.value.trim() : '';
+      if (!target) {
+        if (newConnTargetInput) newConnTargetInput.focus();
+        return;
+      }
+      const sep = window.location.pathname || '/';
+      const launchUrl = `${window.location.origin}${sep}?connect=${encodeURIComponent(target)}`;
+      window.open(launchUrl, '_blank', 'width=1220,height=800');
+      closeNewConnectionModal();
+    });
+  }
+  if (btnNewConnSwitch) {
+    btnNewConnSwitch.addEventListener('click', () => {
+      const target = newConnTargetInput ? newConnTargetInput.value.trim() : '';
+      if (!target) {
+        if (newConnTargetInput) newConnTargetInput.focus();
+        return;
+      }
+      closeNewConnectionModal();
+      disconnectClientSession();
+      if (remoteTargetInput) remoteTargetInput.value = target;
+      syncSavedPwdUI();
+      setTimeout(() => { if (btnConnect) btnConnect.click(); }, 150);
+    });
+  }
+
   function addRecentSession(dev) {
     if (!dev || !dev.id) return;
     const list = getRecentSessions();
@@ -3333,6 +3525,7 @@
       list.unshift({
         id: dev.id,
         name: dev.name || 'PC Remota',
+        alias: dev.alias || '',
         url: dev.url || '',
         isOnline: dev.isOnline !== undefined ? dev.isOnline : true,
         isLan: Boolean(dev.isLan),
@@ -3417,7 +3610,11 @@
     list.forEach(item => {
       const card = document.createElement('div');
       card.className = 'recent-card';
-      card.title = `Clic para seleccionar ${item.name} (${item.id}) — Doble clic para Conectar`;
+      const label = getDisplayName(item);
+      const origHint = (item.alias && item.alias.trim() && item.name && item.alias.trim() !== item.name)
+        ? ` <small style="opacity:0.65;">(${escapeHtml(item.name)})</small>`
+        : '';
+      card.title = `Clic para seleccionar ${label} (${item.id}) — Doble clic para Conectar`;
 
       card.innerHTML = `
         <div class="rc-screen-mockup">
@@ -3437,9 +3634,12 @@
             </svg>
             <span>${escapeHtml(item.id)}</span>
           </div>
-          <button type="button" class="rc-delete-btn" title="Eliminar este equipo de la lista" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:6px; padding:2px 7px; font-size:0.78rem; cursor:pointer; line-height:1.2;">✕</button>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <button type="button" class="rc-edit-btn" title="Cambiar nombre o poner sobrenombre" style="background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.3); color:#60a5fa; border-radius:6px; padding:2px 6px; font-size:0.74rem; cursor:pointer; line-height:1.2;">✏️</button>
+            <button type="button" class="rc-delete-btn" title="Eliminar este equipo de la lista" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:6px; padding:2px 7px; font-size:0.78rem; cursor:pointer; line-height:1.2;">✕</button>
+          </div>
         </div>
-        <div class="rc-card-name">${escapeHtml(item.name)}${item.isLan ? ' <small style="color:#22c55e;">(Wi-Fi)</small>' : ''}</div>
+        <div class="rc-card-name">${escapeHtml(label)}${origHint}${item.isLan ? ' <small style="color:#22c55e;">(Wi-Fi)</small>' : ''}</div>
       `;
 
       const starBtn = card.querySelector('.rc-star-icon');
@@ -3452,6 +3652,14 @@
             target.isFavorite = !target.isFavorite;
             saveRecentSessions(full);
           }
+        });
+      }
+
+      const editBtn = card.querySelector('.rc-edit-btn');
+      if (editBtn) {
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openRenameDeviceModal(item);
         });
       }
 
@@ -3508,7 +3716,7 @@
       chip.type = 'button';
       chip.className = 'btn-suggestion-chip';
       chip.style.cssText = 'background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.3); color: #60a5fa; border-radius: 999px; padding: 2px 10px; font-size: 0.78rem; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;';
-      chip.innerHTML = `💻 ${escapeHtml(item.name || 'Laptop')} <span style="font-family:monospace; color:#93c5fd;">(${escapeHtml(item.id)})</span>`;
+      chip.innerHTML = `💻 ${escapeHtml(getDisplayName(item))} <span style="font-family:monospace; color:#93c5fd;">(${escapeHtml(item.id)})</span>`;
       chip.addEventListener('click', () => {
         if (remoteTargetInput) {
           remoteTargetInput.value = item.id;

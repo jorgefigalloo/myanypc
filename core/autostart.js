@@ -1,4 +1,4 @@
-const { execSync } = require('child_process');
+﻿const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -99,18 +99,70 @@ X-GNOME-Autostart-enabled=true\n`;
 function installAnyPC() {
   try {
     if (process.platform === 'darwin') {
-      const cmdPath = path.join(os.homedir(), 'Desktop', 'AnyPC Enterprise.command');
-      const script = `#!/usr/bin/env bash\ncd "${path.dirname(SERVER_PATH)}"\n"${process.execPath}" "${SERVER_PATH}" &\nsleep 1\nopen "http://127.0.0.1:5050/index.html?v=3.5.0"\n`;
+      const appDir = path.dirname(SERVER_PATH);
+      const appBundle = path.join(os.homedir(), 'Applications', 'AnyPC Enterprise.app');
+      const macOsDir = path.join(appBundle, 'Contents', 'MacOS');
+      const url = 'http://127.0.0.1:5050/index.html?v=3.10.0';
       try {
-        fs.writeFileSync(cmdPath, script, 'utf8');
-        fs.chmodSync(cmdPath, 0o755);
+        fs.mkdirSync(macOsDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(appBundle, 'Contents', 'Info.plist'),
+          `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>AnyPC Enterprise</string>
+  <key>CFBundleDisplayName</key><string>AnyPC Enterprise</string>
+  <key>CFBundleIdentifier</key><string>com.anypc.enterprise</string>
+  <key>CFBundleVersion</key><string>3.10.0</string>
+  <key>CFBundleShortVersionString</key><string>3.10.0</string>
+  <key>CFBundleExecutable</key><string>AnyPC</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSUIElement</key><false/>
+</dict>
+</plist>\n`,
+          'utf8'
+        );
+        const macRunner = `#!/usr/bin/env bash
+APP_DIR="${appDir}"
+NODE_BIN="${process.execPath}"
+APP_URL="${url}"
+LOG_DIR="$HOME/Library/Application Support/AnyPC"
+PROFILE_DIR="$LOG_DIR/app-profile"
+mkdir -p "$LOG_DIR" "$PROFILE_DIR"
+
+if ! curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
+  nohup "$NODE_BIN" "$APP_DIR/server.js" > "$LOG_DIR/anypc.log" 2>&1 &
+  for i in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+fi
+
+if [ -d "/Applications/Google Chrome.app" ]; then
+  open -a "Google Chrome" --args --app="$APP_URL" --window-size=1180,780 --user-data-dir="$PROFILE_DIR"
+elif [ -d "/Applications/Brave Browser.app" ]; then
+  open -a "Brave Browser" --args --app="$APP_URL" --window-size=1180,780 --user-data-dir="$PROFILE_DIR"
+elif [ -d "/Applications/Microsoft Edge.app" ]; then
+  open -a "Microsoft Edge" --args --app="$APP_URL" --window-size=1180,780 --user-data-dir="$PROFILE_DIR"
+else
+  open "$APP_URL" || true
+fi
+`;
+        const macExec = path.join(macOsDir, 'AnyPC');
+        fs.writeFileSync(macExec, macRunner, 'utf8');
+        fs.chmodSync(macExec, 0o755);
+        const deskApp = path.join(os.homedir(), 'Desktop', 'AnyPC Enterprise.app');
+        try { if (fs.existsSync(os.homedir() + '/Desktop')) execSync(`ln -sfn "${appBundle}" "${deskApp}"`, { stdio: 'ignore' }); } catch (_) {}
       } catch (e) {}
       const res = setAutostart(true);
       return {
         success: res.success,
         autostart: res.enabled,
         error: res.error || null,
-        message: 'AnyPC se configuró como LaunchAgent en macOS (2do plano al iniciar sesión).'
+        message: 'Se creó AnyPC Enterprise.app en Aplicaciones y Escritorio + inicio automático en macOS.'
       };
     }
 
@@ -120,7 +172,7 @@ function installAnyPC() {
       const localBin = path.join(os.homedir(), '.local', 'bin');
       const appsDir = path.join(os.homedir(), '.local', 'share', 'applications');
       const iconPath = path.join(appDir, 'public', 'app-icon.png');
-      const url = 'http://127.0.0.1:5050/index.html?v=3.9.0';
+      const url = 'http://127.0.0.1:5050/index.html?v=3.10.0';
 
       const launcherContent = `#!/usr/bin/env bash
 APP_DIR="${appDir}"

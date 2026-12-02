@@ -1,5 +1,5 @@
 ﻿@echo off
-title Compilador de Servicio Windows AnyPC v3.9.0
+title Compilador de Servicio Windows AnyPC v3.10.0
 echo ========================================================
 echo   Compilando AnyPCService.exe y AnyPCDesktopWorker.exe
 echo ========================================================
@@ -18,4 +18,4 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 echo.
-echo [EXITO] Servicio Pre-Login AnyPC v3.9.0 compilado correctamente.
+echo [EXITO] Servicio Pre-Login AnyPC v3.10.0 compilado correctamente.

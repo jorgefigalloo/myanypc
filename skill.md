@@ -153,3 +153,11 @@ compile-launcher.bat
 - **`core/platform/linux-agent.js`:** Añade `gdbus-gnome`, prioriza backends nativos Wayland y descarta frames negros de XWayland (`isLikelyBlackXWaylandFrame`: `< 7500` bytes o `YAVG <= 18.0`), emitiendo `capture_error` accionable para cambiar a Xorg (`Ubuntu on Xorg`).
 - **Lanzador Linux (`installers/install-linux.sh`, `core/autostart.js`):** Instala `anypc-launch.sh`, `~/.local/bin/anypc`, `.desktop` en Aplicaciones + Escritorio con `app-icon.png`, y abre AnyPC en ventana independiente Chromium `--app=... --class=AnyPC --window-size=1180,780` sin volver a ejecutar el instalador.
 - **Portapapeles de Imágenes + Arbitraje (`NativeClipboard.cs`, `core/platform/clipboard.js`, `public/app.js`):** Soporte bidireccional PNG (`clipboard_set_image` / `clipboard_sync` con `format: 'text' | 'image' | 'nontext'`) y regla `decideRemotePasteAction`: si la copia más reciente ocurrió en la PC remota (`remoteClipboardChangedAt > 0` y el texto local no cambió desde `lastLocalClipboardKnown`), `Ctrl+V` envía `shortcut: paste` sin sobrescribir la imagen o texto remoto.
+
+
+---
+
+## 14. Manual Linux/macOS, macOS `.app`, Botón "Nueva Conexión" y Sobrenombres (`v3.10.0`)
+- **macOS `.app` nativo (`installers/install-macos.sh`, `core/autostart.js`):** Crea `~/Applications/AnyPC Enterprise.app` (+ enlace en `~/Desktop/`) para iniciar servidor en segundo plano y abrir ventana dedicada sin Terminal.
+- **Manual Web (`landing/index.html`, `landing/app.js`):** Pestañas `#tabLinux` y `#tabMac` en `#how-it-works` con `copyInstallCmd()` e instrucciones de íconos ejecutables y Wayland/Xorg.
+- **Sesiones múltiples y Sobrenombres (`public/index.html`, `public/app.js`):** `#btnNewConnection` + `#newConnectionModal` soporta `?connect=` auto-conectar (`window.open` paralelo o cambio en ventana actual); `.rc-edit-btn` (`✏️`) + `#renameDeviceModal` persiste `item.alias` en `anypc_recent_sessions_v2` sin ser sobrescrito por pings LAN/Cloud.

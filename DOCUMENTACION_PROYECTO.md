@@ -395,3 +395,17 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 3. **Arbitraje de Portapapeles y Sincronización Real de Imágenes (`NativeClipboard.cs`, `NativeWsServer.cs`, `core/platform/clipboard.js`, `server.js`, `public/app.js`):**
    - **Problema corregido:** Si el usuario había copiado texto previamente en su PC local y luego copiaba una **imagen** o nuevo **texto** dentro de la PC remota, al presionar `Ctrl+V` dentro de la sesión remota el navegador enviaba el texto antiguo local (`clipboard_set`) sobrescribiendo la copia remota.
    - **Solución:** Se agregaron los mensajes `clipboard_sync` con `format: "text" | "image" | "nontext"` y `clipboard_set_image` (PNG Base64 hasta 3 MB en STA Win32 + PowerShell/xclip/wl-copy/osascript en Node). En `public/app.js`, `decideRemotePasteAction(localText)` solo envía `clipboard_set` cuando `localText` es realmente nuevo en la PC local (`!== lastLocalClipboardKnown` o sin cambios remotos más recientes); si la PC remota copió más recientemente, `Ctrl+V` envía `{ type: "shortcut", action: "paste" }` sin machacar el portapapeles remoto. Al copiar imágenes en la PC remota, además de sincronizarlas por `ClipboardItem`, `lastLocalClipboardKnown` solo se actualiza cuando `writeLocalClipboard` tuvo éxito real.
+
+
+---
+
+### T. Manual Interactivo Linux/macOS, Botón "Nueva Conexión" y Sobrenombres en Favoritos (v3.10.0)
+1. **Manual Paso a Paso y Paquete Nativo `.app` en macOS (`landing/index.html`, `landing/app.js`, `installers/install-macos.sh`, `core/autostart.js`):**
+   - La sección `#how-it-works` incorpora dos pestañas interactivas dedicadas: **🐧 Manual Linux (Ícono / App)** (`#tabLinux`) y **🍎 Manual macOS (App .app)** (`#tabMac`) con botones `copyInstallCmd()` en 1 clic e instrucciones claras de doble clic sin volver a usar comandos en terminal.
+   - Tanto `installers/install-macos.sh` como `core/autostart.js` (`installAnyPC()` en `darwin`) crean ahora el paquete nativo **`~/Applications/AnyPC Enterprise.app`** (con enlace en `~/Desktop/AnyPC Enterprise.app`) que inicia `server.js` si es necesario y abre AnyPC en modo ventana independiente `--app=... --window-size=1180,780` con doble clic.
+2. **Botón `➕ Nueva Conexión` dentro de la Sesión Remota (`public/index.html`, `landing/app/index.html`, `public/app.js`):**
+   - Se añadió `#btnNewConnection` en `#floatingToolbar` y `#newConnectionModal`, permitiendo introducir un código o elegir rápidamente de tus Favoritos / Recientes para **abrir una sesión paralela en otra ventana (`?connect=ANYPC-XXX-XXX`)** sin cerrar la actual (`#btnNewConnWindow`), o **cambiar en esta misma ventana (`#btnNewConnSwitch`)**.
+   - Al cargar con `?connect=...`, `app.js` limpia el parámetro de la URL con `history.replaceState` y lanza automáticamente la conexión.
+3. **Sobrenombres / Alias Personalizados en Favoritos y Recientes (`#renameDeviceModal`, `public/app.js`):**
+   - Cada tarjeta en `#recentCardsGrid` incluye el botón **`✏️` (`.rc-edit-btn`)** junto a `✕` para abrir `#renameDeviceModal` y guardar o restaurar un sobrenombre (`alias`) en `anypc_recent_sessions_v2` (`localStorage`).
+   - El sobrenombre (`getDisplayName()`) se conserva intacto cuando se actualizan datos por Wi-Fi/cloud y se muestra en tarjetas, chips de sugerencia rápida, modal `➕ Nueva Conexión` y barra superior `#tbHostName`.

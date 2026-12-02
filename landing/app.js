@@ -1,22 +1,39 @@
 // AnyPC Enterprise - Landing Page Interactive Logic
 
 function switchTab(mode) {
-  const btnClient = document.getElementById('tabBtnClient');
-  const btnHost = document.getElementById('tabBtnHost');
-  const tabClient = document.getElementById('tabClient');
-  const tabHost = document.getElementById('tabHost');
+  const tabs = [
+    { key: 'client', btn: document.getElementById('tabBtnClient'), panel: document.getElementById('tabClient') },
+    { key: 'host', btn: document.getElementById('tabBtnHost'), panel: document.getElementById('tabHost') },
+    { key: 'linux', btn: document.getElementById('tabBtnLinux'), panel: document.getElementById('tabLinux') },
+    { key: 'macos', btn: document.getElementById('tabBtnMac'), panel: document.getElementById('tabMac') }
+  ];
 
-  if (mode === 'client') {
-    btnClient.classList.add('active');
-    btnHost.classList.remove('active');
-    tabClient.style.display = 'block';
-    tabHost.style.display = 'none';
-  } else {
-    btnHost.classList.add('active');
-    btnClient.classList.remove('active');
-    tabHost.style.display = 'block';
-    tabClient.style.display = 'none';
+  tabs.forEach((t) => {
+    const active = t.key === mode;
+    if (t.btn) t.btn.classList.toggle('active', active);
+    if (t.panel) t.panel.style.display = active ? 'block' : 'none';
+  });
+}
+
+function copyInstallCmd(btn, cmd) {
+  if (!cmd) return;
+  const markCopied = () => {
+    if (!btn) return;
+    const prev = btn.textContent;
+    btn.textContent = '✅ ¡Comando copiado!';
+    setTimeout(() => { btn.textContent = prev; }, 2200);
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(cmd).then(markCopied).catch(() => {});
+    return;
   }
+  const ta = document.createElement('textarea');
+  ta.value = cmd;
+  ta.style.cssText = 'position:fixed; left:-9999px; opacity:0;';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); markCopied(); } catch (_) {}
+  document.body.removeChild(ta);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
