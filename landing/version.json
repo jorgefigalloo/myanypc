@@ -1,13 +1,13 @@
 {
-  "version": "3.11.0",
+  "version": "3.11.1",
   "releasedAt": "2026-12-02",
-  "notes": "Soporte nativo Linux Wayland Portal (PipeWire/GStreamer) con video silencioso 25+ FPS y control total de ratón y teclado.",
+  "notes": "Hotfix Linux Wayland Portal: corrige error UnixFDList.steal (.get) y optimiza pipeline PipeWire/GStreamer.",
   "downloads": {
-    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=3.11.0",
-    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=3.11.0",
-    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.11.0",
-    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.11.0",
-    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=3.11.0",
-    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=3.11.0"
+    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=3.11.1",
+    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=3.11.1",
+    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.11.1",
+    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.11.1",
+    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=3.11.1",
+    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=3.11.1"
   }
 }

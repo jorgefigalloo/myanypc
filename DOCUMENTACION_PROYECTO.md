@@ -421,3 +421,5 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - Eliminados por completo `gnome-screenshot` y `gdbus-gnome` (causantes del sonido de cámara en bucle sobre GNOME Wayland) y los grabadores X11 sobre Wayland.
    - En Wayland prioriza `['wayland-portal', 'grim', 'spectacle']` arrancando el agente Python de forma perezosa cuando se conecta un visor, y reenvía estados claros (`ANYPC_PORTAL_WAITING` / `ANYPC_WAYLAND_ERROR`) por `capture_error`.
    - `installers/install-linux.sh` instala automáticamente `python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good` (además de herramientas X11 para máximo rendimiento si se elige `Ubuntu on Xorg`).
+3. **Hotfix PipeWire / PyGObject (`v3.11.1`):**
+   - En `agent/linux/anypc-wayland-agent.py`, `Gio.UnixFDList` en PyGObject expone `.get(fd_index)` (duplicando el descriptor PipeWire de forma segura) y no `.steal()`; además se cerró `pw_fd` en `shutdown()`, se eliminó `videorate` de la cadena `pipewiresrc` para evitar bloqueos de negociación DMA-BUF y se comprobó `find_property("keepalive-time")` con limitación interna a ~30 FPS (`0.032s`).

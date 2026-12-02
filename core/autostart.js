@@ -102,7 +102,7 @@ function installAnyPC() {
       const appDir = path.dirname(SERVER_PATH);
       const appBundle = path.join(os.homedir(), 'Applications', 'AnyPC Enterprise.app');
       const macOsDir = path.join(appBundle, 'Contents', 'MacOS');
-      const url = 'http://127.0.0.1:5050/index.html?v=3.11.0';
+      const url = 'http://127.0.0.1:5050/index.html?v=3.11.1';
       try {
         fs.mkdirSync(macOsDir, { recursive: true });
         fs.writeFileSync(
@@ -114,8 +114,8 @@ function installAnyPC() {
   <key>CFBundleName</key><string>AnyPC Enterprise</string>
   <key>CFBundleDisplayName</key><string>AnyPC Enterprise</string>
   <key>CFBundleIdentifier</key><string>com.anypc.enterprise</string>
-  <key>CFBundleVersion</key><string>3.11.0</string>
-  <key>CFBundleShortVersionString</key><string>3.11.0</string>
+  <key>CFBundleVersion</key><string>3.11.1</string>
+  <key>CFBundleShortVersionString</key><string>3.11.1</string>
   <key>CFBundleExecutable</key><string>AnyPC</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><false/>
@@ -172,7 +172,7 @@ fi
       const localBin = path.join(os.homedir(), '.local', 'bin');
       const appsDir = path.join(os.homedir(), '.local', 'share', 'applications');
       const iconPath = path.join(appDir, 'public', 'app-icon.png');
-      const url = 'http://127.0.0.1:5050/index.html?v=3.11.0';
+      const url = 'http://127.0.0.1:5050/index.html?v=3.11.1';
 
       const launcherContent = `#!/usr/bin/env bash
 APP_DIR="${appDir}"

@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.11.0 — Instalador para macOS"
+echo "  AnyPC Enterprise v3.11.1 — Instalador para macOS"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -66,8 +66,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleName</key><string>AnyPC Enterprise</string>
   <key>CFBundleDisplayName</key><string>AnyPC Enterprise</string>
   <key>CFBundleIdentifier</key><string>com.anypc.enterprise</string>
-  <key>CFBundleVersion</key><string>3.11.0</string>
-  <key>CFBundleShortVersionString</key><string>3.11.0</string>
+  <key>CFBundleVersion</key><string>3.11.1</string>
+  <key>CFBundleShortVersionString</key><string>3.11.1</string>
   <key>CFBundleExecutable</key><string>AnyPC</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><false/>
@@ -79,7 +79,7 @@ cat > "$APP_BUNDLE/Contents/MacOS/AnyPC" <<EOF
 #!/usr/bin/env bash
 APP_DIR="$INSTALL_DIR"
 NODE_BIN="$NODE_BIN"
-APP_URL="http://127.0.0.1:5050/index.html?v=3.11.0"
+APP_URL="http://127.0.0.1:5050/index.html?v=3.11.1"
 LOG_DIR="\$HOME/Library/Application Support/AnyPC"
 PROFILE_DIR="\$LOG_DIR/app-profile"
 mkdir -p "\$LOG_DIR" "\$PROFILE_DIR"

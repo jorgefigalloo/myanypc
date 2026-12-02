@@ -1,5 +1,5 @@
 ﻿// AnyPC Enterprise Service Worker (PWA Support)
-const CACHE_NAME = 'anypc-pwa-v3.11.0';
+const CACHE_NAME = 'anypc-pwa-v3.11.1';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

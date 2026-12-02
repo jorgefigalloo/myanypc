@@ -84,6 +84,9 @@ class PortalWaylandAgent:
         self.token_seq = 0
         self.session_handle = None
         self.node_id = None
+        self.pw_fd = None
+        self._pw_fd_list = None
+        self.last_frame_mono = 0.0
         self.width = 1366
         self.height = 768
         self.pipeline = None
@@ -255,17 +258,23 @@ class PortalWaylandAgent:
             None,
         )
         fd_index = res_var.unpack()[0]
-        pw_fd = out_fd_list.steal(fd_index)
+        if not out_fd_list or fd_index >= out_fd_list.get_length():
+            raise RuntimeError("El portal no devolvió un descriptor PipeWire válido.")
+        self._pw_fd_list = out_fd_list
+        pw_fd = out_fd_list.get(fd_index)
+        self.pw_fd = pw_fd
         return pw_fd
 
     def start_gstreamer(self, pw_fd):
         pipewire_desc = (
-            f"pipewiresrc fd={pw_fd} path={self.node_id} do-timestamp=true keepalive-time=1000 ! "
-            "videorate ! video/x-raw,framerate=25/1 ! "
+            f"pipewiresrc name=src fd={pw_fd} path={self.node_id} do-timestamp=true ! "
             "videoconvert ! jpegenc name=enc quality=55 ! "
             "appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false"
         )
         self.pipeline = Gst.parse_launch(pipewire_desc)
+        src = self.pipeline.get_by_name("src")
+        if src and src.find_property("keepalive-time"):
+            src.set_property("keepalive-time", 1000)
         self.jpeg_enc = self.pipeline.get_by_name("enc")
         appsink = self.pipeline.get_by_name("sink")
         appsink.connect("new-sample", self.on_new_sample)
@@ -283,6 +292,10 @@ class PortalWaylandAgent:
         sample = sink.emit("pull-sample")
         if not sample:
             return Gst.FlowReturn.OK
+        now = time.monotonic()
+        if now - self.last_frame_mono < 0.032:
+            return Gst.FlowReturn.OK
+        self.last_frame_mono = now
 
         caps = sample.get_caps()
         if caps and caps.get_size() > 0:
@@ -475,6 +488,13 @@ class PortalWaylandAgent:
         try:
             if self.pipeline:
                 self.pipeline.set_state(Gst.State.NULL)
+        except Exception:
+            pass
+        try:
+            if self.pw_fd is not None:
+                os.close(self.pw_fd)
+                self.pw_fd = None
+            self._pw_fd_list = None
         except Exception:
             pass
         try:
