@@ -409,3 +409,15 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 3. **Sobrenombres / Alias Personalizados en Favoritos y Recientes (`#renameDeviceModal`, `public/app.js`):**
    - Cada tarjeta en `#recentCardsGrid` incluye el botón **`✏️` (`.rc-edit-btn`)** junto a `✕` para abrir `#renameDeviceModal` y guardar o restaurar un sobrenombre (`alias`) en `anypc_recent_sessions_v2` (`localStorage`).
    - El sobrenombre (`getDisplayName()`) se conserva intacto cuando se actualizan datos por Wi-Fi/cloud y se muestra en tarjetas, chips de sugerencia rápida, modal `➕ Nueva Conexión` y barra superior `#tbHostName`.
+
+
+---
+
+### U. Soporte Nativo Linux Wayland Portal (PipeWire + RemoteDesktop, v3.11.0)
+1. **Agente Nativo Wayland Silencioso (`agent/linux/anypc-wayland-agent.py`):**
+   - Usa D-Bus `org.freedesktop.portal.RemoteDesktop` y `org.freedesktop.portal.ScreenCast` junto con `OpenPipeWireRemote` y un pipeline GStreamer (`pipewiresrc ! videorate ! videoconvert ! jpegenc ! appsink`) emitiendo frames `NOVA` binarios continuos (~25 FPS) sin sonido de cámara ni capturas repetitivas.
+   - Guarda el `restore_token` del portal en `~/.config/anypc/wayland-portal-token` (`chmod 600`) e inyecta movimiento absoluto de ratón (`NotifyPointerMotionAbsolute`), clics (`NotifyPointerButton` 272/273/274), scroll (`NotifyPointerAxisDiscrete`), teclas Unicode y atajos numéricos XKB (`NotifyKeyboardKeysym` + `toX11KeySymCode` en `core/platform/vk-map.js`).
+2. **Orquestación Limpia en `core/platform/linux-agent.js`:**
+   - Eliminados por completo `gnome-screenshot` y `gdbus-gnome` (causantes del sonido de cámara en bucle sobre GNOME Wayland) y los grabadores X11 sobre Wayland.
+   - En Wayland prioriza `['wayland-portal', 'grim', 'spectacle']` arrancando el agente Python de forma perezosa cuando se conecta un visor, y reenvía estados claros (`ANYPC_PORTAL_WAITING` / `ANYPC_WAYLAND_ERROR`) por `capture_error`.
+   - `installers/install-linux.sh` instala automáticamente `python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good` (además de herramientas X11 para máximo rendimiento si se elige `Ubuntu on Xorg`).

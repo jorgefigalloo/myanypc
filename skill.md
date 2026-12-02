@@ -161,3 +161,10 @@ compile-launcher.bat
 - **macOS `.app` nativo (`installers/install-macos.sh`, `core/autostart.js`):** Crea `~/Applications/AnyPC Enterprise.app` (+ enlace en `~/Desktop/`) para iniciar servidor en segundo plano y abrir ventana dedicada sin Terminal.
 - **Manual Web (`landing/index.html`, `landing/app.js`):** Pestañas `#tabLinux` y `#tabMac` en `#how-it-works` con `copyInstallCmd()` e instrucciones de íconos ejecutables y Wayland/Xorg.
 - **Sesiones múltiples y Sobrenombres (`public/index.html`, `public/app.js`):** `#btnNewConnection` + `#newConnectionModal` soporta `?connect=` auto-conectar (`window.open` paralelo o cambio en ventana actual); `.rc-edit-btn` (`✏️`) + `#renameDeviceModal` persiste `item.alias` en `anypc_recent_sessions_v2` sin ser sobrescrito por pings LAN/Cloud.
+
+
+---
+
+## 15. Linux Wayland Portal Nativo (`v3.11.0`)
+- **`agent/linux/anypc-wayland-agent.py` + `core/platform/linux-agent.js`:** Sustituye capturas ruidosas (`gnome-screenshot`/`gdbus-gnome` eliminados) por sesión combinada `org.freedesktop.portal.RemoteDesktop` + `ScreenCast` y flujo `pipewiresrc ! jpegenc ! appsink` emitiendo frames `NOVA` + control remoto completo (`NotifyPointer*`, `NotifyKeyboardKeysym` con `toX11KeySymCode` en `core/platform/vk-map.js`).
+- **Instalador (`installers/install-linux.sh`):** Instala `python3-gi`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire` y `gstreamer1.0-plugins-good` en sesiones Wayland automáticamente.

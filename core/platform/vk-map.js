@@ -1,4 +1,4 @@
-// Virtual Key Code (Win32 / Browser keyCode) mapping for macOS CGKeyCode & Linux X11 keysyms
+// Virtual Key Code (Win32 / Browser keyCode) mapping for macOS CGKeyCode & Linux X11/Wayland keysyms
 
 const MAC_KEY_CODES = {
   8: 51,   // Backspace -> kVK_Delete
@@ -55,6 +55,44 @@ const X11_KEYSYMS = {
   118: 'F7', 119: 'F8', 120: 'F9', 121: 'F10', 122: 'F11', 123: 'F12'
 };
 
+// Standard X11/XKB numeric keysyms (for xdg-desktop-portal NotifyKeyboardKeysym on Wayland)
+const X11_KEYSYM_CODES = {
+  8: 0xff08,   // BackSpace
+  9: 0xff09,   // Tab
+  13: 0xff0d,  // Return
+  16: 0xffe1,  // Shift_L
+  17: 0xffe3,  // Control_L
+  18: 0xffe9,  // Alt_L
+  20: 0xffe5,  // Caps_Lock
+  27: 0xff1b,  // Escape
+  32: 0x0020,  // space
+  33: 0xff55,  // Prior (PageUp)
+  34: 0xff56,  // Next (PageDown)
+  35: 0xff57,  // End
+  36: 0xff50,  // Home
+  37: 0xff51,  // Left
+  38: 0xff52,  // Up
+  39: 0xff53,  // Right
+  40: 0xff54,  // Down
+  45: 0xff63,  // Insert
+  46: 0xffff,  // Delete
+  91: 0xffeb,  // Super_L
+  92: 0xffec,  // Super_R
+  112: 0xffbe, 113: 0xffbf, 114: 0xffc0, 115: 0xffc1, 116: 0xffc2, 117: 0xffc3,
+  118: 0xffc4, 119: 0xffc5, 120: 0xffc6, 121: 0xffc7, 122: 0xffc8, 123: 0xffc9,
+  186: 0x003b, // semicolon ;
+  187: 0x003d, // equal =
+  188: 0x002c, // comma ,
+  189: 0x002d, // minus -
+  190: 0x002e, // period .
+  191: 0x002f, // slash /
+  192: 0x0060, // grave `
+  219: 0x005b, // bracketleft [
+  220: 0x005c, // backslash \
+  221: 0x005d, // bracketright ]
+  222: 0x0027  // apostrophe '
+};
+
 function toMacKeyCode(vk) {
   const code = Number(vk);
   return Object.prototype.hasOwnProperty.call(MAC_KEY_CODES, code) ? MAC_KEY_CODES[code] : null;
@@ -68,7 +106,16 @@ function toX11KeySym(vk) {
   return null;
 }
 
+function toX11KeySymCode(vk) {
+  const code = Number(vk);
+  if (Object.prototype.hasOwnProperty.call(X11_KEYSYM_CODES, code)) return X11_KEYSYM_CODES[code];
+  if (code >= 48 && code <= 57) return code;        // '0'-'9' (0x0030-0x0039)
+  if (code >= 65 && code <= 90) return code + 32;   // 'a'-'z' (0x0061-0x007a)
+  return null;
+}
+
 module.exports = {
   toMacKeyCode,
-  toX11KeySym
+  toX11KeySym,
+  toX11KeySymCode
 };

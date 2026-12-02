@@ -2,12 +2,12 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.10.0 — Instalador para Linux"
+echo "  AnyPC Enterprise v3.11.0 — Instalador para Linux"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
   echo "[ERROR] Node.js no está instalado."
-  echo "Ubuntu/Debian: sudo apt update && sudo apt install -y nodejs npm scrot ffmpeg xdotool xclip gnome-screenshot"
+  echo "Ubuntu/Debian: sudo apt update && sudo apt install -y nodejs npm scrot ffmpeg xdotool xclip python3-gi gstreamer1.0-pipewire gstreamer1.0-plugins-good"
   exit 1
 fi
 
@@ -24,27 +24,30 @@ fi
 if ! command -v xclip >/dev/null 2>&1 && ! command -v xsel >/dev/null 2>&1; then
   MISSING_TOOLS="$MISSING_TOOLS xclip"
 fi
+WAYLAND_PKGS=""
 if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-  if ! command -v grim >/dev/null 2>&1; then
-    MISSING_TOOLS="$MISSING_TOOLS grim"
-  fi
-  if ! command -v gnome-screenshot >/dev/null 2>&1; then
-    MISSING_TOOLS="$MISSING_TOOLS gnome-screenshot"
+  if command -v apt-get >/dev/null 2>&1; then
+    WAYLAND_PKGS="python3 python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good"
+  elif command -v dnf >/dev/null 2>&1; then
+    WAYLAND_PKGS="python3 python3-gobject gstreamer1-plugin-pipewire gstreamer1-plugins-good"
+  elif command -v pacman >/dev/null 2>&1; then
+    WAYLAND_PKGS="python python-gobject gst-plugin-pipewire gst-plugins-good"
   fi
 fi
 
-if [ -n "$MISSING_TOOLS" ]; then
-  echo "[AnyPC] Herramientas recomendadas faltantes:$MISSING_TOOLS"
+ALL_PKGS="$MISSING_TOOLS $WAYLAND_PKGS"
+if [ -n "${ALL_PKGS// /}" ]; then
+  echo "[AnyPC] Verificando dependencias de escritorio y Wayland/PipeWire:$ALL_PKGS"
   if command -v apt-get >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then
-      apt-get update && apt-get install -y $MISSING_TOOLS || true
+      apt-get update && apt-get install -y $ALL_PKGS || true
     elif command -v sudo >/dev/null 2>&1; then
-      sudo apt-get update && sudo apt-get install -y $MISSING_TOOLS || true
+      sudo apt-get update && sudo apt-get install -y $ALL_PKGS || true
     fi
   elif command -v dnf >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
-    sudo dnf install -y $MISSING_TOOLS || true
+    sudo dnf install -y $ALL_PKGS || true
   elif command -v pacman >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
-    sudo pacman -S --noconfirm $MISSING_TOOLS || true
+    sudo pacman -S --noconfirm $ALL_PKGS || true
   fi
 fi
 
@@ -90,7 +93,7 @@ cat > "$LAUNCHER_SH" <<EOF
 #!/usr/bin/env bash
 APP_DIR="$INSTALL_DIR"
 NODE_BIN="$NODE_BIN"
-URL="http://127.0.0.1:5050/index.html?v=3.10.0"
+URL="http://127.0.0.1:5050/index.html?v=3.11.0"
 mkdir -p "\$HOME/.config/anypc" "\$HOME/.config/anypc/app-profile"
 
 if ! curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then
@@ -142,9 +145,10 @@ done
 
 if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
   echo ""
-  echo "[AVISO WAYLAND] Tu Linux está usando Wayland."
-  echo "  Si desde otra PC ves pantalla negra al conectarte a este equipo:"
-  echo "  cierra sesión -> clic en el engranaje (abajo derecha) -> elige 'Ubuntu on Xorg'."
+  echo "[WAYLAND PIPEWIRE LISTO] Tu Linux usa Wayland."
+  echo "  La primera vez que alguien se conecte a este equipo, Linux mostrará una"
+  echo "  ventana del sistema: pulsa [Compartir / Permitir] para dar video fluido"
+  echo "  y control remoto total sin sonidos de captura (o usa 'Ubuntu on Xorg')."
   echo ""
 fi
 

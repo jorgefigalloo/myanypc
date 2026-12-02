@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execFile, execFileSync } = require('child_process');
-const { toX11KeySym } = require('./vk-map');
+const { execFile, execFileSync, spawn } = require('child_process');
+const { toX11KeySym, toX11KeySymCode } = require('./vk-map');
 
-const X11_ONLY_TOOLS = new Set(['ffmpeg', 'scrot', 'import', 'xfce4-screenshooter', 'mate-screenshot']);
+const X11_ONLY_TOOLS = new Set(['ffmpeg', 'scrot', 'import']);
+const WAYLAND_AGENT_PATH = path.join(__dirname, '..', '..', 'agent', 'linux', 'anypc-wayland-agent.py');
 
 function commandExists(cmd) {
   try {
@@ -24,9 +25,10 @@ function isValidImageBuffer(buf) {
 
 function getOrderedBackends(isWaylandSession) {
   if (isWaylandSession) {
-    return ['grim', 'spectacle', 'gnome-screenshot', 'gdbus-gnome', 'ffmpeg', 'scrot', 'import', 'xfce4-screenshooter', 'mate-screenshot'];
+    // Only silent native Wayland backends — never XWayland black-frame grabbers or noisy gnome-screenshot
+    return ['wayland-portal', 'grim', 'spectacle'];
   }
-  return ['ffmpeg', 'scrot', 'import', 'gnome-screenshot', 'gdbus-gnome', 'spectacle', 'xfce4-screenshooter', 'mate-screenshot'];
+  return ['ffmpeg', 'scrot', 'import', 'spectacle'];
 }
 
 function isLikelyBlackXWaylandFrame(buf, tool, isWayland, avgLuma = null) {
@@ -59,6 +61,13 @@ class LinuxAgent {
     this.lastErrorEmitAt = 0;
     this.tmpCapPath = path.join(os.tmpdir(), `anypc_linux_${process.pid}.jpg`);
     this.tmpPngPath = path.join(os.tmpdir(), `anypc_linux_${process.pid}.png`);
+
+    // Native Wayland portal state
+    this.portalProcess = null;
+    this.portalReady = false;
+    this.portalStreamBuf = Buffer.alloc(0);
+    this.lastPortalQuality = 55;
+    this.portalCooldownUntil = 0;
   }
 
   detectDisplay() {
@@ -78,9 +87,9 @@ class LinuxAgent {
     this.onFrameCallback(wsFrame);
   }
 
-  emitCaptureError(msg) {
+  emitCaptureError(msg, bypassThrottle = false) {
     const now = Date.now();
-    if (now - this.lastErrorEmitAt < 4000) return;
+    if (!bypassThrottle && now - this.lastErrorEmitAt < 3500) return;
     this.lastErrorEmitAt = now;
     this.onCaptureErrorCallback(msg);
   }
@@ -144,27 +153,105 @@ class LinuxAgent {
 
   buildNoBackendMessage() {
     if (this.isWayland) {
-      return 'Esta PC Linux está en sesión Wayland (bloquea captura X11 y envía pantalla negra). En la PC Linux: cierra sesión, haz clic en el engranaje (⚙️) abajo a la derecha y elige "Ubuntu on Xorg" (X11), o instala gnome-screenshot / grim.';
+      return 'Para transmitir y controlar en Wayland ejecuta el instalador actualizado (install-linux.sh) para instalar python3-gi y gstreamer1.0-pipewire, o elige "Ubuntu on Xorg" al iniciar sesión.';
     }
     return 'Esta PC Linux no tiene herramienta de captura funcional. Ejecuta en la PC Linux: sudo apt update && sudo apt install -y scrot ffmpeg xdotool xclip';
   }
 
-  probeMeanLuma(buf, cb) {
-    if (!commandExists('ffmpeg') || !buf || !buf.length) return cb(null);
+  startWaylandPortalAgent() {
+    if (this.portalProcess || Date.now() < this.portalCooldownUntil) return;
+    if (!fs.existsSync(WAYLAND_AGENT_PATH) || !commandExists('python3')) {
+      this.captureTool = null;
+      this.lastCaptureError = this.buildNoBackendMessage();
+      this.emitCaptureError(this.lastCaptureError, true);
+      return;
+    }
+
+    this.portalReady = false;
+    this.portalStreamBuf = Buffer.alloc(0);
     try {
-      const child = execFile(
-        'ffmpeg',
-        ['-loglevel', 'error', '-i', 'pipe:0', '-vf', 'signalstats,metadata=mode=print:file=-', '-f', 'null', '-'],
-        { encoding: 'utf8', timeout: 2500 },
-        (err, stdout) => {
-          if (err || !stdout) return cb(null);
-          const m = stdout.match(/lavfi\.signalstats\.YAVG=([0-9.]+)/);
-          cb(m ? parseFloat(m[1]) : null);
+      const proc = spawn('python3', [WAYLAND_AGENT_PATH], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: process.env
+      });
+      this.portalProcess = proc;
+
+      proc.stderr.on('data', (chunk) => {
+        const lines = chunk.toString('utf8').split('\n').map((s) => s.trim()).filter(Boolean);
+        for (const line of lines) {
+          if (line === 'ANYPC_PORTAL_WAITING') {
+            this.lastCaptureError = 'En la PC Linux apareció la ventana del sistema: pulsa [Compartir / Permitir] para habilitar video y control remoto en Wayland.';
+            this.emitCaptureError(this.lastCaptureError, true);
+            console.log('[LinuxAgent] Esperando confirmación en el diálogo Portal Wayland...');
+          } else if (line.startsWith('ANYPC_READY:')) {
+            const dims = line.split(':')[1].split('x');
+            this.screenWidth = parseInt(dims[0], 10) || this.screenWidth;
+            this.screenHeight = parseInt(dims[1], 10) || this.screenHeight;
+            this.portalReady = true;
+            this.lastCaptureError = '';
+            console.log(`[LinuxAgent] Wayland Portal activo (${this.screenWidth}x${this.screenHeight}) vía PipeWire/RemoteDesktop`);
+          } else if (line.startsWith('SIZE:')) {
+            const dims = line.replace('SIZE:', '').split('x');
+            this.screenWidth = parseInt(dims[0], 10) || this.screenWidth;
+            this.screenHeight = parseInt(dims[1], 10) || this.screenHeight;
+          } else if (line.startsWith('ANYPC_WAYLAND_ERROR:')) {
+            const msg = line.slice('ANYPC_WAYLAND_ERROR:'.length).trim();
+            this.lastCaptureError = msg;
+            this.emitCaptureError(msg, true);
+            console.warn('[LinuxAgent Wayland]', msg);
+          }
         }
-      );
-      if (child.stdin) child.stdin.end(buf);
+      });
+
+      proc.stdout.on('data', (chunk) => {
+        this.portalStreamBuf = Buffer.concat([this.portalStreamBuf, chunk]);
+        while (this.portalStreamBuf.length >= 16) {
+          const magicIdx = this.portalStreamBuf.indexOf(Buffer.from('NOVA'));
+          if (magicIdx === -1) {
+            if (this.portalStreamBuf.length > 4) {
+              this.portalStreamBuf = this.portalStreamBuf.subarray(this.portalStreamBuf.length - 4);
+            }
+            break;
+          }
+          if (magicIdx > 0) this.portalStreamBuf = this.portalStreamBuf.subarray(magicIdx);
+          if (this.portalStreamBuf.length < 16) break;
+
+          const payloadLen = this.portalStreamBuf.readUInt32LE(4);
+          const totalSize = 16 + payloadLen;
+          if (this.portalStreamBuf.length < totalSize) break;
+
+          const ts = this.portalStreamBuf.readBigInt64LE(8);
+          const jpg = this.portalStreamBuf.subarray(16, totalSize);
+          const wsFrame = Buffer.alloc(1 + 8 + jpg.length);
+          wsFrame.writeUInt8(0x01, 0);
+          wsFrame.writeBigInt64LE(ts, 1);
+          jpg.copy(wsFrame, 9);
+
+          this.portalReady = true;
+          this.lastCaptureError = '';
+          this.onFrameCallback(wsFrame);
+          this.portalStreamBuf = this.portalStreamBuf.subarray(totalSize);
+        }
+      });
+
+      proc.on('exit', (code) => {
+        console.warn(`[LinuxAgent] Agente Wayland Portal finalizó (código ${code}).`);
+        this.portalProcess = null;
+        this.portalReady = false;
+        this.portalCooldownUntil = Date.now() + (code === 2 ? 15000 : 4000);
+        if (code === 2) {
+          // Missing GI/PipeWire dependencies: see if grim or spectacle is available
+          const alt = this.captureBackends.find((b) => b !== 'wayland-portal');
+          if (alt) {
+            this.captureTool = alt;
+            this.probeWorkingBackend(this.captureBackends.indexOf(alt));
+          }
+        }
+      });
     } catch (e) {
-      cb(null);
+      this.portalProcess = null;
+      this.lastCaptureError = 'Error iniciando agente Wayland: ' + e.message;
+      this.emitCaptureError(this.lastCaptureError, true);
     }
   }
 
@@ -215,24 +302,6 @@ class LinuxAgent {
       cleanupAndRun('grim', ['-t', 'jpeg', '-q', String(qSafe), this.tmpCapPath], this.tmpCapPath);
     } else if (tool === 'spectacle') {
       cleanupAndRun('spectacle', ['-b', '-n', '-o', this.tmpPngPath], this.tmpPngPath);
-    } else if (tool === 'gnome-screenshot') {
-      cleanupAndRun('gnome-screenshot', ['-f', this.tmpPngPath], this.tmpPngPath);
-    } else if (tool === 'gdbus-gnome') {
-      cleanupAndRun(
-        'gdbus',
-        [
-          'call', '--session',
-          '--dest', 'org.gnome.Shell.Screenshot',
-          '--object-path', '/org/gnome/Shell/Screenshot',
-          '--method', 'org.gnome.Shell.Screenshot.Screenshot',
-          'false', 'false', this.tmpPngPath
-        ],
-        this.tmpPngPath
-      );
-    } else if (tool === 'xfce4-screenshooter') {
-      cleanupAndRun('xfce4-screenshooter', ['-f', '-s', this.tmpPngPath], this.tmpPngPath);
-    } else if (tool === 'mate-screenshot') {
-      cleanupAndRun('mate-screenshot', ['-f', this.tmpPngPath], this.tmpPngPath);
     } else {
       cb(new Error('Backend desconocido: ' + tool));
     }
@@ -258,30 +327,23 @@ class LinuxAgent {
       }
 
       const candidate = this.captureBackends[idx];
+      if (candidate === 'wayland-portal') {
+        this.isProbing = false;
+        this.captureTool = 'wayland-portal';
+        this.inputTool = 'wayland-portal';
+        return;
+      }
+
       this.runCaptureBackend(candidate, 55, (err, buf) => {
         if (err || !buf) {
           console.warn(`[LinuxAgent] Backend "${candidate}" falló en prueba (${err ? err.message : 'vacío'}); probando siguiente...`);
           return tryIdx(idx + 1);
         }
-
-        const finalize = (avgLuma) => {
-          if (isLikelyBlackXWaylandFrame(buf, candidate, this.isWayland, avgLuma)) {
-            console.warn(`[LinuxAgent] Backend X11 "${candidate}" en Wayland devolvió pantalla negra (bytes=${buf.length}, luma=${avgLuma}); omitiendo...`);
-            return tryIdx(idx + 1);
-          }
-          this.isProbing = false;
-          this.captureTool = candidate;
-          this.consecutiveErrors = 0;
-          this.lastCaptureError = '';
-          console.log(`[LinuxAgent] Backend verificado: ${candidate} (${this.screenWidth}x${this.screenHeight}, wayland=${this.isWayland}, input=${this.inputTool || 'solo-ver'})`);
-        };
-
-        if (this.isWayland && X11_ONLY_TOOLS.has(candidate)) {
-          if (buf.length < 7500) return finalize(0);
-          this.probeMeanLuma(buf, finalize);
-        } else {
-          finalize(null);
-        }
+        this.isProbing = false;
+        this.captureTool = candidate;
+        this.consecutiveErrors = 0;
+        this.lastCaptureError = '';
+        console.log(`[LinuxAgent] Backend verificado: ${candidate} (${this.screenWidth}x${this.screenHeight}, wayland=${this.isWayland}, input=${this.inputTool || 'solo-ver'})`);
       });
     };
 
@@ -292,33 +354,54 @@ class LinuxAgent {
     this.detectScreenSize();
 
     this.captureBackends = getOrderedBackends(this.isWayland).filter((t) => {
-      if (t === 'gdbus-gnome') return commandExists('gdbus');
+      if (t === 'wayland-portal') return commandExists('python3') && fs.existsSync(WAYLAND_AGENT_PATH);
       return commandExists(t);
     });
 
-    if (commandExists('xdotool') && !this.isWayland) this.inputTool = 'xdotool';
-    else if (commandExists('ydotool')) this.inputTool = 'ydotool';
-    else if (commandExists('xdotool')) this.inputTool = 'xdotool';
-
-    if (!this.inputTool) {
-      console.warn('[LinuxAgent] No se encontró xdotool ni ydotool para controlar ratón/teclado remoto.');
+    if (this.isWayland && this.captureBackends.includes('wayland-portal')) {
+      this.captureTool = 'wayland-portal';
+      this.inputTool = 'wayland-portal';
+    } else {
+      if (commandExists('xdotool') && !this.isWayland) this.inputTool = 'xdotool';
+      else if (commandExists('ydotool')) this.inputTool = 'ydotool';
+      else if (commandExists('xdotool')) this.inputTool = 'xdotool';
+      this.captureTool = this.captureBackends[0] || null;
     }
 
-    // Set tentative backend until probe completes; if Wayland + X11-only, let probe reject black frames
-    this.captureTool = this.captureBackends[0] || null;
+    if (!this.inputTool) {
+      console.warn('[LinuxAgent] No se encontró herramienta de entrada para mover ratón/teclado.');
+    }
+
     this.isReady = true;
     if (!this.captureTool) {
       this.lastCaptureError = this.buildNoBackendMessage();
       console.warn('[LinuxAgent]', this.lastCaptureError);
     } else {
       console.log(`[LinuxAgent] Detectado (${this.screenWidth}x${this.screenHeight}, wayland=${this.isWayland}) candidatos=[${this.captureBackends.join(',')}] entrada=${this.inputTool || 'solo-ver'}`);
-      this.probeWorkingBackend(0);
+      if (this.captureTool !== 'wayland-portal') {
+        this.probeWorkingBackend(0);
+      }
     }
     return this.isReady;
   }
 
   requestFrame(quality = 60) {
-    if (!this.isReady || this.isCapturing || this.isProbing) return;
+    if (!this.isReady || this.isProbing) return;
+    if (this.captureTool === 'wayland-portal') {
+      if (!this.portalProcess) {
+        this.startWaylandPortalAgent();
+        return;
+      }
+      if (this.portalReady && Math.abs(quality - this.lastPortalQuality) >= 5) {
+        this.lastPortalQuality = quality;
+        try { this.portalProcess.stdin.write(`QUALITY ${Math.round(quality)}\n`); } catch (_) {}
+      } else if (!this.portalReady && this.lastCaptureError) {
+        this.emitCaptureError(this.lastCaptureError);
+      }
+      return;
+    }
+
+    if (this.isCapturing) return;
     if (!this.captureTool) {
       this.emitCaptureError(this.lastCaptureError || this.buildNoBackendMessage());
       return;
@@ -329,18 +412,6 @@ class LinuxAgent {
     this.runCaptureBackend(activeTool, quality, (err, data) => {
       this.isCapturing = false;
       if (!err && data) {
-        if (this.isWayland && X11_ONLY_TOOLS.has(activeTool) && data.length < 7500) {
-          this.consecutiveErrors++;
-          if (this.consecutiveErrors >= 3) {
-            this.consecutiveErrors = 0;
-            this.lastCaptureError = this.buildNoBackendMessage();
-            this.emitCaptureError(this.lastCaptureError);
-            const curIdx = this.captureBackends.indexOf(activeTool);
-            if (curIdx >= 0 && curIdx + 1 < this.captureBackends.length) this.probeWorkingBackend(curIdx + 1);
-            else this.captureTool = null;
-          }
-          return;
-        }
         this.consecutiveErrors = 0;
         this.lastCaptureError = '';
         this.emitBinaryFrame(data);
@@ -367,7 +438,6 @@ class LinuxAgent {
 
   sendInput(command) {
     if (!this.inputTool) return;
-    const env = { ...process.env, DISPLAY: this.display };
     let cmd = command;
     if (cmd.startsWith('MOUSE_MOVE ')) cmd = cmd.replace('MOUSE_MOVE ', 'MOVE ');
     else if (cmd.startsWith('MOUSE_DOWN ')) cmd = cmd.replace('MOUSE_DOWN ', 'MDOWN ');
@@ -379,6 +449,22 @@ class LinuxAgent {
     const parts = cmd.split(' ');
     const op = parts[0];
 
+    if (this.inputTool === 'wayland-portal') {
+      if (!this.portalProcess || !this.portalProcess.stdin || this.portalProcess.killed) return;
+      try {
+        if ((op === 'KDOWN' || op === 'KUP') && parts[1]) {
+          const ks = toX11KeySymCode(parts[1]);
+          if (ks !== null) {
+            this.portalProcess.stdin.write(`${op} ${ks}\n`);
+          }
+        } else {
+          this.portalProcess.stdin.write(`${cmd}\n`);
+        }
+      } catch (_) {}
+      return;
+    }
+
+    const env = { ...process.env, DISPLAY: this.display };
     if (this.inputTool === 'xdotool') {
       const btnMap = (b) => (Number(b) === 2 ? '3' : (Number(b) === 1 ? '2' : '1'));
       if (op === 'MOVE' && parts.length >= 3) {

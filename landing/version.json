@@ -1,13 +1,13 @@
 {
-  "version": "3.10.0",
+  "version": "3.11.0",
   "releasedAt": "2026-12-02",
-  "notes": "Manual paso a paso Linux y macOS (.app sin Terminal), botón Nueva Conexión en sesión activa y sobrenombres personalizados en Favoritos y Recientes.",
+  "notes": "Soporte nativo Linux Wayland Portal (PipeWire/GStreamer) con video silencioso 25+ FPS y control total de ratón y teclado.",
   "downloads": {
-    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=3.10.0",
-    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=3.10.0",
-    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.10.0",
-    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.10.0",
-    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=3.10.0",
-    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=3.10.0"
+    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=3.11.0",
+    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=3.11.0",
+    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.11.0",
+    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.11.0",
+    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=3.11.0",
+    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=3.11.0"
   }
 }
