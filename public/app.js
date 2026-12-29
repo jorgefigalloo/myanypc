@@ -2330,7 +2330,7 @@
         unattendedAccessVal.className = 'meta-val text-green';
       }
       if (btnOpenKeyModalCard) {
-        btnOpenKeyModalCard.textContent = '⚙️ Cambiar o Quitar Clave de Acceso No Presencial';
+        btnOpenKeyModalCard.title = 'Cambiar o quitar clave fija de acceso no presencial';
       }
     } else {
       if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Requiere Confirmación en Pantalla';
@@ -2339,7 +2339,7 @@
         unattendedAccessVal.className = 'meta-val text-muted';
       }
       if (btnOpenKeyModalCard) {
-        btnOpenKeyModalCard.textContent = '⚙️ Configurar Clave de Acceso No Presencial';
+        btnOpenKeyModalCard.title = 'Configurar clave fija de acceso no presencial';
       }
     }
   }
@@ -3819,17 +3819,18 @@
       });
       all.sort((a, b) => (b.isFavorite ? 1 : 0) - (a.isFavorite ? 1 : 0));
       if (all.length === 0) {
-        newConnQuickList.innerHTML = '<div style="font-size:0.8rem; color:#94a3b8; padding:6px 2px;">Sin favoritos ni recientes guardados aún.</div>';
+        newConnQuickList.innerHTML = '<div style="font-size:0.82rem; color:#94a3b8; padding:10px 4px; text-align:center;">Sin favoritos ni recientes guardados aún.</div>';
       } else {
-        all.slice(0, 8).forEach(item => {
+        all.slice(0, 10).forEach(item => {
           const row = document.createElement('button');
           row.type = 'button';
-          row.className = 'btn-secondary';
-          row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; width:100%; padding:8px 10px; font-size:0.84rem; text-align:left;';
-          const star = item.isFavorite ? '★ ' : '';
-          row.innerHTML = `<span>${star}${escapeHtml(getDisplayName(item))}</span><code style="font-size:0.78rem; color:#93c5fd;">${escapeHtml(item.id)}</code>`;
+          row.className = 'anypc-quick-row';
+          const star = item.isFavorite ? '<span style="color:#fbbf24;">★</span> ' : '';
+          row.innerHTML = `<span class="aqr-name">${star}${escapeHtml(getDisplayName(item))}</span><code class="aqr-id">${escapeHtml(item.id)}</code>`;
           row.addEventListener('click', () => {
             if (newConnTargetInput) newConnTargetInput.value = item.id;
+            newConnQuickList.querySelectorAll('.anypc-quick-row').forEach(r => r.classList.remove('selected'));
+            row.classList.add('selected');
           });
           row.addEventListener('dblclick', () => {
             if (newConnTargetInput) newConnTargetInput.value = item.id;
@@ -4010,34 +4011,74 @@
       return;
     }
 
+    function detectPeerPlatform(item) {
+      const hay = `${item.name || ''} ${item.alias || ''}`.toLowerCase();
+      if (/linux|ubuntu|debian|arch|fedora|mint/.test(hay)) {
+        return {
+          cls: 'os-linux',
+          label: 'Linux',
+          svg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>'
+        };
+      }
+      if (/mac|apple|imac|darwin/.test(hay)) {
+        return {
+          cls: 'os-mac',
+          label: 'macOS',
+          svg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M2 20h20"></path></svg>'
+        };
+      }
+      if (/android|móvil|movil|iphone|tablet|celular/.test(hay)) {
+        return {
+          cls: 'os-mobile',
+          label: 'Móvil',
+          svg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>'
+        };
+      }
+      return {
+        cls: 'os-win',
+        label: 'Windows',
+        svg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>'
+      };
+    }
+
     list.forEach(item => {
       const card = document.createElement('div');
-      card.className = 'recent-card';
+      const plat = detectPeerPlatform(item);
+      card.className = `recent-card anypc-peer-card ${plat.cls}`;
       const label = getDisplayName(item);
-      const subHost = item.name && item.name !== label ? `${item.name} • ${item.id}` : item.id;
+      const origHint = item.name && item.name !== label ? item.name : plat.label;
       card.title = `Clic para seleccionar ${label} (${item.id}) — Doble clic para Conectar`;
 
       card.innerHTML = `
-        <div class="rd-card-banner ${item.isLan ? 'banner-lan' : ''}">
-          <span class="rd-card-star ${item.isFavorite ? 'fav' : ''}" title="Marcar / Desmarcar Favorito">${item.isFavorite ? '★' : '☆'}</span>
-          <svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor" opacity="0.92">
-            <path d="M3 5.5L10.8 4.4v7.1H3V5.5zm8.8-1.2L21 3v8.5h-9.2V4.3zM3 12.5h7.8v7.1L3 18.5v-6zm8.8 0H21V21l-9.2-1.3v-7.2z"/>
-          </svg>
-          <span class="rd-card-banner-sub">${escapeHtml(subHost)}</span>
-        </div>
-        <div class="rd-card-bottom">
-          <div class="rd-card-title-wrap">
-            <span class="rd-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea' : 'Desconectado'}"></span>
-            <span class="rd-card-label">${escapeHtml(label)}${item.isLan ? ' · Wi-Fi' : ''}</span>
+        <div class="apc-top-bar">
+          <div class="apc-os-badge ${plat.cls}">${plat.svg}</div>
+          <div class="apc-title-col">
+            <div class="apc-title-row">
+              <span class="rd-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea' : 'Desconectado'}"></span>
+              <span class="apc-name">${escapeHtml(label)}</span>
+            </div>
+            <div class="apc-sub">${escapeHtml(origHint)}</div>
           </div>
-          <button type="button" class="rd-kebab-btn" title="Opciones del equipo">⋮</button>
+          <div class="apc-top-actions">
+            <button type="button" class="apc-star-btn ${item.isFavorite ? 'fav' : ''}" title="Favorito">${item.isFavorite ? '★' : '☆'}</button>
+            <button type="button" class="rd-kebab-btn" title="Más opciones">⋮</button>
+          </div>
+        </div>
+        <div class="apc-mid-row">
+          <code class="apc-id-pill">${escapeHtml(item.id)}</code>
+          <span class="apc-net-tag ${item.isLan ? 'lan' : 'wan'}">${item.isLan ? 'Wi-Fi LAN' : 'Cloud / E2EE'}</span>
+        </div>
+        <div class="apc-foot-actions">
+          <button type="button" class="apc-act-primary rc-qa-desk">Conectar</button>
+          <button type="button" class="apc-act-ghost rc-qa-files" title="Gestor de Archivos Remoto">Archivos</button>
+          <button type="button" class="apc-act-ghost rc-qa-term" title="Terminal Remota">Shell</button>
         </div>
         <div class="rd-card-menu hidden">
-          <button type="button" class="rc-qa-desk">🖥️ Conectar Escritorio</button>
-          <button type="button" class="rc-qa-files">📂 Transferir Archivos</button>
-          <button type="button" class="rc-qa-term">⌨️ Terminal Remota</button>
-          <button type="button" class="rc-edit-btn">✏️ Cambiar Nombre</button>
-          <button type="button" class="rc-delete-btn danger">🗑️ Eliminar</button>
+          <button type="button" class="rc-qa-desk">Conectar Escritorio</button>
+          <button type="button" class="rc-qa-files">Gestor de Archivos</button>
+          <button type="button" class="rc-qa-term">Terminal Remota</button>
+          <button type="button" class="rc-edit-btn">Cambiar Nombre</button>
+          <button type="button" class="rc-delete-btn danger">Eliminar</button>
         </div>
       `;
 
@@ -4061,14 +4102,11 @@
         btnConnect.click();
       };
 
-      const qaDesk = card.querySelector('.rc-qa-desk');
-      const qaFiles = card.querySelector('.rc-qa-files');
-      const qaTerm = card.querySelector('.rc-qa-term');
-      if (qaDesk) qaDesk.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode(null); });
-      if (qaFiles) qaFiles.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode('files'); });
-      if (qaTerm) qaTerm.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode('terminal'); });
+      card.querySelectorAll('.rc-qa-desk').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode(null); }));
+      card.querySelectorAll('.rc-qa-files').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode('files'); }));
+      card.querySelectorAll('.rc-qa-term').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode('terminal'); }));
 
-      const starBtn = card.querySelector('.rd-card-star');
+      const starBtn = card.querySelector('.apc-star-btn');
       if (starBtn) {
         starBtn.addEventListener('click', (e) => {
           e.stopPropagation();

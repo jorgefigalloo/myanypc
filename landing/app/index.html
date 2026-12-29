@@ -224,42 +224,44 @@
   <!-- ================= MAIN RUSTDESK-STYLE 2-COLUMN DASHBOARD (v4.2.0) ================= -->
   <main id="authPortal" class="rd-shell">
 
-    <!-- LEFT SIDEBAR: "Tu escritorio" -->
+    <!-- LEFT SIDEBAR: AnyPC Station Identity -->
     <aside class="rd-sidebar this-desk-card">
       <div class="rd-side-head header-titles">
-        <h2>Tu escritorio</h2>
-        <p>Puedes acceder a tu escritorio con esta ID y contraseña.</p>
+        <span class="anypc-station-pill"><span class="anypc-live-pulse"></span> ESTA ESTACIÓN</span>
+        <h2>Mi Equipo</h2>
+        <p>Comparte tu código o enlace cifrado E2EE para recibir soporte.</p>
       </div>
 
-      <!-- ID Field with Blue Accent Bar -->
-      <div class="rd-accent-block">
+      <!-- AnyPC Signature Identity Card -->
+      <div class="anypc-id-card">
         <div class="rd-accent-label-row">
-          <span class="rd-field-cap code-label">ID</span>
+          <span class="rd-field-cap code-label">CÓDIGO ANYPC</span>
           <div class="rd-mini-icons">
-            <button type="button" id="btnCopyId" class="rd-icon-btn" title="Copiar ID">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+            <button type="button" id="btnCopyId" class="anypc-chip-btn" title="Copiar código">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
-              <span id="copyIdText" class="rd-copy-tiny">Copiar</span>
+              <span id="copyIdText">Copiar</span>
             </button>
-            <button type="button" id="btnShareLink" class="rd-icon-btn" title="Copiar enlace de acceso web">⋮</button>
+            <button type="button" id="btnShareLink" class="anypc-chip-btn" title="Copiar enlace web de acceso">🔗</button>
           </div>
         </div>
         <div class="rd-id-value code-digits" id="hostDeviceId">ANYPC-508-376</div>
       </div>
 
-      <!-- One-Time PIN / Password Field with Blue Accent Bar -->
-      <div class="rd-accent-block" id="rdPinBlock">
+      <!-- AnyPC PIN / Access Card -->
+      <div class="anypc-pin-card" id="rdPinBlock">
         <div class="rd-accent-label-row">
-          <span class="rd-field-cap">Contraseña de un solo uso</span>
+          <span class="rd-field-cap">PIN TEMPORAL</span>
+          <div class="rd-mini-icons">
+            <button type="button" id="btnQuickRegenPin" class="anypc-square-icon" title="Generar nuevo PIN temporal">↻</button>
+            <button type="button" id="btnOpenKeyModalCard" class="anypc-square-icon" title="Configurar clave fija, seguridad y Relay 443">⚙</button>
+          </div>
         </div>
         <div class="rd-pin-row">
           <span class="rd-pin-value" id="thisDeskPinVal">------</span>
-          <div class="rd-mini-icons">
-            <button type="button" id="btnQuickRegenPin" class="rd-icon-btn" title="Generar nueva contraseña de un solo uso">🔄</button>
-            <button type="button" id="btnOpenKeyModalCard" class="rd-icon-btn" title="Configurar clave fija, seguridad y Relay 443">✏️</button>
-          </div>
+          <span class="anypc-e2ee-mini" title="Cifrado extremo a extremo activo">E2EE</span>
         </div>
       </div>
 
@@ -909,43 +911,46 @@
     </div>
   </div>
 
-  <!-- ================= NEW CONNECTION MODAL (ANYDESK STYLE) ================= -->
+      <!-- ================= NEW CONNECTION MODAL (ANYPC PRO STYLE) ================= -->
   <div id="newConnectionModal" class="modal-backdrop hidden" style="z-index: 9800;">
-    <div class="modal-card animate-pop" style="max-width: 460px;">
+    <div class="modal-card anypc-clean-modal animate-pop" style="max-width: 480px;">
       <div class="modal-header-row">
-        <h3>➕ Nueva Conexión Remota</h3>
+        <h3 style="display:flex; align-items:center; gap:8px;">
+          <span class="modal-title-badge">+</span>
+          <span>Nueva Conexión Remota</span>
+        </h3>
         <button type="button" id="btnCloseNewConnModal" class="btn-close-modal">&times;</button>
       </div>
-      <p class="modal-desc">Ingresa el código AnyPC de otra computadora o elige uno de tus Favoritos / Recientes:</p>
+      <p class="modal-desc">Escribe el código AnyPC de otro equipo o selecciona uno de tus Favoritos / Recientes:</p>
       <div class="form-group">
-        <label for="newConnTargetInput">Código o enlace del equipo:</label>
-        <input type="text" id="newConnTargetInput" placeholder="Ej: ANYPC-870-997" autocomplete="off">
+        <label for="newConnTargetInput">Código o enlace del equipo</label>
+        <input type="text" id="newConnTargetInput" class="anypc-modal-input" placeholder="Ej: ANYPC-870-997" autocomplete="off">
       </div>
-      <div id="newConnQuickList" style="display:flex; flex-direction:column; gap:6px; max-height:175px; overflow-y:auto; margin-bottom:14px;"></div>
-      <div class="modal-actions" style="flex-wrap:wrap; gap:8px;">
+      <div id="newConnQuickList" class="anypc-quick-list"></div>
+      <div class="modal-actions anypc-modal-footer">
         <button type="button" id="btnCancelNewConn" class="btn-secondary">Cancelar</button>
-        <button type="button" id="btnNewConnSwitch" class="btn-secondary" style="border-color:rgba(56,189,248,0.45); color:#38bdf8;">🔄 Conectar Aquí</button>
-        <button type="button" id="btnNewConnWindow" class="btn-primary">🪟 Nueva Ventana</button>
+        <button type="button" id="btnNewConnSwitch" class="btn-secondary anypc-btn-outline-cyan">↻ Aquí</button>
+        <button type="button" id="btnNewConnWindow" class="btn-primary anypc-btn-emerald">↗ Nueva Ventana</button>
       </div>
     </div>
   </div>
 
   <!-- ================= RENAME / ALIAS DEVICE MODAL ================= -->
   <div id="renameDeviceModal" class="modal-backdrop hidden" style="z-index: 9850;">
-    <div class="modal-card animate-pop" style="max-width: 430px;">
+    <div class="modal-card anypc-clean-modal animate-pop" style="max-width: 440px;">
       <div class="modal-header-row">
-        <h3>✏️ Nombre o Sobrenombre</h3>
+        <h3>Editar Nombre del Equipo</h3>
         <button type="button" id="btnCloseRenameModal" class="btn-close-modal">&times;</button>
       </div>
       <p class="modal-desc" id="renameDeviceSubtitle">Pon un sobrenombre fácil de recordar para este equipo:</p>
       <div class="form-group">
-        <label for="renameDeviceInput">Sobrenombre en tu lista:</label>
-        <input type="text" id="renameDeviceInput" maxlength="40" placeholder="Ej: PC Contabilidad, Laptop Jefe, Servidor Linux..." autocomplete="off">
+        <label for="renameDeviceInput">Sobrenombre en tu lista</label>
+        <input type="text" id="renameDeviceInput" class="anypc-modal-input" maxlength="40" placeholder="Ej: PC Contabilidad, Laptop Jefe, Servidor Linux..." autocomplete="off">
       </div>
-      <div class="modal-actions" style="flex-wrap:wrap; gap:8px;">
+      <div class="modal-actions anypc-modal-footer">
         <button type="button" id="btnClearDeviceAlias" class="btn-secondary" title="Volver al nombre original del equipo">Original</button>
         <button type="button" id="btnCancelRename" class="btn-secondary">Cancelar</button>
-        <button type="button" id="btnSaveRename" class="btn-primary">Guardar</button>
+        <button type="button" id="btnSaveRename" class="btn-primary anypc-btn-emerald">Guardar</button>
       </div>
     </div>
   </div>
