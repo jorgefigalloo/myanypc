@@ -2,7 +2,7 @@
 set -e
 
 echo "========================================================"
-echo "  AnyPC Enterprise v3.11.1 — Instalador para Linux"
+echo "  AnyPC Enterprise v4.2.0 — Instalador para Linux"
 echo "========================================================"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -93,7 +93,7 @@ cat > "$LAUNCHER_SH" <<EOF
 #!/usr/bin/env bash
 APP_DIR="$INSTALL_DIR"
 NODE_BIN="$NODE_BIN"
-URL="http://127.0.0.1:5050/index.html?v=3.11.1"
+URL="http://127.0.0.1:5050/index.html?v=4.2.0"
 mkdir -p "\$HOME/.config/anypc" "\$HOME/.config/anypc/app-profile"
 
 if ! curl -fsS "http://127.0.0.1:5050/api/info" >/dev/null 2>&1; then

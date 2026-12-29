@@ -8,6 +8,7 @@
     "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.2.0",
     "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.2.0",
     "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.2.0",
+    "linuxServiceScript": "https://myanypc.vercel.app/downloads/install-linux-service.sh?v=4.2.0",
     "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.2.0"
   }
 }

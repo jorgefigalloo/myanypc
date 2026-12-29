@@ -48,11 +48,18 @@ class LinuxAgent {
     this.screenWidth = 1366;
     this.screenHeight = 768;
     this.verifiedScreenSize = false;
-    this.isWayland = Boolean(
+    this.isSystemService = Boolean(
+      process.env.ANYPC_SYSTEM_SERVICE === '1' ||
+      (typeof process.getuid === 'function' && process.getuid() === 0)
+    );
+    this.isWayland = !this.isSystemService && Boolean(
       process.env.WAYLAND_DISPLAY ||
       (process.env.XDG_SESSION_TYPE || '').toLowerCase() === 'wayland'
     );
+    this.xauthority = process.env.XAUTHORITY || '';
+    this.lastX11ResolveAt = 0;
     this.display = this.detectDisplay();
+    this.resolveActiveX11Env(true);
     this.captureBackends = [];
     this.captureTool = null;
     this.inputTool = null;
@@ -79,6 +86,88 @@ class LinuxAgent {
     return ':0';
   }
 
+  resolveActiveX11Env(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && this.xauthority && fs.existsSync(this.xauthority) && (now - this.lastX11ResolveAt < 10000)) {
+      return;
+    }
+    this.lastX11ResolveAt = now;
+
+    // 1. Inspect running Xorg/X processes to obtain the exact active :N display and -auth cookie
+    // Works across GDM3 (Ubuntu/Debian), LightDM (Mint/Xubuntu), SDDM (KDE/Arch), both before & after login!
+    try {
+      const psOut = execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8', timeout: 2000 });
+      const lines = psOut.split('\n');
+      const candidates = [];
+      for (const line of lines) {
+        if (!/(?:^|\/)(?:Xorg|X|Xwayland)\b/.test(line)) continue;
+        if (line.includes('Xwayland') && !this.isSystemService) continue;
+        const dispMatch = line.match(/\s(:\d+(?:\.\d+)?)(?:\s|$)/);
+        const authMatch = line.match(/(?:-auth|--auth)\s+(\S+)/);
+        const disp = dispMatch ? dispMatch[1] : null;
+        const auth = authMatch ? authMatch[1] : null;
+        if (disp && auth && fs.existsSync(auth)) {
+          // Prefer non-greeter user Xorg (:1 / /run/user/1000) when both greeter and user session exist
+          const isUserSession = /\/run\/user\/[1-9]\d{3,}|\/home\//.test(auth);
+          candidates.push({ disp, auth, priority: isUserSession ? 2 : 1 });
+        }
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => b.priority - a.priority);
+        this.display = candidates[0].disp;
+        this.xauthority = candidates[0].auth;
+        return;
+      }
+    } catch (e) {}
+
+    // 2. Fallback: scan standard LightDM / GDM / SDDM / user Xauthority locations
+    const fallbackAuths = [
+      process.env.XAUTHORITY,
+      '/var/run/lightdm/root/:0',
+      '/var/run/lightdm/root/:1',
+      '/run/lightdm/root/:0'
+    ].filter(Boolean);
+
+    try {
+      if (fs.existsSync('/run/user')) {
+        for (const uidDir of fs.readdirSync('/run/user')) {
+          const gdmAuth = `/run/user/${uidDir}/gdm/Xauthority`;
+          if (fs.existsSync(gdmAuth)) fallbackAuths.push(gdmAuth);
+          const mutterAuth = `/run/user/${uidDir}/.mutter-Xwaylandauth`;
+          if (fs.existsSync(mutterAuth)) fallbackAuths.push(mutterAuth);
+        }
+      }
+    } catch (e) {}
+
+    try {
+      if (fs.existsSync('/var/run/sddm')) {
+        for (const f of fs.readdirSync('/var/run/sddm')) {
+          fallbackAuths.push(path.join('/var/run/sddm', f));
+        }
+      }
+    } catch (e) {}
+
+    for (const candidate of fallbackAuths) {
+      try {
+        if (candidate && fs.existsSync(candidate)) {
+          this.xauthority = candidate;
+          break;
+        }
+      } catch (e) {}
+    }
+
+    if (!this.display) this.display = this.detectDisplay();
+  }
+
+  getX11Env() {
+    if (this.isSystemService) {
+      this.resolveActiveX11Env(false);
+    }
+    const env = { ...process.env, DISPLAY: this.display };
+    if (this.xauthority) env.XAUTHORITY = this.xauthority;
+    return env;
+  }
+
   emitBinaryFrame(imageData) {
     const wsFrame = Buffer.alloc(1 + 8 + imageData.length);
     wsFrame.writeUInt8(0x01, 0);
@@ -95,7 +184,7 @@ class LinuxAgent {
   }
 
   detectScreenSize() {
-    const env = { ...process.env, DISPLAY: this.display };
+    const env = this.getX11Env();
     try {
       const out = execFileSync('xrandr', ['--current'], { encoding: 'utf8', env, timeout: 2500 });
       const curMatch = out.match(/current\s+(\d+)\s*x\s*(\d+)/i);
@@ -256,7 +345,7 @@ class LinuxAgent {
   }
 
   runCaptureBackend(tool, quality, cb) {
-    const env = { ...process.env, DISPLAY: this.display };
+    const env = this.getX11Env();
     const qSafe = Math.max(20, Math.min(95, quality || 60));
 
     if (tool === 'ffmpeg') {
@@ -422,7 +511,16 @@ class LinuxAgent {
       if (this.consecutiveErrors === 1 || this.consecutiveErrors % 5 === 0) {
         console.warn(`[LinuxAgent] Error capturando con ${activeTool}:`, err ? err.message : 'desconocido');
       }
+      if (this.consecutiveErrors === 2 && this.isSystemService) {
+        // Re-detect active X11 DISPLAY/XAUTHORITY (handles GDM/LightDM login -> user desktop transition seamlessly)
+        this.resolveActiveX11Env(true);
+        this.detectScreenSize();
+      }
       if (this.consecutiveErrors >= 3) {
+        if (this.isSystemService) {
+          this.resolveActiveX11Env(true);
+          this.detectScreenSize();
+        }
         const curIdx = this.captureBackends.indexOf(activeTool);
         this.consecutiveErrors = 0;
         if (curIdx >= 0 && curIdx + 1 < this.captureBackends.length) {
@@ -464,7 +562,7 @@ class LinuxAgent {
       return;
     }
 
-    const env = { ...process.env, DISPLAY: this.display };
+    const env = this.getX11Env();
     if (this.inputTool === 'xdotool') {
       const btnMap = (b) => (Number(b) === 2 ? '3' : (Number(b) === 1 ? '2' : '1'));
       if (op === 'MOVE' && parts.length >= 3) {

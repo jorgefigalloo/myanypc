@@ -470,3 +470,8 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - **Área derecha (`Controlar escritorio remoto`):** tarjeta limpia con input grande, botón azul **`Conectar`** dividido con menú `▾` (*Escritorio / Solo Ver / Archivos / Terminal*), barra de pestañas con iconos (`🕒 Recientes`, `★ Favoritos`, `🧭 Wi-Fi LAN`, `📇 Libreta`) + buscador + conmutador Cuadrícula/Lista (`⊞`/`☰`), tarjetas OS con cabecera índigo/azul y menú `⋮`, y barra inferior de estado con enlace directo a **Configurar servidor Relay 443**.
 2. **Distribución y Actualización Windows en `AnyPC-Windows.zip` (`landing/version.json`, `server.js`, `NativeHttpServer.cs`):**
    - Se empaqueta `AnyPC.exe` dentro de `AnyPC-Windows.zip` para las descargas web y el botón `⬆️ Actualizar`, reduciendo alertas de navegador ante ejecutables `.exe` sin firma comercial EV.
+
+3. **Servicio Pre-Login Linux (`systemd` + Detección Dinámica `DISPLAY`/`XAUTHORITY`):**
+   - `core/config.js` incorpora `/etc/anypc/config.json` como configuración compartida de máquina en Linux.
+   - `core/platform/linux-agent.js` añade `resolveActiveX11Env()` (inspeccionando `Xorg`/`X` `-auth` y rutas GDM3/LightDM/SDDM) con re-detección automática al pasar de la pantalla de login al escritorio del usuario.
+   - Nuevos scripts con fin de línea LF en `installers/install-linux-service.sh` (soporta `--enable-xorg-login` para GDM3) y `installers/uninstall-linux-service.sh`, sincronizados a `landing/downloads/`.

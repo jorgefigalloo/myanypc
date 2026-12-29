@@ -21,6 +21,9 @@ function getMachineConfigPath() {
     const programData = process.env.ProgramData || 'C:\\ProgramData';
     return path.join(programData, 'AnyPC', 'config.json');
   }
+  if (process.platform === 'linux') {
+    return '/etc/anypc/config.json';
+  }
   return null;
 }
 
