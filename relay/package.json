@@ -1,0 +1,12 @@
+{
+  "name": "anypc-relay-server",
+  "version": "4.0.0",
+  "description": "Servidor Relay + Directorio WSS 443 Anti-FortiGate para AnyPC Enterprise",
+  "main": "relay-server.js",
+  "scripts": {
+    "start": "node relay-server.js"
+  },
+  "dependencies": {
+    "ws": "^8.22.0"
+  }
+}

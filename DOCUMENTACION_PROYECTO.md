@@ -423,3 +423,23 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - `installers/install-linux.sh` instala automáticamente `python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good` (además de herramientas X11 para máximo rendimiento si se elige `Ubuntu on Xorg`).
 3. **Hotfix PipeWire / PyGObject (`v3.11.1`):**
    - En `agent/linux/anypc-wayland-agent.py`, `Gio.UnixFDList` en PyGObject expone `.get(fd_index)` (duplicando el descriptor PipeWire de forma segura) y no `.steal()`; además se cerró `pw_fd` en `shutdown()`, se eliminó `videorate` de la cadena `pipewiresrc` para evitar bloqueos de negociación DMA-BUF y se comprobó `find_property("keepalive-time")` con limitación interna a ~30 FPS (`0.032s`).
+
+
+---
+
+### V. Endurecimiento de Seguridad Integral, Cifrado E2EE Real y Relay Corporativo WSS 443 Anti-FortiGate (v4.0.0)
+1. **Higiene de Repositorio y Secretos (`.gitignore`):**
+   - Se excluyeron del control de versiones (`git rm --cached` + `.gitignore`) archivos sensibles y binarios externos: `config.json`, `audit.log`, `android/anypc-release.keystore`, `AnyPC.apk.idsig` y `cloudflared.exe`.
+2. **Protección Anti-CSWSH / Anti-CSRF Local (`core/security.js`, `launcher/modules/NativeSecurity.cs`, `server.js`, `NativeHttpServer.cs`, `NativeWsServer.cs`, `public/app.js`):**
+   - Cada proceso genera un token efímero de 256 bits (`localControlToken`) expuesto solo en `/api/info` para loopback con `Origin` válido (`127.0.0.1` / `localhost`).
+   - Todas las rutas `/api/settings/*` exigen `X-AnyPC-Token` + validación estricta de `Origin`, y `register_host_monitor` exige `localToken` válido para evitar secuestro desde pestañas externas (CSWSH).
+3. **Rate Limiting, PBKDF2-100k y Tiempo Constante en `AnyPC.exe` (`NativeSecurity.cs`, `NativeDiscovery.cs`, `NativeWsServer.cs`):**
+   - Se implementó bloqueo por fuerza bruta por IP (5 intentos -> 60 s + registro en `audit.log`) en `AnyPC.exe`, migración del hash C# por defecto a **PBKDF2-SHA512 (100,000 iteraciones)** con comparación en tiempo constante (`ConstantTimeEqualsString`), desactivación de TLS 1.0 (solo TLS 1.2/1.3) y validación de autenticación obligatoria en `chat_message`.
+4. **Anti-Spoofing de IDs en Directorio (`api/peer.js`, `landing/api/peer.js`, `core/peer-registry.js`, `NativeDiscovery.cs`):**
+   - Cada equipo persiste un `deviceSecret` local y deriva `ownerKey = SHA256("anypc-owner-v1:" + deviceSecret)`. El servidor almacena únicamente el hash unidireccional `ownerKeyHash = SHA256(ownerKey)` y rechaza (`403 Forbidden`) intentos de sobrescribir un ID perteneciente a otro equipo.
+5. **Bóveda Cifrada AES-256-GCM en Cliente Web (`public/js/password-vault.js`):**
+   - Las contraseñas recordadas se cifran con **AES-256-GCM** usando una llave `CryptoKey` **no-extraíble** almacenada en `IndexedDB`, migrando y eliminando automáticamente la clave legada en texto plano (`anypc_saved_passwords_v1`).
+6. **Cifrado Extremo a Extremo (E2EE) Real (`core/e2ee.js`, `launcher/modules/NativeSecurity.cs`, `public/js/e2ee-client.js`):**
+   - Handshake efímero **ECDH P-256** + derivación SHA-256/HMAC-SHA256 + **AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC)** interoperable byte a byte entre Navegador, Node.js y C# `.NET 4.0`. Cifra contraseñas, comandos de control, portapapeles, chat, archivos y frames binarios `NOVA` (paquetes `E2EE`) mostrando huella de verificación en la interfaz.
+7. **Servidor Relay Corporativo sobre WSS Puerto 443 (`relay/`, `core/relay-client.js`, `launcher/modules/NativeRelayClient.cs`):**
+   - Nuevo servidor auto-hospedable (`relay/relay-server.js`, `Dockerfile`, `nginx-443.conf`) con clave opcional (`RELAY_KEY` estilo RustDesk) que opera 100% sobre **HTTPS/WSS saliente por TCP 443** sin requerir `cloudflared`, puerto `7844` ni `ntfy.sh`, evitando bloqueos de firewalls corporativos **FortiGate**. Configurable directamente desde `#securityModal` (`POST /api/settings/network`).

@@ -169,3 +169,13 @@ compile-launcher.bat
 - **`agent/linux/anypc-wayland-agent.py` + `core/platform/linux-agent.js`:** Sustituye capturas ruidosas (`gnome-screenshot`/`gdbus-gnome` eliminados) por sesión combinada `org.freedesktop.portal.RemoteDesktop` + `ScreenCast` y flujo `pipewiresrc ! jpegenc ! appsink` emitiendo frames `NOVA` + control remoto completo (`NotifyPointer*`, `NotifyKeyboardKeysym` con `toX11KeySymCode` en `core/platform/vk-map.js`).
 - **Instalador (`installers/install-linux.sh`):** Instala `python3-gi`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire` y `gstreamer1.0-plugins-good` en sesiones Wayland automáticamente.
 - **Hotfix PyGObject (`v3.11.1`):** Usa `out_fd_list.get(fd_index)` en lugar de `.steal(fd_index)` en `Gio.UnixFDList` (cerrando `self.pw_fd` en `shutdown()`), verifica `src.find_property("keepalive-time")` y elimina `videorate` del pipeline `pipewiresrc` usando limitación de tasa en `on_new_sample` (~30 FPS).
+
+
+---
+
+## 16. Seguridad Integral, E2EE Real y Relay Corporativo WSS 443 (`v4.0.0`)
+- **Control Local Anti-CSWSH (`core/security.js`, `launcher/modules/NativeSecurity.cs`):** Todo endpoint `/api/settings/*` y `register_host_monitor` valida `Origin` (`127.0.0.1`/`localhost`) y el header/campo `X-AnyPC-Token` (`localControlToken` efímero de 256 bits).
+- **Cifrado E2EE Nativo (`core/e2ee.js`, `NativeSecurity.cs`, `public/js/e2ee-client.js`):** Negociación `e2ee_hello` -> `e2ee_ready` (ECDH P-256 + SHA-256 KDF + AES-256-CBC + HMAC-SHA256) antes de enviar `auth`. Compilar C# siempre con `/r:System.Core.dll` incluyendo `NativeSecurity.cs` y `NativeRelayClient.cs`.
+- **Anti-Spoofing de Peers (`api/peer.js`, `relay/relay-server.js`):** Vinculación de propiedad mediante `ownerKey` -> `ownerKeyHash` (nunca exponer `ownerKey` en `GET /api/peer` ni en `ntfy.sh`).
+- **Relay WSS 443 Anti-FortiGate (`relay/`, `core/relay-client.js`, `NativeRelayClient.cs`):** Canal saliente puro sobre TCP 443 (`wss://<relay>/relay`) con `relayKey` opcional y opción `disableCloudflared` en `POST /api/settings/network`. Cuando el Relay 443 está configurado, se omite `ntfy.sh` automáticamente.
+- **Bóveda Cifrada (`public/js/password-vault.js`):** Cifrado `AES-256-GCM` con `CryptoKey` no extraíble en `IndexedDB`, purgando automáticamente la clave legada `anypc_saved_passwords_v1`.

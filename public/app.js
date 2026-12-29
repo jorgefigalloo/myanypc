@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ANYPC ENTERPRISE CLIENT ENGINE
  * Ultra-Low Latency Canvas Streaming & Bidirectional Win32 Remote Controller
  * Full AnyDesk Dual-Card Workflow + Realtime Interactive Consent System
@@ -213,6 +213,41 @@
   // =============================================================
   let hostInfo = null;
   let isHostMachine = false;
+  let localControlToken = '';
+
+  function localApiFetch(url, options = {}) {
+    const opts = Object.assign({}, options);
+    const headers = Object.assign({}, opts.headers || {});
+    if (localControlToken) {
+      headers['X-AnyPC-Token'] = localControlToken;
+    }
+    opts.headers = headers;
+    return fetch(url, opts);
+  }
+
+  function relayUrlToHttpBase(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    const trimmed = raw.trim().replace(/\/+$/, '');
+    if (!trimmed) return '';
+    if (/^wss:\/\//i.test(trimmed)) return trimmed.replace(/^wss:/i, 'https:');
+    if (/^ws:\/\//i.test(trimmed)) return trimmed.replace(/^ws:/i, 'http:');
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return 'https://' + trimmed;
+  }
+
+  function relayUrlToWsBase(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    const trimmed = raw.trim().replace(/\/+$/, '');
+    if (!trimmed) return '';
+    if (/^wss?:\/\//i.test(trimmed)) return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed.replace(/^http/i, 'ws');
+    return 'wss://' + trimmed;
+  }
+
+  function getConfiguredRelayUrl() {
+    if (hostInfo && hostInfo.relayUrl) return hostInfo.relayUrl;
+    try { return localStorage.getItem('anypc_relay_url') || ''; } catch (_) { return ''; }
+  }
 
   function getOrCreateClientDeviceId() {
     let id = localStorage.getItem('anypc_client_device_id');
@@ -239,45 +274,34 @@
   let lastBrowserNtfyAt = 0;
 
   function publishSelfToCloudBrowser(info) {
+    // v4.0.0: Peer registration is signed exclusively by the Host backend using ownerKey (anti-spoofing).
+    // Browser tabs no longer publish unsigned peer updates to public endpoints.
     if (!info || !info.deviceId) return;
-    try {
-      const clean = String(info.deviceId).toUpperCase().replace(/^ANYPC[-_\s]*/i, '').replace(/[^A-Z0-9]/g, '');
-      if (!clean) return;
-      const lanIps = Array.isArray(info.lanIps) ? info.lanIps.map(x => (typeof x === 'string' ? x : x.address)).filter(Boolean) : [];
-      const payload = {
-        id: info.deviceId,
-        name: info.deviceName || 'PC Anfitriona',
-        tunnelUrl: info.publicTunnelUrl || '',
-        localUrl: lanIps.length > 0 ? `http://${lanIps[0]}:${info.port || 5050}` : '',
-        lanIps,
-        port: info.port || 5050,
-        ts: Date.now()
-      };
-      fetch(`https://myanypc.vercel.app/api/peer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      }).catch(() => {});
-
-      // Throttle direct ntfy browser posts so open tabs don't exhaust ntfy's 250/day IP quota
-      const sig = `${payload.tunnelUrl}|${lanIps.join(',')}`;
-      const now = Date.now();
-      if (payload.tunnelUrl && (sig !== lastBrowserNtfySig || (now - lastBrowserNtfyAt) > 1200000)) {
-        lastBrowserNtfySig = sig;
-        lastBrowserNtfyAt = now;
-        fetch(`https://ntfy.sh/anypc_peer_v2_${clean}`, {
-          method: 'POST',
-          body: JSON.stringify(payload)
-        }).catch(() => {});
-      }
-    } catch (e) {}
   }
 
   async function lookupCloudPeerFromBrowser(cleanId) {
     if (!cleanId || cleanId.length < 4) return null;
+
+    // 0. Check configured Corporate Relay 443 first (bypasses FortiGate / avoids ntfy.sh)
+    const configuredRelayHttp = relayUrlToHttpBase(getConfiguredRelayUrl());
+    if (configuredRelayHttp) {
+      try {
+        const rCtrl = new AbortController();
+        const rTimer = setTimeout(() => rCtrl.abort(), 4500);
+        const rRes = await fetch(`${configuredRelayHttp}/api/peer?id=${encodeURIComponent(cleanId)}`, { signal: rCtrl.signal });
+        clearTimeout(rTimer);
+        if (rRes.ok) {
+          const rData = await rRes.json();
+          if (rData && rData.found && rData.peer) {
+            return rData.peer;
+          }
+        }
+      } catch (e) {}
+    }
+
     let vercelPeer = null;
 
-    // 1. Try Vercel Serverless Registry first
+    // 1. Try Vercel Serverless Registry
     try {
       const vCtrl = new AbortController();
       const vTimer = setTimeout(() => vCtrl.abort(), 5000);
@@ -287,14 +311,14 @@
         const vData = await vRes.json();
         if (vData && vData.found && vData.peer) {
           vercelPeer = vData.peer;
-          if (vercelPeer.tunnelUrl) {
+          if (vercelPeer.relayUrl || vercelPeer.tunnelUrl) {
             return vercelPeer;
           }
         }
       }
     } catch (e) {}
 
-    // 2. Fallback / tunnel enrichment from ntfy.sh (server-filtered last 2h, immune to local PC clock skew)
+    // 2. Fallback from ntfy.sh only if no Relay/Vercel endpoint found
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 7000);
@@ -312,7 +336,7 @@
             const msg = JSON.parse(evt.message);
             if (msg && msg.id) {
               newest = msg;
-              if (msg.tunnelUrl) newestWithTunnel = msg;
+              if (msg.relayUrl || msg.tunnelUrl) newestWithTunnel = msg;
             }
           }
         } catch (e) {}
@@ -337,7 +361,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v3.11.1 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v4.0.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -398,7 +422,7 @@
           btnUpd.disabled = true;
           btnUpd.innerHTML = '<span>⏳ Actualizando...</span>';
           try {
-            const uRes = await fetch('/api/settings/update', { method: 'POST' });
+            const uRes = await localApiFetch('/api/settings/update', { method: 'POST' });
             const uData = await uRes.json().catch(() => ({}));
             if (uRes.ok && uData.success) {
               showNoticeModal('Actualizando AnyPC', `Actualizando a v${info.version}. La página se recargará automáticamente en unos segundos...`, '⬆️');
@@ -436,7 +460,8 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '3.11.1';
+        const verStr = hostInfo.version || '4.0.0';
+        localControlToken = hostInfo.localToken || localControlToken || '';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
                         window.location.hostname === '127.0.0.1';
@@ -445,27 +470,15 @@
           // You are on the Host PC
           checkForAppUpdates(verStr, hostInfo.platform);
           initHostMonitor();
-          publishSelfToCloudBrowser(hostInfo);
-          setInterval(() => { if (hostInfo) publishSelfToCloudBrowser(hostInfo); }, 180000);
           hostDeviceId.textContent = hostInfo.deviceId;
           hostNameVal.textContent = hostInfo.deviceName;
           tbHostName.textContent = hostInfo.deviceName;
-          if (globalStatusText) {
-            if (hostInfo.publicTunnelUrl) {
-              globalStatusText.textContent = `Listo (v${verStr} • Cloud + Wi-Fi Activo)`;
-              globalStatusText.title = hostInfo.publicTunnelUrl;
-            } else if (hostInfo.tunnelError) {
-              globalStatusText.textContent = `Wi-Fi Activo (Sin túnel Internet • v${verStr})`;
-              globalStatusText.title = hostInfo.tunnelError;
-            } else {
-              globalStatusText.textContent = `Conectando Internet... (Wi-Fi Activo • v${verStr})`;
-            }
-          }
-          if (!hostInfo.publicTunnelUrl) {
+          updateGlobalStatusBanner(verStr);
+          if (!hostInfo.publicTunnelUrl && !hostInfo.relayConnected && !hostInfo.disableCloudflared) {
             let tunnelChecks = 0;
             const tunnelWatch = setInterval(async () => {
               tunnelChecks++;
-              if (tunnelChecks > 24 || (hostInfo && hostInfo.publicTunnelUrl)) {
+              if (tunnelChecks > 24 || (hostInfo && (hostInfo.publicTunnelUrl || hostInfo.relayConnected))) {
                 clearInterval(tunnelWatch);
                 return;
               }
@@ -473,17 +486,13 @@
                 const r = await fetch('/api/info');
                 if (r.ok) {
                   const latest = await r.json();
-                  if (latest && latest.publicTunnelUrl) {
+                  if (latest) {
                     hostInfo = latest;
-                    publishSelfToCloudBrowser(hostInfo);
-                    if (globalStatusText) {
-                      globalStatusText.textContent = `Listo (v${verStr} • Cloud + Wi-Fi Activo)`;
-                      globalStatusText.title = latest.publicTunnelUrl;
+                    if (latest.localToken) localControlToken = latest.localToken;
+                    updateGlobalStatusBanner(verStr);
+                    if (latest.publicTunnelUrl || latest.relayConnected) {
+                      clearInterval(tunnelWatch);
                     }
-                    clearInterval(tunnelWatch);
-                  } else if (latest && latest.tunnelError && globalStatusText) {
-                    globalStatusText.textContent = `Wi-Fi Activo (Sin túnel Internet • v${verStr})`;
-                    globalStatusText.title = latest.tunnelError;
                   }
                 }
               } catch (e) {}
@@ -628,6 +637,28 @@
     });
   }
 
+  function updateGlobalStatusBanner(verOverride) {
+    if (!globalStatusText) return;
+    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.0.0';
+    if (hostInfo && hostInfo.relayConnected) {
+      globalStatusText.textContent = `Listo (v${verStr} • 🛡️ Relay 443 + E2EE Activo)`;
+      globalStatusText.title = hostInfo.relayUrl || 'Relay 443 conectado';
+    } else if (hostInfo && hostInfo.publicTunnelUrl) {
+      globalStatusText.textContent = `Listo (v${verStr} • Cloud + Wi-Fi + E2EE)`;
+      globalStatusText.title = hostInfo.publicTunnelUrl;
+    } else if (hostInfo && hostInfo.relayError) {
+      globalStatusText.textContent = `Wi-Fi Activo (Relay 443 reconectando • v${verStr})`;
+      globalStatusText.title = hostInfo.relayError;
+    } else if (hostInfo && hostInfo.tunnelError) {
+      globalStatusText.textContent = `Wi-Fi Activo (Sin túnel Internet • v${verStr})`;
+      globalStatusText.title = hostInfo.tunnelError;
+    } else if (hostInfo && hostInfo.disableCloudflared && !hostInfo.relayUrl) {
+      globalStatusText.textContent = `Solo Wi-Fi LAN (v${verStr} • E2EE)`;
+    } else {
+      globalStatusText.textContent = `Conectando Internet... (Wi-Fi Activo • v${verStr})`;
+    }
+  }
+
   // =============================================================
   // 2. Background Host Monitor Socket
   // =============================================================
@@ -642,12 +673,8 @@
       hostWs = new WebSocket(monitorWsUrl);
 
       hostWs.onopen = () => {
-        hostWs.send(JSON.stringify({ type: 'register_host_monitor' }));
-        if (globalStatusText) {
-          globalStatusText.textContent = (hostInfo && hostInfo.publicTunnelUrl)
-            ? 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)'
-            : (hostInfo && hostInfo.tunnelError ? 'Wi-Fi Activo (Sin túnel Internet • v3.6.0)' : 'Conectando Internet... (Wi-Fi Activo • v3.6.0)');
-        }
+        hostWs.send(JSON.stringify({ type: 'register_host_monitor', localToken: localControlToken }));
+        updateGlobalStatusBanner();
       };
 
       hostWs.onmessage = (event) => {
@@ -669,14 +696,19 @@
             appendChatMessage(msg);
           } else if (msg.type === 'file_transfer') {
             appendFileTransfer(msg);
+          } else if (msg.type === 'relay_status') {
+            if (hostInfo) {
+              hostInfo.relayConnected = Boolean(msg.connected);
+              hostInfo.relayError = msg.lastError || null;
+              if (msg.relayUrl !== undefined) hostInfo.relayUrl = msg.relayUrl;
+            }
+            updateGlobalStatusBanner();
+            if (typeof updateRelayStatusBadge === 'function') updateRelayStatusBadge();
           } else if (msg.type === 'tunnel_ready' && msg.publicTunnelUrl) {
             if (hostInfo) {
               hostInfo.publicTunnelUrl = msg.publicTunnelUrl;
-              publishSelfToCloudBrowser(hostInfo);
             }
-            if (globalStatusText) {
-              globalStatusText.textContent = 'Listo (v3.6.0 • Cloud + Wi-Fi Activo)';
-            }
+            updateGlobalStatusBanner();
           }
         } catch (e) {
           // Non-JSON or binary
@@ -881,14 +913,25 @@
         }
       } catch (e) {}
 
-      // Always check directly from browser (Vercel + ntfy.sh) and merge freshest tunnel/LAN candidates
+      // Always check directly from browser (Relay 443 + Vercel + ntfy fallback) and merge candidates
       const cloudPeer = await lookupCloudPeerFromBrowser(inputClean);
       if (cloudPeer) {
+        if (cloudPeer.relayClientUrl) {
+          const idxR = candidateUrls.indexOf(cloudPeer.relayClientUrl);
+          if (idxR !== -1) candidateUrls.splice(idxR, 1);
+          candidateUrls.unshift(cloudPeer.relayClientUrl);
+        } else if (cloudPeer.relayUrl) {
+          const rWs = relayUrlToWsBase(cloudPeer.relayUrl);
+          if (rWs) {
+            const rClient = `${rWs}/relay?role=client&target=${encodeURIComponent(inputClean)}`;
+            const idxR = candidateUrls.indexOf(rClient);
+            if (idxR !== -1) candidateUrls.splice(idxR, 1);
+            candidateUrls.unshift(rClient);
+          }
+        }
         if (cloudPeer.tunnelUrl) {
           const freshWs = cloudPeer.tunnelUrl.replace(/^http/i, 'ws');
-          const idx = candidateUrls.indexOf(freshWs);
-          if (idx !== -1) candidateUrls.splice(idx, 1);
-          candidateUrls.unshift(freshWs);
+          addCandidate(freshWs);
         }
         if (Array.isArray(cloudPeer.recentTunnelUrls)) {
           for (const rt of cloudPeer.recentTunnelUrls) {
@@ -907,19 +950,20 @@
     }
 
     if (candidateUrls.length > 0) {
-      // If running over HTTPS (e.g. myanypc.vercel.app mobile app), filter/prioritize wss:// tunnels (browsers block ws:// on https pages)
+      const rankUrl = (u) => {
+        if (u.includes('/relay?role=client')) return window.location.protocol === 'https:' ? 0 : 1;
+        if (u.includes('trycloudflare.com')) return 2;
+        return 0; // Direct LAN when on HTTP
+      };
       if (window.location.protocol === 'https:') {
         const wssOnly = candidateUrls.filter(u => u.startsWith('wss://'));
         if (wssOnly.length > 0) {
+          wssOnly.sort((a, b) => rankUrl(a) - rankUrl(b));
           return { url: wssOnly[0], candidateUrls: wssOnly };
         }
       } else {
-        // If running over HTTP, prioritize direct LAN (1-2ms latency) before Cloudflare Tunnel
-        candidateUrls.sort((a, b) => {
-          const aIsTunnel = a.includes('trycloudflare.com') ? 1 : 0;
-          const bIsTunnel = b.includes('trycloudflare.com') ? 1 : 0;
-          return aIsTunnel - bIsTunnel;
-        });
+        // On HTTP: Direct LAN (0) -> Relay 443 (1) -> Cloudflare Tunnel (2)
+        candidateUrls.sort((a, b) => rankUrl(a) - rankUrl(b));
       }
       return { url: candidateUrls[0], candidateUrls };
     }
@@ -1049,8 +1093,8 @@
       };
 
       let wsAttempt = null;
-      const isLanCandidate = !currentUrl.includes('trycloudflare.com');
-      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 1500 : 7500;
+      const isLanCandidate = !currentUrl.includes('trycloudflare.com') && !currentUrl.includes('/relay?role=client');
+      const timeoutMs = (isLanCandidate && index + 1 < candidateUrls.length) ? 1500 : 8500;
       const connectTimeout = setTimeout(() => {
         if (!opened) {
           tryNext();
@@ -1060,16 +1104,62 @@
       try {
         wsAttempt = new WebSocket(currentUrl);
         wsAttempt.binaryType = 'arraybuffer';
+        wsAttempt._e2ee = null;
+        wsAttempt._e2eeHandshake = null;
+        wsAttempt._e2eeAuthSent = false;
+        wsAttempt._e2eeFallbackTimer = null;
+        wsAttempt._pendingInitialPayload = authPayload;
+        wsAttempt._sendQueue = Promise.resolve();
+        wsAttempt._recvQueue = Promise.resolve();
+        wsAttempt._transportHint = currentUrl.includes('/relay?role=client') ? 'relay' : (currentUrl.startsWith('wss://') ? 'wss' : 'lan');
+        const rawSend = wsAttempt.send.bind(wsAttempt);
+        wsAttempt._rawSend = rawSend;
+        wsAttempt.send = function (payload) {
+          if (wsAttempt._e2ee && typeof payload === 'string') {
+            wsAttempt._sendQueue = wsAttempt._sendQueue.then(async () => {
+              if (wsAttempt.readyState !== WebSocket.OPEN) return;
+              const encEnv = await wsAttempt._e2ee.encryptTextEnvelope(payload);
+              rawSend(encEnv);
+            }).catch(() => {});
+            return;
+          }
+          rawSend(payload);
+        };
         clientWs = wsAttempt;
 
-        wsAttempt.onopen = () => {
+        wsAttempt.onopen = async () => {
           if (fallbackTriggered) {
             try { wsAttempt.close(); } catch (e) {}
             return;
           }
           opened = true;
           clearTimeout(connectTimeout);
-          wsAttempt.send(JSON.stringify(authPayload));
+
+          // Negotiate real End-to-End Encryption (ECDH P-256 + AES-256-CBC + HMAC-SHA256) BEFORE sending auth/password
+          if (window.AnyPCE2EE && window.AnyPCE2EE.isSupported()) {
+            try {
+              const hs = await window.AnyPCE2EE.createClientHandshake();
+              if (hs && wsAttempt.readyState === WebSocket.OPEN) {
+                wsAttempt._e2eeHandshake = hs;
+                wsAttempt._rawSend(JSON.stringify({
+                  type: 'e2ee_hello',
+                  proto: hs.proto,
+                  pubKey: hs.clientPubBase64
+                }));
+                // Backward-compatibility fallback if connecting to an older host (< v4.0.0)
+                wsAttempt._e2eeFallbackTimer = setTimeout(() => {
+                  if (!wsAttempt._e2eeAuthSent && wsAttempt.readyState === WebSocket.OPEN) {
+                    wsAttempt._e2eeAuthSent = true;
+                    wsAttempt._rawSend(JSON.stringify(authPayload));
+                  }
+                }, 900);
+                return;
+              }
+            } catch (_) {}
+          }
+
+          wsAttempt._e2eeAuthSent = true;
+          wsAttempt._rawSend(JSON.stringify(authPayload));
         };
 
         wsAttempt.onmessage = handleClientServerMessage;
@@ -1299,11 +1389,78 @@
   });
 
   function handleClientServerMessage(event) {
-    if (typeof event.data === 'string') {
-      try {
-        const msg = JSON.parse(event.data);
+    const ws = clientWs;
+    if (!ws) return;
 
-        if (msg.type === 'auth_ok') {
+    if (typeof event.data === 'string') {
+      ws._recvQueue = (ws._recvQueue || Promise.resolve()).then(async () => {
+        try {
+          let msg = JSON.parse(event.data);
+          if (!msg || !msg.type) return;
+
+          if (msg.type === 'e2ee_ready' && ws._e2eeHandshake && !ws._e2ee) {
+            if (ws._e2eeFallbackTimer) {
+              clearTimeout(ws._e2eeFallbackTimer);
+              ws._e2eeFallbackTimer = null;
+            }
+            const session = await ws._e2eeHandshake.complete(msg.pubKey);
+            ws._e2ee = session;
+            ws._e2eeHandshake = null;
+            if (!ws._e2eeAuthSent && ws._pendingInitialPayload && ws.readyState === WebSocket.OPEN) {
+              ws._e2eeAuthSent = true;
+              ws.send(JSON.stringify(ws._pendingInitialPayload));
+            }
+            return;
+          }
+
+          if (msg.type === 'e2ee_error') {
+            if (ws._e2eeFallbackTimer) clearTimeout(ws._e2eeFallbackTimer);
+            showAuthError(msg.error || 'No se pudo establecer el cifrado E2EE.');
+            resetClientButtons();
+            waitingModal.classList.add('hidden');
+            try { ws.close(); } catch (_) {}
+            return;
+          }
+
+          if (msg.type === 'e2ee' && ws._e2ee) {
+            const plainText = await ws._e2ee.decryptTextEnvelope(msg);
+            msg = JSON.parse(plainText);
+          }
+
+          dispatchClientJsonMessage(msg);
+        } catch (e) {
+          console.error('WS/E2EE message error:', e);
+        }
+      });
+      return;
+    }
+
+    const processBinary = (buf) => {
+      if (ws._e2ee && window.AnyPCE2EE && window.AnyPCE2EE.isE2eeBinaryFrame(buf)) {
+        ws._e2ee.decryptBinaryFrame(buf).then((plainBuf) => {
+          handleFrameData(plainBuf);
+        }).catch((err) => {
+          console.error('E2EE frame decrypt error:', err);
+        });
+      } else {
+        handleFrameData(buf);
+      }
+    };
+
+    if (event.data instanceof Blob) {
+      event.data.arrayBuffer().then(processBinary);
+      return;
+    }
+
+    if (event.data instanceof ArrayBuffer) {
+      processBinary(event.data);
+      return;
+    }
+  }
+
+  function dispatchClientJsonMessage(msg) {
+    try {
+      if (msg.type === 'auth_ok') {
           waitingModal.classList.add('hidden');
           if (pendingPasswordToSave && pendingRememberFlag && window.AnyPCPasswordVault) {
             const targetIdToSave = msg.deviceId || (remoteTargetInput ? remoteTargetInput.value : '');
@@ -1394,20 +1551,8 @@
           const latency = Math.max(1, Math.round(now - (msg.clientTime || msg.time || now)));
           hudPing.textContent = `${latency} ms`;
         }
-      } catch (e) {
-        console.error('JSON parse error:', e);
-      }
-      return;
-    }
-
-    if (event.data instanceof Blob) {
-      event.data.arrayBuffer().then(buf => handleFrameData(buf));
-      return;
-    }
-
-    if (event.data instanceof ArrayBuffer) {
-      handleFrameData(event.data);
-      return;
+    } catch (e) {
+      console.error('Dispatch error:', e);
     }
   }
 
@@ -1434,8 +1579,17 @@
       }
     }
     tbHostName.textContent = displayTitle;
-    tbProfileBadge.textContent = activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL';
-    tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : '#06b6d4';
+    const hasE2ee = Boolean(clientWs && clientWs._e2ee);
+    const e2eeFp = hasE2ee ? clientWs._e2ee.fingerprint : (msg.e2eeFingerprint || '');
+    const viaRelay = msg.transportMode === 'relay' || (clientWs && clientWs._transportHint === 'relay');
+    const secTag = hasE2ee
+      ? ` • 🔐 E2EE ${e2eeFp ? '#' + e2eeFp : ''}${viaRelay ? ' (Relay 443)' : ''}`
+      : (viaRelay ? ' • Relay 443' : '');
+    tbProfileBadge.textContent = (activeProfile === 'view_only' ? 'SOLO VER' : 'CONTROL') + secTag;
+    tbProfileBadge.style.color = activeProfile === 'view_only' ? '#f59e0b' : (hasE2ee ? '#34d399' : '#06b6d4');
+    tbProfileBadge.title = hasE2ee
+      ? `Cifrado extremo a extremo verificado (ECDH P-256 + AES-256-CBC + HMAC-SHA256). Huella: ${e2eeFp}`
+      : 'Conexión directa sin E2EE (navegador o host legacy)';
 
     if (msg.deviceId) {
       addRecentSession({
@@ -2231,7 +2385,7 @@
 
   async function loadAutostartState() {
     try {
-      const res = await fetch('/api/settings/autostart');
+      const res = await localApiFetch('/api/settings/autostart');
       const data = await res.json();
       if (toggleAutostart) toggleAutostart.checked = Boolean(data.enabled);
       updateAutostartBadge(Boolean(data.enabled));
@@ -2241,7 +2395,7 @@
   if (toggleAutostart) {
     toggleAutostart.addEventListener('change', async () => {
       try {
-        const res = await fetch('/api/settings/autostart', {
+        const res = await localApiFetch('/api/settings/autostart', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled: toggleAutostart.checked })
@@ -2259,12 +2413,12 @@
     btnInstallAnyPC.addEventListener('click', async () => {
       if (!isHostMachine) {
         const useCloudExe = window.location.hostname.includes('vercel.app') || window.location.pathname.startsWith('/app');
-        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=3.6.0' : '/AnyPC.exe';
+        window.location.href = useCloudExe ? '/downloads/AnyPC.exe?v=4.0.0' : '/AnyPC.exe';
         return;
       }
       try {
         if (lblInstallAnyPC) lblInstallAnyPC.textContent = 'Instalando...';
-        const res = await fetch('/api/settings/install', {
+        const res = await localApiFetch('/api/settings/install', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({})
@@ -2318,6 +2472,101 @@
   const btnUninstallAnyPC = document.getElementById('btnUninstallAnyPC');
   const maintenanceMsg = document.getElementById('maintenanceMsg');
 
+  // Corporate Relay 443 UI Controls
+  const relayStatusBadge = document.getElementById('relayStatusBadge');
+  const secRelayUrl = document.getElementById('secRelayUrl');
+  const secRelayKey = document.getElementById('secRelayKey');
+  const chkDisableCloudflared = document.getElementById('chkDisableCloudflared');
+  const relayFeedbackMsg = document.getElementById('relayFeedbackMsg');
+  const btnSaveRelayConfig = document.getElementById('btnSaveRelayConfig');
+
+  function updateRelayStatusBadge() {
+    if (!relayStatusBadge) return;
+    if (hostInfo && hostInfo.relayConnected) {
+      relayStatusBadge.textContent = `🟢 Conectado a Relay 443: ${hostInfo.relayUrl}`;
+      relayStatusBadge.style.color = '#34d399';
+    } else if (hostInfo && hostInfo.relayUrl) {
+      relayStatusBadge.textContent = hostInfo.relayError
+        ? `🟡 Relay configurado (${hostInfo.relayError})`
+        : `🟡 Conectando a Relay 443 (${hostInfo.relayUrl})...`;
+      relayStatusBadge.style.color = '#fbbf24';
+    } else {
+      relayStatusBadge.textContent = '⚪ Sin Relay 443 configurado (usando túnel estándar / LAN)';
+      relayStatusBadge.style.color = '#94a3b8';
+    }
+  }
+
+  function syncRelayModalFields() {
+    updateRelayStatusBadge();
+    if (secRelayUrl) secRelayUrl.value = (hostInfo && hostInfo.relayUrl) ? hostInfo.relayUrl : getConfiguredRelayUrl();
+    if (secRelayKey) {
+      secRelayKey.value = '';
+      secRelayKey.placeholder = (hostInfo && hostInfo.relayHasKey)
+        ? '•••••••• (Clave guardada — deja vacío para mantener)'
+        : 'Dejar vacío si el relay no exige clave';
+    }
+    if (chkDisableCloudflared) chkDisableCloudflared.checked = Boolean(hostInfo && hostInfo.disableCloudflared);
+    if (relayFeedbackMsg) relayFeedbackMsg.classList.add('hidden');
+  }
+
+  if (btnSaveRelayConfig) {
+    btnSaveRelayConfig.addEventListener('click', async () => {
+      const nextUrl = secRelayUrl ? secRelayUrl.value.trim() : '';
+      const typedKey = secRelayKey ? secRelayKey.value.trim() : '';
+      const disableCf = Boolean(chkDisableCloudflared && chkDisableCloudflared.checked);
+
+      if (relayFeedbackMsg) relayFeedbackMsg.classList.add('hidden');
+      btnSaveRelayConfig.disabled = true;
+      btnSaveRelayConfig.textContent = '⏳ Guardando...';
+      try {
+        try {
+          if (nextUrl) localStorage.setItem('anypc_relay_url', nextUrl);
+          else localStorage.removeItem('anypc_relay_url');
+        } catch (_) {}
+
+        const res = await localApiFetch('/api/settings/network', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            relayUrl: nextUrl,
+            relayKey: typedKey === '' && hostInfo && hostInfo.relayHasKey ? '__UNCHANGED__' : typedKey,
+            disableCloudflared: disableCf
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (hostInfo) {
+            hostInfo.relayUrl = data.relayUrl || '';
+            hostInfo.relayHasKey = Boolean(data.relayHasKey);
+            hostInfo.relayConnected = Boolean(data.relayConnected);
+            hostInfo.disableCloudflared = Boolean(data.disableCloudflared);
+          }
+          updateRelayStatusBadge();
+          updateGlobalStatusBanner();
+          if (relayFeedbackMsg) {
+            relayFeedbackMsg.className = 'auth-success-msg';
+            relayFeedbackMsg.textContent = '✅ ' + (data.message || 'Configuración de Relay 443 guardada.');
+            relayFeedbackMsg.classList.remove('hidden');
+          }
+          setTimeout(fetchHostInfo, 1800);
+        } else if (relayFeedbackMsg) {
+          relayFeedbackMsg.className = 'auth-error-msg';
+          relayFeedbackMsg.textContent = '⚠️ ' + (data.error || 'No se pudo guardar la configuración.');
+          relayFeedbackMsg.classList.remove('hidden');
+        }
+      } catch (e) {
+        if (relayFeedbackMsg) {
+          relayFeedbackMsg.className = 'auth-error-msg';
+          relayFeedbackMsg.textContent = 'Error de conexión con el servidor local.';
+          relayFeedbackMsg.classList.remove('hidden');
+        }
+      } finally {
+        btnSaveRelayConfig.disabled = false;
+        btnSaveRelayConfig.textContent = '💾 Guardar Configuración Relay 443';
+      }
+    });
+  }
+
   function updateServiceModeBadge() {
     if (!serviceModeBadge) return;
     if (hostInfo && hostInfo.serviceRunning) {
@@ -2344,7 +2593,7 @@
       btnCleanupOldVersions.disabled = true;
       btnCleanupOldVersions.textContent = '⏳ Limpiando versiones anteriores...';
       try {
-        const res = await fetch('/api/settings/cleanup-old', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const res = await localApiFetch('/api/settings/cleanup-old', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         const data = await res.json();
         showMaintenanceFeedback(!res.ok, (res.ok ? '✅ ' : '⚠️ ') + (data.message || data.error || 'Limpieza completada.'));
         fetchHostInfo();
@@ -2363,7 +2612,7 @@
       btnUninstallAnyPC.disabled = true;
       btnUninstallAnyPC.textContent = '⏳ Desinstalando...';
       try {
-        const res = await fetch('/api/settings/uninstall', {
+        const res = await localApiFetch('/api/settings/uninstall', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ purgeConfig })
@@ -2392,6 +2641,7 @@
     }
     syncSecurityModalUI();
     updateServiceModeBadge();
+    syncRelayModalFields();
     if (maintenanceMsg) maintenanceMsg.classList.add('hidden');
     securityModal.classList.remove('hidden');
     if (secErrorMsg) secErrorMsg.classList.add('hidden');
@@ -2451,7 +2701,7 @@
     btnSaveNewPassword.textContent = '⏳ Activando...';
 
     try {
-      const res = await fetch('/api/settings/password', {
+      const res = await localApiFetch('/api/settings/password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentKey, newPassword }),
@@ -2515,7 +2765,7 @@
       const currentKey = secCurrentKey.value.trim();
 
       try {
-        const res = await fetch('/api/settings/remove-password', {
+        const res = await localApiFetch('/api/settings/remove-password', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ currentKey })
@@ -2544,7 +2794,7 @@
     const currentKey = secCurrentKey.value.trim();
 
     try {
-      const res = await fetch('/api/settings/regenerate-pin', {
+      const res = await localApiFetch('/api/settings/regenerate-pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentKey })
@@ -3064,6 +3314,20 @@
     if (hswHeaderId) hswHeaderId.textContent = cId;
     if (hswClientName) hswClientName.textContent = cName;
     if (hswClientId) hswClientId.textContent = cId;
+    const hswSecBadge = document.getElementById('hswSecurityBadge');
+    if (hswSecBadge) {
+      if (session.e2ee) {
+        const fp = session.e2eeFingerprint ? ` #${session.e2eeFingerprint}` : '';
+        const via = session.transportMode === 'relay' ? ' • Relay 443' : '';
+        hswSecBadge.textContent = `🔐 E2EE${fp}${via}`;
+        hswSecBadge.title = 'Sesión cifrada de extremo a extremo (ECDH P-256 + AES-256-CBC + HMAC-SHA256)';
+        hswSecBadge.style.color = '#34d399';
+      } else {
+        hswSecBadge.textContent = session.transportMode === 'relay' ? '🔒 TLS (Relay 443)' : '⚠️ Sin E2EE (LAN/Legacy)';
+        hswSecBadge.title = 'Cliente sin negociación E2EE';
+        hswSecBadge.style.color = '#fbbf24';
+      }
+    }
     if (hswEvReqTime) hswEvReqTime.textContent = timeStr;
     if (hswEvStartTime) hswEvStartTime.textContent = timeStr;
 

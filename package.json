@@ -1,9 +1,10 @@
 {
   "name": "myanypc",
-  "version": "3.11.1",
-  "description": "AnyPC - Control Remoto Web de Ultra Baja Latencia (Alternativa a AnyDesk)",
+  "version": "4.0.0",
+  "description": "AnyPC - Control Remoto Web de Ultra Baja Latencia con E2EE y Relay WSS 443",
   "scripts": {
     "server": "node server.js",
+    "relay": "node relay/relay-server.js",
     "build": "echo 'AnyPC Landing Ready'"
   },
   "keywords": [

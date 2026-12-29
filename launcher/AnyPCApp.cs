@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,15 +19,15 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("3.11.1.0")]
-[assembly: AssemblyFileVersion("3.11.1.0")]
-[assembly: AssemblyInformationalVersion("3.11.1 Enterprise")]
+[assembly: AssemblyVersion("4.0.0.0")]
+[assembly: AssemblyFileVersion("4.0.0.0")]
+[assembly: AssemblyInformationalVersion("4.0.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "3.11.1";
+        public const string AppVersion = "4.0.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -54,7 +54,8 @@ namespace AnyPCApp
         [STAThread]
         static void Main(string[] args)
         {
-            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)12288 | (SecurityProtocolType)3072; }
+            catch { try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { } }
             TryCleanupOldBinary();
 
             Application.EnableVisualStyles();
@@ -467,9 +468,13 @@ namespace AnyPCApp
         static string deviceId;
         public static string GetDeviceId() { return deviceId; }
         static string deviceName;
+        static string deviceSecret;
         static string temporaryPin;
         static string passwordHash;
         static string passwordSalt;
+        static string relayUrl = "";
+        static string relayKey = "";
+        static bool disableCloudflared = false;
         static string publicTunnelUrl = "";
         static string lastTunnelError = "";
         static int serverPort = 5050;
@@ -488,6 +493,8 @@ namespace AnyPCApp
             public Stream Stream;
             public string Ip;
             public bool IsLocal;
+            public bool IsOutboundClientMode;
+            public string TransportMode = "direct";
             public bool IsHostMonitor;
             public bool IsAuthenticated;
             public string PermissionProfile = "full";
@@ -499,12 +506,19 @@ namespace AnyPCApp
             public string ClientName = "Cliente Remoto";
             public string ClientDeviceId = "ANYPC-REMOTE";
             public string RequestId;
+            internal E2eeSession E2ee;
             public int IsSendingFrame = 0;
             public readonly object WriteLock = new object();
 
-            public void SendText(string text)
+            public void SendRawText(string text)
             {
                 SendFrame(0x81, Encoding.UTF8.GetBytes(text));
+            }
+
+            public void SendText(string text)
+            {
+                string outText = E2ee != null ? E2ee.EncryptTextEnvelope(text) : text;
+                SendFrame(0x81, Encoding.UTF8.GetBytes(outText));
             }
 
             public void SendClose()
@@ -522,7 +536,11 @@ namespace AnyPCApp
                 if (Interlocked.CompareExchange(ref IsSendingFrame, 1, 0) != 0) return;
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    try { SendFrame(0x82, data); }
+                    try
+                    {
+                        byte[] outData = E2ee != null ? E2ee.EncryptBinaryFrame(data) : data;
+                        SendFrame(0x82, outData);
+                    }
                     finally { Interlocked.Exchange(ref IsSendingFrame, 0); }
                 });
             }
@@ -533,6 +551,11 @@ namespace AnyPCApp
                 {
                     lock (WriteLock)
                     {
+                        if (IsOutboundClientMode)
+                        {
+                            WriteMaskedClientFrame(Stream, opcode, payload);
+                            return;
+                        }
                         using (MemoryStream ms = new MemoryStream())
                         {
                             ms.WriteByte(opcode);

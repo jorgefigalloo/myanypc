@@ -46,9 +46,16 @@ namespace AnyPCApp
             if (string.Equals(savedHost, deviceName, StringComparison.OrdinalIgnoreCase))
             {
                 deviceId = dict.ContainsKey("deviceId") && dict["deviceId"] != null ? dict["deviceId"].ToString() : null;
+                deviceSecret = dict.ContainsKey("deviceSecret") && dict["deviceSecret"] != null ? dict["deviceSecret"].ToString() : null;
                 temporaryPin = dict.ContainsKey("temporaryPin") && dict["temporaryPin"] != null ? dict["temporaryPin"].ToString() : null;
                 passwordHash = dict.ContainsKey("passwordHash") && dict["passwordHash"] != null ? dict["passwordHash"].ToString() : null;
                 passwordSalt = dict.ContainsKey("passwordSalt") && dict["passwordSalt"] != null ? dict["passwordSalt"].ToString() : null;
+                relayUrl = dict.ContainsKey("relayUrl") && dict["relayUrl"] != null ? dict["relayUrl"].ToString() : "";
+                relayKey = dict.ContainsKey("relayKey") && dict["relayKey"] != null ? dict["relayKey"].ToString() : "";
+                if (dict.ContainsKey("disableCloudflared") && dict["disableCloudflared"] != null)
+                {
+                    try { disableCloudflared = Convert.ToBoolean(dict["disableCloudflared"]); } catch { }
+                }
             }
         }
 
@@ -69,8 +76,14 @@ namespace AnyPCApp
 
             if (string.IsNullOrEmpty(deviceId))
                 deviceId = string.Format("ANYPC-{0}-{1}", rng.Next(100, 999), rng.Next(100, 999));
+            if (string.IsNullOrEmpty(deviceSecret))
+                deviceSecret = GenerateRandomHex(32);
             if (string.IsNullOrEmpty(temporaryPin))
                 temporaryPin = rng.Next(100000, 999999).ToString();
+            if (string.IsNullOrEmpty(relayUrl))
+                relayUrl = Environment.GetEnvironmentVariable("ANYPC_RELAY_URL") ?? "";
+            if (string.IsNullOrEmpty(relayKey))
+                relayKey = Environment.GetEnvironmentVariable("ANYPC_RELAY_KEY") ?? "";
 
             SaveConfig();
         }
@@ -81,9 +94,13 @@ namespace AnyPCApp
             {
                 { "deviceId", deviceId },
                 { "deviceName", deviceName },
+                { "deviceSecret", deviceSecret },
                 { "temporaryPin", temporaryPin },
                 { "passwordHash", passwordHash },
                 { "passwordSalt", passwordSalt },
+                { "relayUrl", relayUrl ?? "" },
+                { "relayKey", relayKey ?? "" },
+                { "disableCloudflared", disableCloudflared },
                 { "updatedAt", DateTime.UtcNow.ToString("o") }
             };
             string payload = json.Serialize(dict);
@@ -141,7 +158,7 @@ namespace AnyPCApp
             catch { }
         }
 
-        static string HashPassword(string password, string saltHex)
+        static string LegacyHashPasswordHmac5000(string password, string saltHex)
         {
             using (var hmac = new HMACSHA512(Encoding.UTF8.GetBytes(saltHex)))
             {
@@ -149,6 +166,11 @@ namespace AnyPCApp
                 for (int i = 0; i < 5000; i++) data = hmac.ComputeHash(data);
                 return BitConverter.ToString(data).Replace("-", "").ToLowerInvariant();
             }
+        }
+
+        static string HashPassword(string password, string saltHex)
+        {
+            return Pbkdf2Sha512(password, saltHex, 100000, 64);
         }
 
         static string Pbkdf2Sha512(string password, string salt, int iterations, int dkLen)
@@ -191,9 +213,9 @@ namespace AnyPCApp
             if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(saltHex) || string.IsNullOrEmpty(expectedHash))
                 return false;
             string expected = expectedHash.Trim().ToLowerInvariant();
-            if (string.Equals(HashPassword(password, saltHex), expected, StringComparison.Ordinal))
+            if (ConstantTimeEqualsString(Pbkdf2Sha512(password, saltHex, 100000, 64), expected))
                 return true;
-            return string.Equals(Pbkdf2Sha512(password, saltHex, 100000, 64), expected, StringComparison.Ordinal);
+            return ConstantTimeEqualsString(LegacyHashPasswordHmac5000(password, saltHex), expected);
         }
 
         static List<Dictionary<string, string>> GetLocalIps()
@@ -255,12 +277,12 @@ namespace AnyPCApp
                 ServicePointManager.Expect100Continue = false;
                 try
                 {
-                    // TLS 1.3 (12288) | TLS 1.2 (3072) | TLS 1.0
-                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)12288 | (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    // TLS 1.3 (12288) | TLS 1.2 (3072) only — TLS 1.0 disabled
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)12288 | (SecurityProtocolType)3072;
                 }
                 catch
                 {
-                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
                 }
             }
             catch { }
@@ -278,11 +300,15 @@ namespace AnyPCApp
 
                     var ips = GetLocalIps().Select(x => x["address"].ToString()).ToList();
                     string curTunnel = publicTunnelUrl ?? "";
+                    string curRelayWs = NormalizeRelayWsBase(relayUrl);
+                    string curRelayHttp = RelayUrlToHttpBase(relayUrl);
                     long nowMs = UnixTimeMs();
                     var payload = new Dictionary<string, object>
                     {
                         { "id", deviceId },
                         { "name", deviceName },
+                        { "ownerKey", DeriveOwnerKey(deviceSecret) },
+                        { "relayUrl", curRelayWs },
                         { "tunnelUrl", curTunnel },
                         { "localUrl", ips.Count > 0 ? "http://" + ips[0] + ":" + serverPort : "" },
                         { "lanIps", ips },
@@ -292,6 +318,21 @@ namespace AnyPCApp
 
                     byte[] bytes = Encoding.UTF8.GetBytes(json.Serialize(payload));
                     bool vercelPersistedNtfy = false;
+
+                    if (!string.IsNullOrEmpty(curRelayHttp))
+                    {
+                        try
+                        {
+                            HttpWebRequest rReq = (HttpWebRequest)WebRequest.Create(curRelayHttp + "/api/peer");
+                            rReq.Method = "POST";
+                            rReq.ContentType = "application/json";
+                            if (!string.IsNullOrEmpty(relayKey)) rReq.Headers["X-AnyPC-Relay-Key"] = relayKey;
+                            rReq.Timeout = 6000;
+                            using (Stream s = rReq.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                            using (WebResponse resp = rReq.GetResponse()) { }
+                        }
+                        catch { }
+                    }
 
                     try
                     {
@@ -314,6 +355,21 @@ namespace AnyPCApp
                     }
                     catch { }
 
+                    // Skip public ntfy.sh when private Relay 443 is active
+                    if (!string.IsNullOrEmpty(curRelayHttp)) return;
+
+                    var safeNtfyPayload = new Dictionary<string, object>
+                    {
+                        { "id", deviceId },
+                        { "name", deviceName },
+                        { "tunnelUrl", curTunnel },
+                        { "localUrl", ips.Count > 0 ? "http://" + ips[0] + ":" + serverPort : "" },
+                        { "lanIps", ips },
+                        { "port", serverPort },
+                        { "ts", nowMs }
+                    };
+                    byte[] safeNtfyBytes = Encoding.UTF8.GetBytes(json.Serialize(safeNtfyPayload));
+
                     string sig = curTunnel + "|" + string.Join(",", ips.ToArray());
                     bool shouldPostNtfy = false;
                     lock (ntfySyncLock)
@@ -322,7 +378,6 @@ namespace AnyPCApp
                         bool intervalElapsed = (nowMs - lastNtfyPublishUtcMs) >= 1200000; // 20 min
                         if (!hasNtfyPublishedOnce || sigChanged || (includeNtfy && intervalElapsed) || !vercelPersistedNtfy)
                         {
-                            // Even if Vercel didn't persist to ntfy, still respect a 3m floor when signature didn't change
                             if (!hasNtfyPublishedOnce || sigChanged || (nowMs - lastNtfyPublishUtcMs) >= 180000)
                             {
                                 shouldPostNtfy = true;
@@ -341,7 +396,7 @@ namespace AnyPCApp
                             req.ContentType = "text/plain; charset=utf-8";
                             req.Headers["Title"] = "AnyPC Peer " + deviceId;
                             req.Timeout = 8000;
-                            using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+                            using (Stream s = req.GetRequestStream()) s.Write(safeNtfyBytes, 0, safeNtfyBytes.Length);
                             using (WebResponse resp = req.GetResponse())
                             {
                                 hasNtfyPublishedOnce = true;
@@ -362,6 +417,29 @@ namespace AnyPCApp
                 string clean = NormalizeId(queryId);
                 if (string.IsNullOrEmpty(clean)) return null;
 
+                // 1. Query configured corporate Relay 443 directory first
+                string curRelayHttp = RelayUrlToHttpBase(relayUrl);
+                if (!string.IsNullOrEmpty(curRelayHttp))
+                {
+                    try
+                    {
+                        HttpWebRequest rReq = (HttpWebRequest)WebRequest.Create(curRelayHttp + "/api/peer?id=" + clean);
+                        rReq.Method = "GET";
+                        rReq.Timeout = 5000;
+                        using (WebResponse rResp = rReq.GetResponse())
+                        using (StreamReader rSr = new StreamReader(rResp.GetResponseStream(), Encoding.UTF8))
+                        {
+                            var rDict = json.Deserialize<Dictionary<string, object>>(rSr.ReadToEnd());
+                            if (rDict != null && rDict.ContainsKey("found") && Convert.ToBoolean(rDict["found"]) && rDict.ContainsKey("peer"))
+                            {
+                                var pObj = rDict["peer"] as Dictionary<string, object>;
+                                if (pObj != null) return pObj;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
                 Dictionary<string, object> vercelPeer = null;
                 try
                 {
@@ -378,8 +456,9 @@ namespace AnyPCApp
                             if (pObj != null)
                             {
                                 vercelPeer = pObj;
-                                if (pObj.ContainsKey("tunnelUrl") && pObj["tunnelUrl"] != null && !string.IsNullOrEmpty(pObj["tunnelUrl"].ToString()))
-                                    return pObj;
+                                bool hasRelay = pObj.ContainsKey("relayUrl") && pObj["relayUrl"] != null && !string.IsNullOrEmpty(pObj["relayUrl"].ToString());
+                                bool hasTunnel = pObj.ContainsKey("tunnelUrl") && pObj["tunnelUrl"] != null && !string.IsNullOrEmpty(pObj["tunnelUrl"].ToString());
+                                if (hasRelay || hasTunnel) return pObj;
                             }
                         }
                     }
@@ -593,8 +672,21 @@ namespace AnyPCApp
             StartCloudflaredTunnel();
         }
 
+        static void StopCloudflaredTunnel()
+        {
+            publicTunnelUrl = "";
+            try
+            {
+                if (activeCloudflared != null && !activeCloudflared.HasExited)
+                    activeCloudflared.Kill();
+            }
+            catch { }
+            activeCloudflared = null;
+        }
+
         static void StartCloudflaredTunnel()
         {
+            if (disableCloudflared) return;
             try
             {
                 if (activeCloudflared != null && !activeCloudflared.HasExited) return;

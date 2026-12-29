@@ -1,13 +1,13 @@
 {
-  "version": "3.11.1",
-  "releasedAt": "2026-12-02",
-  "notes": "Hotfix Linux Wayland Portal: corrige error UnixFDList.steal (.get) y optimiza pipeline PipeWire/GStreamer.",
+  "version": "4.0.0",
+  "releasedAt": "2026-12-29",
+  "notes": "Endurecimiento total de seguridad (E2EE ECDH P-256 + AES-256-CBC/HMAC-SHA256, anti-CSWSH/Origin + token local, rate limit C#, bóveda AES-GCM, anti-spoofing de IDs) y Servidor Relay Corporativo WSS 443 Anti-FortiGate.",
   "downloads": {
-    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=3.11.1",
-    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=3.11.1",
-    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=3.11.1",
-    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=3.11.1",
-    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=3.11.1",
-    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=3.11.1"
+    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.0.0",
+    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=4.0.0",
+    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.0.0",
+    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.0.0",
+    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.0.0",
+    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.0.0"
   }
 }

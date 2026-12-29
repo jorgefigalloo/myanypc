@@ -13,15 +13,39 @@ const APP_VERSION = (() => {
 // -------------------------------------------------------------
 const configModule = require('./core/config');
 const security = require('./core/security');
+const e2ee = require('./core/e2ee');
 const autostart = require('./core/autostart');
 const lanDiscovery = require('./core/lan-discovery');
 const peerRegistry = require('./core/peer-registry');
 const tunnelManager = require('./core/tunnel-manager');
+const relayClient = require('./core/relay-client');
 const AgentManager = require('./core/agent-manager');
 const platformClipboard = require('./core/platform/clipboard');
 
 const PORT = process.env.PORT || 5050;
+const LOCAL_CONTROL_TOKEN = security.generateLocalControlToken();
 let config = configModule.loadConfig();
+const allClients = new Set();
+
+function sendJson(ws, obj) {
+  if (!ws || ws.readyState !== 1) return;
+  try {
+    const str = typeof obj === 'string' ? obj : JSON.stringify(obj);
+    if (ws.e2ee) {
+      ws.send(ws.e2ee.encryptJson(str));
+    } else {
+      ws.send(str);
+    }
+  } catch (_) {}
+}
+
+function sendBinaryFrame(ws, frameBuffer) {
+  if (!ws || ws.readyState !== 1) return;
+  try {
+    const out = ws.e2ee ? ws.e2ee.encryptBinary(frameBuffer) : frameBuffer;
+    ws.send(out, { binary: true, compress: false });
+  } catch (_) {}
+}
 
 // -------------------------------------------------------------
 // Network Interfaces
@@ -59,11 +83,9 @@ const agent = new AgentManager({
   },
   onCaptureError: (errMsg) => {
     isCapturing = false;
-    if (typeof wss === 'undefined' || !wss.clients) return;
-    const payload = JSON.stringify({ type: 'capture_error', error: errMsg });
-    for (const client of wss.clients) {
+    for (const client of allClients) {
       if (client.readyState === 1 && client.isAuthenticated && !client.isHostMonitor) {
-        client.send(payload);
+        sendJson(client, { type: 'capture_error', error: errMsg });
       }
     }
   }
@@ -73,7 +95,7 @@ agent.start();
 function requestFrame() {
   if (!agent.isReady) return;
   let hasReadyClient = false;
-  for (const c of wss.clients) {
+  for (const c of allClients) {
     if (c.readyState === 1 && c.isAuthenticated && (!c.permissions || c.permissions.display !== false)) {
       if (c.bufferedAmount < 65536) {
         hasReadyClient = true;
@@ -94,19 +116,43 @@ startCaptureLoop();
 // Start UDP LAN Discovery on Port 5055
 lanDiscovery.startLanDiscovery(config.deviceId, config.deviceName, PORT, () => agent.getScreenDim());
 
-// Publish this PC to Cloud Peer Registry (LAN + WAN Tunnel)
+// Publish this PC to Cloud Peer Registry (LAN + Relay 443 + WAN Tunnel)
 function syncSelfInCloudRegistry() {
   const localIps = getLocalIps().map((i) => i.address);
   const tunnelUrl = tunnelManager.getTunnelUrl() || '';
+  const relaySt = relayClient.getStatus();
   peerRegistry.publishToCloud({
     deviceId: config.deviceId,
     deviceName: config.deviceName,
+    ownerKey: configModule.deriveOwnerKey(config.deviceSecret),
+    relayUrl: relaySt.configured ? relaySt.relayUrl : '',
+    relayKey: config.relayKey || '',
     tunnelUrl,
     localUrl: localIps.length > 0 ? `http://${localIps[0]}:${PORT}` : '',
     lanIps: localIps,
     port: PORT
   });
 }
+
+function startOrRestartRelayClient() {
+  relayClient.start({
+    relayUrl: config.relayUrl || '',
+    relayKey: config.relayKey || '',
+    deviceId: config.deviceId,
+    deviceName: config.deviceName,
+    ownerKey: configModule.deriveOwnerKey(config.deviceSecret),
+    port: PORT,
+    getLanIps: () => getLocalIps().map((i) => i.address),
+    onSessionSocket: (ws, remoteIp) => {
+      attachClientSocket(ws, remoteIp, false, 'relay');
+    }
+  });
+}
+
+relayClient.onStatusChange((st) => {
+  if (st.connected) syncSelfInCloudRegistry();
+  broadcastToHostMonitors({ type: 'relay_status', ...st });
+});
 
 tunnelManager.onTunnelReady((url) => {
   syncSelfInCloudRegistry();
@@ -141,7 +187,13 @@ function isLocalRequest(req) {
   const ip = (req.socket.remoteAddress || '').replace('::ffff:', '');
   const isLoopback = ip === '127.0.0.1' || ip === '::1';
   const viaProxy = Boolean(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.headers['cf-ray']);
-  return isLoopback && !viaProxy;
+  const originOk = security.isAllowedLocalOrigin(req.headers.origin, PORT);
+  return isLoopback && !viaProxy && originOk;
+}
+
+function isAuthorizedLocalSetting(req) {
+  if (!isLocalRequest(req)) return false;
+  return security.verifyLocalToken(req.headers['x-anypc-token'], LOCAL_CONTROL_TOKEN);
 }
 
 function readBody(req, callback) {
@@ -170,6 +222,8 @@ const server = http.createServer((req, res) => {
   // API Info
   if (urlPath === '/api/info' && req.method === 'GET') {
     const dim = agent.getScreenDim();
+    const localReq = isLocalRequest(req);
+    const relaySt = relayClient.getStatus();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
@@ -179,11 +233,18 @@ const server = http.createServer((req, res) => {
         platform: os.platform(),
         release: os.release(),
         screen: dim,
-        isLocalHost: isLocalRequest(req),
-        temporaryPin: isLocalRequest(req) ? config.temporaryPin : null,
+        isLocalHost: localReq,
+        localToken: localReq ? LOCAL_CONTROL_TOKEN : null,
+        e2eeSupported: true,
+        temporaryPin: localReq ? config.temporaryPin : null,
         hasMasterPassword: Boolean(config.passwordHash),
-        defaultPasswordDisplay: isLocalRequest(req) ? (config.defaultPasswordDisplay || null) : null,
+        defaultPasswordDisplay: localReq ? (config.defaultPasswordDisplay || null) : null,
         autostart: autostart.isAutostartEnabled(),
+        relayUrl: localReq ? (config.relayUrl || '') : (relaySt.configured ? relaySt.relayUrl : ''),
+        relayHasKey: Boolean(config.relayKey),
+        relayConnected: relaySt.connected,
+        relayError: relaySt.lastError || null,
+        disableCloudflared: Boolean(config.disableCloudflared),
         publicTunnelUrl: configModule.getPublicTunnelUrl(),
         tunnelError: tunnelManager.getTunnelError() || null,
         captureTool: agent.captureTool || null,
@@ -195,10 +256,67 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Host-only settings (password, PIN, autostart) cannot be changed remotely
-  if (urlPath.startsWith('/api/settings/') && !isLocalRequest(req)) {
-    res.writeHead(403, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Esta acción solo puede realizarse desde la PC anfitriona.' }));
+  // Host-only settings (password, PIN, autostart, network) require loopback + valid Origin + X-AnyPC-Token
+  if (urlPath.startsWith('/api/settings/')) {
+    const isLocalUpgradeShutdown = urlPath === '/api/settings/shutdown' &&
+      isLocalRequest(req) &&
+      !req.headers.origin &&
+      req.headers['x-anypc-control'] === 'local-upgrade';
+    if (!isLocalUpgradeShutdown && !isAuthorizedLocalSetting(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Acceso denegado: token de control local o origen inválido.' }));
+      return;
+    }
+  }
+
+  // API Corporate Network / Relay 443 Settings
+  if (urlPath === '/api/settings/network' && req.method === 'POST') {
+    readBody(req, (err, data) => {
+      if (err || !data || typeof data !== 'object') {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Solicitud JSON inválida.' }));
+        return;
+      }
+      const nextRelayUrl = String(data.relayUrl || '').trim();
+      if (nextRelayUrl && !/^(wss?|https?):\/\//i.test(nextRelayUrl)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'La URL del Relay debe iniciar con https:// o wss:// (ej: wss://relay.tudominio.com).' }));
+        return;
+      }
+      config.relayUrl = nextRelayUrl;
+      if (data.relayKey !== undefined && data.relayKey !== '__UNCHANGED__') {
+        config.relayKey = String(data.relayKey || '').trim();
+      }
+      if (data.disableCloudflared !== undefined) {
+        config.disableCloudflared = Boolean(data.disableCloudflared);
+      }
+      configModule.saveConfig(config);
+      security.logAudit('NETWORK_SETTINGS_UPDATED', clientIp, {
+        relayConfigured: Boolean(config.relayUrl),
+        disableCloudflared: config.disableCloudflared
+      });
+
+      startOrRestartRelayClient();
+      if (config.disableCloudflared) {
+        tunnelManager.stopTunnel();
+      } else {
+        tunnelManager.ensureAndStartTunnel(PORT);
+      }
+      syncSelfInCloudRegistry();
+
+      const st = relayClient.getStatus();
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        relayUrl: config.relayUrl,
+        relayHasKey: Boolean(config.relayKey),
+        relayConnected: st.connected,
+        disableCloudflared: config.disableCloudflared,
+        message: config.relayUrl
+          ? 'Servidor Relay 443 guardado. Conectando por HTTPS/WSS...'
+          : 'Relay 443 desactivado. Usando modo estándar.'
+      }));
+    });
     return;
   }
 
@@ -398,12 +516,13 @@ const server = http.createServer((req, res) => {
   if (urlPath === '/api/peers/lookup' && req.method === 'GET') {
     const urlObj = new URL(req.url, 'http://localhost');
     const qId = (urlObj.searchParams.get('id') || '').trim();
+    const cleanQId = peerRegistry.normalizeId(qId);
 
     // 1. Check LAN first (0-2ms ultra-low latency on same Wi-Fi/Ethernet)
     const lan = lanDiscovery.getLanPeer(qId);
 
-    // 2. Also check Cloud & Local Peer Registry (for WAN tunnel fallback or Internet ID lookup)
-    peerRegistry.lookupPeerAsync(qId).then((peer) => {
+    // 2. Also check Relay 443 + Cloud Peer Registry
+    peerRegistry.lookupPeerAsync(qId, { relayUrl: config.relayUrl }).then((peer) => {
       const candidateUrls = [];
       if (lan && lan.ip) {
         candidateUrls.push(`ws://${lan.ip}:${lan.port || 5050}`);
@@ -415,6 +534,13 @@ const server = http.createServer((req, res) => {
             const lanUrl = `ws://${ip}:${peer.port || 5050}`;
             if (!candidateUrls.includes(lanUrl)) candidateUrls.push(lanUrl);
           }
+        }
+        if (peer.relayClientUrl) {
+          if (!candidateUrls.includes(peer.relayClientUrl)) candidateUrls.push(peer.relayClientUrl);
+        } else if (peer.relayUrl && cleanQId) {
+          const rWs = peer.relayUrl.replace(/^http/i, 'ws').replace(/\/+$/, '');
+          const rClientUrl = `${rWs}/relay?role=client&target=${encodeURIComponent(cleanQId)}`;
+          if (!candidateUrls.includes(rClientUrl)) candidateUrls.push(rClientUrl);
         }
         if (peer.tunnelUrl) {
           const cleanTunnel = peer.tunnelUrl.replace(/^http/i, 'ws');
@@ -434,7 +560,7 @@ const server = http.createServer((req, res) => {
         res.end(
           JSON.stringify({
             found: true,
-            type: lan ? 'lan' : (peer && peer.tunnelUrl ? 'wan' : 'lan_cloud'),
+            type: lan ? 'lan' : (peer && peer.relayUrl ? 'relay' : (peer && peer.tunnelUrl ? 'wan' : 'lan_cloud')),
             peer: peer || lan,
             url: candidateUrls[0],
             candidateUrls
@@ -488,21 +614,20 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, perMessageDeflate: false });
 
 function broadcastFrame(frameBuffer) {
-  for (const client of wss.clients) {
+  for (const client of allClients) {
     if (client.readyState === 1 && client.isAuthenticated) {
       if (client.permissions && client.permissions.display === false) continue;
       if (client.bufferedAmount < 65536) {
-        client.send(frameBuffer, { binary: true, compress: false });
+        sendBinaryFrame(client, frameBuffer);
       }
     }
   }
 }
 
 function broadcastToHostMonitors(messageObj, excludeWs = null) {
-  const jsonStr = JSON.stringify(messageObj);
-  for (const client of wss.clients) {
+  for (const client of allClients) {
     if (client.readyState === 1 && client.isHostMonitor && client !== excludeWs) {
-      client.send(jsonStr);
+      sendJson(client, messageObj);
     }
   }
 }
@@ -514,33 +639,68 @@ wss.on('connection', (ws, req) => {
     req.socket.setNoDelay(true);
   }
   const clientIp = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').replace('::ffff:', '');
+  attachClientSocket(ws, clientIp, isLocalRequest(req), 'direct');
+});
+
+function attachClientSocket(ws, clientIp, isLocal, transportMode) {
+  allClients.add(ws);
   ws.isAuthenticated = false;
   ws.permissionProfile = 'full';
   ws.permissions = { input: true, clipboard: true, files: true, shortcuts: true, display: true, cursor: true };
   ws.isHostMonitor = false;
-  ws.isLocal = isLocalRequest(req);
+  ws.isLocal = Boolean(isLocal);
+  ws.transportMode = transportMode || 'direct';
+  ws.e2ee = null;
 
   ws.on('message', (message, isBinary) => {
     if (isBinary) return;
 
     try {
-      const data = JSON.parse(message.toString('utf8'));
+      let data = JSON.parse(message.toString('utf8'));
+      if (!data || !data.type) return;
 
-      // 1. Host Monitor Registration
+      // 0. End-to-End Encryption (E2EE) Handshake (ECDH P-256 + AES-256-CBC + HMAC-SHA256)
+      if (data.type === 'e2ee_hello' && !ws.e2ee && !ws.isHostMonitor) {
+        try {
+          const session = e2ee.createHostE2eeSession(data.pubKey);
+          ws.send(JSON.stringify({
+            type: 'e2ee_ready',
+            proto: session.proto,
+            pubKey: session.hostPubBase64,
+            fingerprint: session.fingerprint
+          }));
+          ws.e2ee = session;
+        } catch (e2Err) {
+          ws.send(JSON.stringify({ type: 'e2ee_error', error: 'Error negociando cifrado E2EE.' }));
+          ws.close();
+        }
+        return;
+      }
+
+      if (data.type === 'e2ee' && ws.e2ee) {
+        const decryptedText = ws.e2ee.decryptEnvelope(data);
+        data = JSON.parse(decryptedText);
+      } else if (ws.e2ee && data.type !== 'ping') {
+        // Reject unencrypted control messages once E2EE is established
+        return;
+      }
+
+      // 1. Host Monitor Registration (requires loopback + valid Origin + localToken)
       if (data.type === 'register_host_monitor') {
-        if (!ws.isLocal) {
-          ws.send(JSON.stringify({ type: 'host_monitor_denied' }));
+        if (!ws.isLocal || !security.verifyLocalToken(data.localToken, LOCAL_CONTROL_TOKEN)) {
+          security.logAudit('HOST_MONITOR_DENIED', clientIp, { reason: 'Invalid local origin or control token' });
+          sendJson(ws, { type: 'host_monitor_denied' });
           return;
         }
         ws.isHostMonitor = true;
-        ws.send(JSON.stringify({ type: 'host_monitor_registered' }));
+        sendJson(ws, { type: 'host_monitor_registered' });
 
         // Replay any active pending consent requests to the newly opened host UI
         const nowMs = Date.now();
         for (const [reqId, item] of pendingConsentRequests.entries()) {
           const elapsedSec = Math.max(0, Math.floor((nowMs - (item.createdAt || nowMs)) / 1000));
           const remSec = Math.max(5, 35 - elapsedSec);
-          ws.send(JSON.stringify({
+          sendJson(ws, {
             type: 'incoming_request',
             requestId: reqId,
             clientName: item.clientName,
@@ -548,13 +708,13 @@ wss.on('connection', (ws, req) => {
             clientIp: item.clientIp,
             profile: item.profile,
             timeoutSec: remSec
-          }));
+          });
         }
 
         // Replay active session state if a remote client is currently connected
-        for (const c of wss.clients) {
+        for (const c of allClients) {
           if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor) {
-            ws.send(JSON.stringify({
+            sendJson(ws, {
               type: 'active_session_started',
               clientName: c.clientName || 'Cliente Remoto',
               visitorName: c.clientName || 'Cliente Remoto',
@@ -563,8 +723,11 @@ wss.on('connection', (ws, req) => {
               clientIp: '',
               visitorIp: '',
               tunnelUrl: c.tunnelUrl || '',
+              e2ee: Boolean(c.e2ee),
+              e2eeFingerprint: c.e2ee ? c.e2ee.fingerprint : null,
+              transportMode: c.transportMode || 'direct',
               profile: c.permissionProfile || 'full'
-            }));
+            });
             break;
           }
         }
@@ -575,7 +738,7 @@ wss.on('connection', (ws, req) => {
       if (data.type === 'auth') {
         const rate = security.checkRateLimit(clientIp);
         if (!rate.allowed) {
-          ws.send(JSON.stringify({ type: 'auth_fail', error: rate.message }));
+          sendJson(ws, { type: 'auth_fail', error: rate.message });
           ws.close();
           return;
         }
@@ -602,20 +765,23 @@ wss.on('connection', (ws, req) => {
           security.logAudit('AUTH_SUCCESS_DIRECT', clientIp, {
             method: isMasterValid ? 'MASTER_PASSWORD' : 'SUPPORT_PIN',
             profile: ws.permissionProfile,
-            clientName: ws.clientName
+            clientName: ws.clientName,
+            e2ee: Boolean(ws.e2ee),
+            transport: ws.transportMode
           });
 
           const dim = agent.getScreenDim();
-          ws.send(
-            JSON.stringify({
-              type: 'auth_ok',
-              deviceId: config.deviceId,
-              deviceName: config.deviceName,
-              screen: dim,
-              profile: ws.permissionProfile,
-              token: security.generateSessionToken()
-            })
-          );
+          sendJson(ws, {
+            type: 'auth_ok',
+            deviceId: config.deviceId,
+            deviceName: config.deviceName,
+            screen: dim,
+            profile: ws.permissionProfile,
+            e2ee: Boolean(ws.e2ee),
+            e2eeFingerprint: ws.e2ee ? ws.e2ee.fingerprint : null,
+            transportMode: ws.transportMode,
+            token: security.generateSessionToken()
+          });
 
           broadcastToHostMonitors({
             type: 'active_session_started',
@@ -626,6 +792,9 @@ wss.on('connection', (ws, req) => {
             clientIp,
             visitorIp: clientIp,
             tunnelUrl: ws.tunnelUrl,
+            e2ee: Boolean(ws.e2ee),
+            e2eeFingerprint: ws.e2ee ? ws.e2ee.fingerprint : null,
+            transportMode: ws.transportMode,
             profile: ws.permissionProfile
           });
 
@@ -634,9 +803,9 @@ wss.on('connection', (ws, req) => {
           security.recordAttempt(clientIp, false);
           security.logAudit('AUTH_FAILED', clientIp, { attemptedKey: 'REDACTED' });
           if (ws.requestId && pendingConsentRequests.has(ws.requestId)) {
-            ws.send(JSON.stringify({ type: 'auth_fail_inline', error: 'Contraseña o PIN incorrecto.' }));
+            sendJson(ws, { type: 'auth_fail_inline', error: 'Contraseña o PIN incorrecto.' });
           } else {
-            ws.send(JSON.stringify({ type: 'auth_fail', error: 'Contraseña o PIN incorrecto.' }));
+            sendJson(ws, { type: 'auth_fail', error: 'Contraseña o PIN incorrecto.' });
             ws.close();
           }
         }
@@ -663,7 +832,7 @@ wss.on('connection', (ws, req) => {
           timer: setTimeout(() => {
             if (pendingConsentRequests.has(requestId)) {
               pendingConsentRequests.delete(requestId);
-              ws.send(JSON.stringify({ type: 'consent_timeout', error: 'El anfitrión no respondió a la solicitud.' }));
+              sendJson(ws, { type: 'consent_timeout', error: 'El anfitrión no respondió a la solicitud.' });
               ws.close();
               broadcastToHostMonitors({ type: 'incoming_request_expired', requestId });
             }
@@ -682,13 +851,13 @@ wss.on('connection', (ws, req) => {
           timeoutSec: 35
         }, ws);
 
-        ws.send(JSON.stringify({
+        sendJson(ws, {
           type: 'waiting_for_host',
           requestId,
           hasMasterPassword: Boolean(config.passwordHash),
           deviceId: config.deviceId,
           deviceName: config.deviceName
-        }));
+        });
         return;
       }
 
@@ -715,20 +884,23 @@ wss.on('connection', (ws, req) => {
           console.log(`✅ [CONEXIÓN ACEPTADA] El anfitrión aprobó la sesión de ${reqItem.clientIp}`);
           security.logAudit('CONSENT_ACCEPTED', reqItem.clientIp, {
             clientName: reqItem.clientName,
-            profile: clientSocket.permissionProfile
+            profile: clientSocket.permissionProfile,
+            e2ee: Boolean(clientSocket.e2ee),
+            transport: clientSocket.transportMode
           });
 
           const dim = agent.getScreenDim();
-          clientSocket.send(
-            JSON.stringify({
-              type: 'auth_ok',
-              deviceId: config.deviceId,
-              deviceName: config.deviceName,
-              screen: dim,
-              profile: clientSocket.permissionProfile,
-              token: security.generateSessionToken()
-            })
-          );
+          sendJson(clientSocket, {
+            type: 'auth_ok',
+            deviceId: config.deviceId,
+            deviceName: config.deviceName,
+            screen: dim,
+            profile: clientSocket.permissionProfile,
+            e2ee: Boolean(clientSocket.e2ee),
+            e2eeFingerprint: clientSocket.e2ee ? clientSocket.e2ee.fingerprint : null,
+            transportMode: clientSocket.transportMode,
+            token: security.generateSessionToken()
+          });
 
           broadcastToHostMonitors({
             type: 'active_session_started',
@@ -739,6 +911,9 @@ wss.on('connection', (ws, req) => {
             clientIp: reqItem.clientIp,
             visitorIp: reqItem.clientIp,
             tunnelUrl: reqItem.tunnelUrl || '',
+            e2ee: Boolean(clientSocket.e2ee),
+            e2eeFingerprint: clientSocket.e2ee ? clientSocket.e2ee.fingerprint : null,
+            transportMode: clientSocket.transportMode,
             profile: clientSocket.permissionProfile
           });
 
@@ -746,7 +921,7 @@ wss.on('connection', (ws, req) => {
         } else {
           console.log(`❌ [CONEXIÓN RECHAZADA] El anfitrión rechazó la conexión de ${reqItem.clientIp}`);
           security.logAudit('CONSENT_REJECTED', reqItem.clientIp, { clientName: reqItem.clientName });
-          reqItem.ws.send(JSON.stringify({ type: 'auth_fail', error: 'El anfitrión rechazó tu solicitud de conexión.' }));
+          sendJson(reqItem.ws, { type: 'auth_fail', error: 'El anfitrión rechazó tu solicitud de conexión.' });
           reqItem.ws.close();
         }
         return;
@@ -754,29 +929,32 @@ wss.on('connection', (ws, req) => {
 
       // 5. Host Terminate Sessions
       if (data.type === 'terminate_sessions') {
-        if (!ws.isLocal) return;
+        if (!ws.isLocal || !ws.isHostMonitor) return;
         console.log(`🛑 [ANFITRIÓN] Sesiones remotas terminadas por el dueño de la PC.`);
         security.logAudit('SESSIONS_TERMINATED_BY_HOST', clientIp);
-        for (const c of wss.clients) {
+        for (const c of allClients) {
           if (c !== ws && c.isAuthenticated) {
-            c.send(JSON.stringify({ type: 'session_terminated', error: 'El anfitrión ha cerrado la sesión remota.' }));
+            sendJson(c, { type: 'session_terminated', error: 'El anfitrión ha cerrado la sesión remota.' });
             c.close();
           }
         }
         return;
       }
 
-      // 5.1 Chat messages between host and remote client
+      // 5.1 Chat messages (strictly requires authenticated session or local host monitor)
       if (data.type === 'chat_message') {
+        if (!ws.isHostMonitor && !ws.isAuthenticated) return;
+        const text = String(data.text || '').slice(0, 4000);
+        if (!text.trim()) return;
         const payload = {
           type: 'chat_message',
-          sender: data.sender || (ws.isHostMonitor ? 'Anfitrión' : (ws.clientName || 'Cliente Remoto')),
-          text: data.text,
+          sender: String(data.sender || (ws.isHostMonitor ? 'Anfitrión' : (ws.clientName || 'Cliente Remoto'))).slice(0, 64),
+          text,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
-        for (const c of wss.clients) {
+        for (const c of allClients) {
           if (c.readyState === 1 && c !== ws && (c.isHostMonitor || c.isAuthenticated)) {
-            c.send(JSON.stringify(payload));
+            sendJson(c, payload);
           }
         }
         return;
@@ -787,7 +965,7 @@ wss.on('connection', (ws, req) => {
         if (!ws.isLocal || !ws.isHostMonitor) return;
         const newPerms = data.permissions || {};
         const newProfile = data.profile || (newPerms.input === false ? 'view_only' : 'full');
-        for (const c of wss.clients) {
+        for (const c of allClients) {
           if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor) {
             c.permissionProfile = newProfile;
             c.permissions = {
@@ -798,13 +976,11 @@ wss.on('connection', (ws, req) => {
               display: newPerms.display !== undefined ? Boolean(newPerms.display) : true,
               cursor: newPerms.cursor !== undefined ? Boolean(newPerms.cursor) : true
             };
-            c.send(
-              JSON.stringify({
-                type: 'permissions_updated',
-                profile: c.permissionProfile,
-                permissions: c.permissions
-              })
-            );
+            sendJson(c, {
+              type: 'permissions_updated',
+              profile: c.permissionProfile,
+              permissions: c.permissions
+            });
           }
         }
         return;
@@ -813,20 +989,20 @@ wss.on('connection', (ws, req) => {
       // 5.3 File transfer between host and remote client
       if (data.type === 'file_transfer') {
         if (!ws.isHostMonitor && (!ws.isAuthenticated || (ws.permissions && ws.permissions.files === false))) {
-          ws.send(JSON.stringify({ type: 'file_transfer_blocked', error: 'El anfitrión ha desactivado la transferencia de archivos.' }));
+          sendJson(ws, { type: 'file_transfer_blocked', error: 'El anfitrión ha desactivado la transferencia de archivos.' });
           return;
         }
         const payload = {
           type: 'file_transfer',
-          sender: data.sender || (ws.isHostMonitor ? 'Anfitrión' : (ws.clientName || 'Cliente Remoto')),
-          fileName: data.fileName || 'archivo',
+          sender: String(data.sender || (ws.isHostMonitor ? 'Anfitrión' : (ws.clientName || 'Cliente Remoto'))).slice(0, 64),
+          fileName: String(data.fileName || 'archivo').slice(0, 255),
           fileSize: data.fileSize || 0,
           dataUrl: data.dataUrl || '',
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         };
-        for (const c of wss.clients) {
+        for (const c of allClients) {
           if (c.readyState === 1 && c !== ws && (c.isHostMonitor || c.isAuthenticated)) {
-            c.send(JSON.stringify(payload));
+            sendJson(c, payload);
           }
         }
         return;
@@ -834,7 +1010,7 @@ wss.on('connection', (ws, req) => {
 
       // 6. Ping / Latency
       if (data.type === 'ping') {
-        ws.send(JSON.stringify({ type: 'pong', clientTime: data.clientTime, serverTime: Date.now() }));
+        sendJson(ws, { type: 'pong', clientTime: data.clientTime, serverTime: Date.now() });
         return;
       }
 
@@ -907,21 +1083,15 @@ wss.on('connection', (ws, req) => {
           if (state.format === 'text' && state.text) {
             lastHostClipboardText = state.text;
             lastHostClipboardSig = 'text:' + state.text;
-            if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ type: 'clipboard_sync', format: 'text', text: state.text }));
-            }
+            sendJson(ws, { type: 'clipboard_sync', format: 'text', text: state.text });
           } else if (state.format === 'image' && state.dataUrl) {
             lastHostClipboardText = '';
             lastHostClipboardSig = 'image:' + state.dataUrl.length + ':' + state.dataUrl.slice(-24);
-            if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ type: 'clipboard_sync', format: 'image', dataUrl: state.dataUrl }));
-            }
+            sendJson(ws, { type: 'clipboard_sync', format: 'image', dataUrl: state.dataUrl });
           } else {
             lastHostClipboardText = '';
             lastHostClipboardSig = 'nontext';
-            if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ type: 'clipboard_sync', format: 'nontext', text: '' }));
-            }
+            sendJson(ws, { type: 'clipboard_sync', format: 'nontext', text: '' });
           }
         });
         return;
@@ -1060,6 +1230,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    allClients.delete(ws);
     if (ws.isAuthenticated) {
       console.log(`[AnyPC] Sesión remota finalizada: ${clientIp}`);
       broadcastToHostMonitors({ type: 'active_session_ended', clientName: ws.clientName });
@@ -1070,7 +1241,7 @@ wss.on('connection', (ws, req) => {
       broadcastToHostMonitors({ type: 'incoming_request_cancelled', requestId: ws.requestId });
     }
   });
-});
+}
 
 // -------------------------------------------------------------
 // Clipboard Bidirectional Watcher (Host -> Connected Clients)
@@ -1078,7 +1249,7 @@ wss.on('connection', (ws, req) => {
 setInterval(() => {
   if (isReadingHostClipboard) return;
   let hasClipClient = false;
-  for (const c of wss.clients) {
+  for (const c of allClients) {
     if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor && (!c.permissions || c.permissions.clipboard !== false)) {
       hasClipClient = true;
       break;
@@ -1106,10 +1277,9 @@ setInterval(() => {
       if (sig && sig !== lastHostClipboardSig && (sig !== 'nontext' || lastHostClipboardSig !== '')) {
         lastHostClipboardSig = sig;
         lastHostClipboardText = state.format === 'text' ? state.text : '';
-        const payload = JSON.stringify(payloadObj);
-        for (const c of wss.clients) {
+        for (const c of allClients) {
           if (c.readyState === 1 && c.isAuthenticated && !c.isHostMonitor && (!c.permissions || c.permissions.clipboard !== false)) {
-            c.send(payload);
+            sendJson(c, payloadObj);
           }
         }
       }
@@ -1125,11 +1295,12 @@ setInterval(() => {
 server.listen(PORT, '0.0.0.0', () => {
   const localIps = getLocalIps();
   console.log('=============================================================');
-  console.log('       ANYPC - Enterprise Web Remote Desktop');
+  console.log('       ANYPC - Enterprise Web Remote Desktop v' + APP_VERSION);
   console.log('=============================================================');
   console.log(` ID de Dispositivo:  ${config.deviceId} (${config.deviceName})`);
   console.log(` PIN Temporal:       ${config.temporaryPin}`);
   console.log(` Contraseña Maestra: ${config.passwordHash ? 'Protegida (PBKDF2)' : 'No configurada (Modo Confirmación)'}`);
+  console.log(` Relay 443 Corp.:    ${config.relayUrl ? config.relayUrl : 'No configurado (Modo Túnel/LAN)'}`);
   console.log(` Inicio automático:  ${autostart.isAutostartEnabled() ? 'ACTIVO' : 'DESACTIVADO'} (${os.platform()})`);
   console.log('-------------------------------------------------------------');
   console.log(` Acceso Local:       http://localhost:${PORT}`);
@@ -1138,7 +1309,10 @@ server.listen(PORT, '0.0.0.0', () => {
   });
   console.log('=============================================================\n');
 
-  // Register on LAN/Cloud immediately & launch automatic WAN tunnel
+  // Register on LAN/Cloud, connect Relay 443 if configured & optionally launch cloudflared
   syncSelfInCloudRegistry();
-  tunnelManager.ensureAndStartTunnel(PORT);
+  startOrRestartRelayClient();
+  if (!config.disableCloudflared) {
+    tunnelManager.ensureAndStartTunnel(PORT);
+  }
 });

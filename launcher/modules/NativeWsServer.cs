@@ -21,9 +21,17 @@ namespace AnyPCApp
             }
         }
 
-        static void HandleWebSocketClient(TcpClient tcp, Stream stream, string clientIp, bool isLocal)
+        static void HandleWebSocketClient(TcpClient tcp, Stream stream, string clientIp, bool isLocal, bool isOutboundClientMode = false)
         {
-            var client = new WsClient { Tcp = tcp, Stream = stream, Ip = clientIp, IsLocal = isLocal };
+            var client = new WsClient
+            {
+                Tcp = tcp,
+                Stream = stream,
+                Ip = clientIp,
+                IsLocal = isLocal,
+                IsOutboundClientMode = isOutboundClientMode,
+                TransportMode = isOutboundClientMode ? "relay" : "direct"
+            };
             clients[client.Id] = client;
 
             try
@@ -112,9 +120,63 @@ namespace AnyPCApp
             if (data == null || !data.ContainsKey("type")) return;
             string type = data["type"].ToString();
 
+            // 0. End-to-End Encryption (E2EE) Handshake (ECDH P-256 + AES-256-CBC + HMAC-SHA256)
+            if (type == "e2ee_hello" && ws.E2ee == null && !ws.IsHostMonitor)
+            {
+                try
+                {
+                    string clientPub = data.ContainsKey("pubKey") && data["pubKey"] != null ? data["pubKey"].ToString() : "";
+                    var session = E2eeSession.CreateFromClientPub(clientPub);
+                    ws.SendRawText(json.Serialize(new Dictionary<string, object>
+                    {
+                        { "type", "e2ee_ready" },
+                        { "proto", "ecdh-p256-aes256cbc-hmac256" },
+                        { "pubKey", session.HostPubBase64 },
+                        { "fingerprint", session.Fingerprint }
+                    }));
+                    ws.E2ee = session;
+                }
+                catch
+                {
+                    ws.SendRawText(json.Serialize(new Dictionary<string, object> { { "type", "e2ee_error" }, { "error", "Error negociando cifrado E2EE." } }));
+                    ws.SendClose();
+                    try { if (ws.Tcp != null) ws.Tcp.Close(); } catch { }
+                }
+                return;
+            }
+
+            if (type == "e2ee" && ws.E2ee != null)
+            {
+                try
+                {
+                    string decryptedJson = ws.E2ee.DecryptTextEnvelope(data);
+                    data = json.Deserialize<Dictionary<string, object>>(decryptedJson);
+                    if (data == null || !data.ContainsKey("type")) return;
+                    type = data["type"].ToString();
+                }
+                catch
+                {
+                    LogAudit("E2EE_TAMPER_DETECTED", ws.Ip, "Failed MAC or decryption");
+                    ws.SendClose();
+                    try { if (ws.Tcp != null) ws.Tcp.Close(); } catch { }
+                    return;
+                }
+            }
+            else if (ws.E2ee != null && type != "ping")
+            {
+                // Reject unencrypted control messages once E2EE is established
+                return;
+            }
+
             if (type == "register_host_monitor")
             {
-                if (!ws.IsLocal) { ws.SendText(json.Serialize(new { type = "host_monitor_denied" })); return; }
+                string reqToken = data.ContainsKey("localToken") && data["localToken"] != null ? data["localToken"].ToString() : "";
+                if (!ws.IsLocal || !VerifyLocalControlToken(reqToken))
+                {
+                    LogAudit("HOST_MONITOR_DENIED", ws.Ip, "Invalid local origin or control token");
+                    ws.SendText(json.Serialize(new { type = "host_monitor_denied" }));
+                    return;
+                }
                 ws.IsHostMonitor = true;
                 ws.SendText(json.Serialize(new { type = "host_monitor_registered" }));
 
@@ -159,11 +221,21 @@ namespace AnyPCApp
 
             if (type == "auth")
             {
+                string rateErr;
+                if (!CheckAuthRateLimit(ws.Ip, out rateErr))
+                {
+                    ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "auth_fail" }, { "error", rateErr } }));
+                    ws.SendClose();
+                    try { if (ws.Tcp != null) ws.Tcp.Close(); } catch { }
+                    return;
+                }
+
                 string key = data.ContainsKey("key") && data["key"] != null ? data["key"].ToString() : "";
                 bool validMaster = !string.IsNullOrEmpty(passwordHash) && VerifyPasswordHash(key, passwordSalt, passwordHash);
-                bool validPin = !string.IsNullOrEmpty(temporaryPin) && key == temporaryPin;
+                bool validPin = !string.IsNullOrEmpty(temporaryPin) && ConstantTimeEqualsString(key, temporaryPin);
                 if (validMaster || validPin)
                 {
+                    RecordAuthAttempt(ws.Ip, true);
                     if (!string.IsNullOrEmpty(ws.RequestId))
                     {
                         ConsentReq cancelledCr;
@@ -179,6 +251,8 @@ namespace AnyPCApp
                     ws.ClientName = data.ContainsKey("clientName") && data["clientName"] != null ? data["clientName"].ToString() : "Cliente Remoto";
                     ws.ClientDeviceId = data.ContainsKey("clientDeviceId") && data["clientDeviceId"] != null ? data["clientDeviceId"].ToString() : "ANYPC-REMOTE";
 
+                    LogAudit("AUTH_SUCCESS_DIRECT", ws.Ip, (validMaster ? "MASTER" : "PIN") + " e2ee=" + (ws.E2ee != null) + " transport=" + ws.TransportMode);
+
                     Size scAuth = GetScreenBounds();
                     ws.SendText(json.Serialize(new Dictionary<string, object>
                     {
@@ -186,7 +260,10 @@ namespace AnyPCApp
                         { "deviceId", deviceId },
                         { "deviceName", deviceName },
                         { "screen", new Dictionary<string, int> { { "width", scAuth.Width }, { "height", scAuth.Height } } },
-                        { "profile", ws.PermissionProfile }
+                        { "profile", ws.PermissionProfile },
+                        { "e2ee", ws.E2ee != null },
+                        { "e2eeFingerprint", ws.E2ee != null ? ws.E2ee.Fingerprint : null },
+                        { "transportMode", ws.TransportMode }
                     }));
 
                     BroadcastToHostMonitors(new Dictionary<string, object>
@@ -198,6 +275,9 @@ namespace AnyPCApp
                         { "visitorId", ws.ClientDeviceId },
                         { "clientIp", ws.Ip },
                         { "visitorIp", ws.Ip },
+                        { "e2ee", ws.E2ee != null },
+                        { "e2eeFingerprint", ws.E2ee != null ? ws.E2ee.Fingerprint : null },
+                        { "transportMode", ws.TransportMode },
                         { "profile", ws.PermissionProfile }
                     });
 
@@ -208,6 +288,8 @@ namespace AnyPCApp
                 }
                 else
                 {
+                    RecordAuthAttempt(ws.Ip, false);
+                    LogAudit("AUTH_FAILED", ws.Ip, "Invalid password or PIN");
                     if (!string.IsNullOrEmpty(ws.RequestId) && pendingConsents.ContainsKey(ws.RequestId))
                     {
                         ws.SendText(json.Serialize(new Dictionary<string, object> { { "type", "auth_fail_inline" }, { "error", "Contraseña o PIN incorrecto." } }));
@@ -285,7 +367,10 @@ namespace AnyPCApp
                         { "deviceId", deviceId },
                         { "deviceName", deviceName },
                         { "screen", new Dictionary<string, int> { { "width", scConsent.Width }, { "height", scConsent.Height } } },
-                        { "profile", cr.Client.PermissionProfile }
+                        { "profile", cr.Client.PermissionProfile },
+                        { "e2ee", cr.Client.E2ee != null },
+                        { "e2eeFingerprint", cr.Client.E2ee != null ? cr.Client.E2ee.Fingerprint : null },
+                        { "transportMode", cr.Client.TransportMode }
                     }));
 
                     BroadcastToHostMonitors(new Dictionary<string, object>
@@ -297,6 +382,9 @@ namespace AnyPCApp
                         { "visitorId", cr.Client.ClientDeviceId },
                         { "clientIp", cr.Client.Ip },
                         { "visitorIp", cr.Client.Ip },
+                        { "e2ee", cr.Client.E2ee != null },
+                        { "e2eeFingerprint", cr.Client.E2ee != null ? cr.Client.E2ee.Fingerprint : null },
+                        { "transportMode", cr.Client.TransportMode },
                         { "profile", cr.Client.PermissionProfile }
                     });
                 }
@@ -307,7 +395,7 @@ namespace AnyPCApp
                 return;
             }
 
-            if (type == "terminate_sessions" && ws.IsLocal)
+            if (type == "terminate_sessions" && ws.IsLocal && ws.IsHostMonitor)
             {
                 bool endedAny = false;
                 foreach (var c in clients.Values)
@@ -342,11 +430,17 @@ namespace AnyPCApp
 
             if (type == "chat_message")
             {
+                if (!ws.IsHostMonitor && !ws.IsAuthenticated) return;
+                string chatText = data.ContainsKey("text") && data["text"] != null ? data["text"].ToString() : "";
+                if (chatText.Length > 4000) chatText = chatText.Substring(0, 4000);
+                if (string.IsNullOrEmpty(chatText.Trim())) return;
+                string senderName = data.ContainsKey("sender") && data["sender"] != null ? data["sender"].ToString() : "Usuario";
+                if (senderName.Length > 64) senderName = senderName.Substring(0, 64);
                 string msgStr = json.Serialize(new Dictionary<string, object>
                 {
                     { "type", "chat_message" },
-                    { "sender", data.ContainsKey("sender") ? data["sender"].ToString() : "Usuario" },
-                    { "text", data.ContainsKey("text") ? data["text"].ToString() : "" },
+                    { "sender", senderName },
+                    { "text", chatText },
                     { "time", DateTime.Now.ToString("HH:mm") }
                 });
                 foreach (var c in clients.Values)

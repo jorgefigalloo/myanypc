@@ -56,7 +56,16 @@ function generateDeviceId() {
 }
 
 function generatePin() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt ? String(crypto.randomInt(100000, 1000000)) : Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+function generateDeviceSecret() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function deriveOwnerKey(deviceSecret) {
+  if (!deviceSecret) return '';
+  return crypto.createHash('sha256').update('anypc-owner-v1:' + String(deviceSecret)).digest('hex');
 }
 
 function hashPassword(password, salt) {
@@ -83,10 +92,14 @@ function loadConfig() {
         console.log(`[Config] Detectado cambio de equipo (${cfg.deviceName} -> ${currentHostName}). Generando nuevo ID único...`);
         cfg.deviceId = generateDeviceId();
         cfg.deviceName = currentHostName;
+        cfg.deviceSecret = generateDeviceSecret();
         cfg.temporaryPin = generatePin();
         cfg.passwordSalt = null;
         cfg.passwordHash = null;
         cfg.autostart = false;
+        cfg.relayUrl = process.env.ANYPC_RELAY_URL || cfg.relayUrl || '';
+        cfg.relayKey = process.env.ANYPC_RELAY_KEY || cfg.relayKey || '';
+        cfg.disableCloudflared = Boolean(cfg.disableCloudflared);
         cfg.createdAt = new Date().toISOString();
         saveConfig(cfg);
         return cfg;
@@ -95,8 +108,12 @@ function loadConfig() {
       let updated = false;
       if (!cfg.deviceId) { cfg.deviceId = generateDeviceId(); updated = true; }
       if (!cfg.deviceName) { cfg.deviceName = currentHostName; updated = true; }
+      if (!cfg.deviceSecret) { cfg.deviceSecret = generateDeviceSecret(); updated = true; }
       if (!cfg.temporaryPin) { cfg.temporaryPin = generatePin(); updated = true; }
       if (cfg.autostart === undefined) { cfg.autostart = false; updated = true; }
+      if (cfg.relayUrl === undefined) { cfg.relayUrl = process.env.ANYPC_RELAY_URL || ''; updated = true; }
+      if (cfg.relayKey === undefined) { cfg.relayKey = process.env.ANYPC_RELAY_KEY || ''; updated = true; }
+      if (cfg.disableCloudflared === undefined) { cfg.disableCloudflared = false; updated = true; }
       if (updated) saveConfig(cfg);
       return cfg;
     } catch (e) {
@@ -107,12 +124,16 @@ function loadConfig() {
   const initialConfig = {
     deviceId: generateDeviceId(),
     deviceName: currentHostName,
+    deviceSecret: generateDeviceSecret(),
     temporaryPin: generatePin(),
     passwordSalt: null,
     passwordHash: null,
     allowUnattendedAccess: false,
     requireConsentForScreen: true,
     autostart: false,
+    relayUrl: process.env.ANYPC_RELAY_URL || '',
+    relayKey: process.env.ANYPC_RELAY_KEY || '',
+    disableCloudflared: false,
     sessionMode: 'prompt_first',
     allowedProfiles: ['full', 'view_only'],
     createdAt: new Date().toISOString()
@@ -158,6 +179,8 @@ module.exports = {
   loadConfig,
   saveConfig,
   generateDeviceId,
+  generateDeviceSecret,
+  deriveOwnerKey,
   generatePin,
   hashPassword,
   getPublicTunnelUrl

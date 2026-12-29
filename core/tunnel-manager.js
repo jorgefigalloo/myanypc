@@ -291,8 +291,20 @@ function spawnTunnel(binPath, localPort) {
   }
 }
 
+function stopTunnel() {
+  if (quicWatchdogTimer) { clearTimeout(quicWatchdogTimer); quicWatchdogTimer = null; }
+  if (healthCheckTimer) { clearInterval(healthCheckTimer); healthCheckTimer = null; }
+  const proc = tunnelProcess;
+  tunnelProcess = null;
+  publicTunnelUrl = null;
+  if (proc && !proc.killed) {
+    try { proc.kill(); } catch (e) {}
+  }
+}
+
 module.exports = {
   ensureAndStartTunnel,
+  stopTunnel,
   getTunnelUrl,
   getTunnelError,
   onTunnelReady

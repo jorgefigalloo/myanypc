@@ -25,6 +25,7 @@ namespace AnyPCApp
         public static void Stop()
         {
             isStopping = true;
+            StopRelayClient();
             try { if (activeListener != null) activeListener.Stop(); } catch { }
             try
             {
@@ -95,7 +96,8 @@ namespace AnyPCApp
                 {
                     if (string.IsNullOrEmpty(deviceId)) LoadOrCreateConfig();
                     StartLanUdpDiscovery();
-                    StartCloudflaredTunnel();
+                    StartOrRestartRelayClient();
+                    if (!disableCloudflared) StartCloudflaredTunnel();
                     PublishToCloud(true);
                 }
                 catch { }
@@ -119,14 +121,17 @@ namespace AnyPCApp
                     tick++;
                     try
                     {
-                        if (activeCloudflared == null || activeCloudflared.HasExited)
+                        if (!disableCloudflared)
                         {
-                            publicTunnelUrl = "";
-                            StartCloudflaredTunnel();
-                        }
-                        else if (string.IsNullOrEmpty(publicTunnelUrl))
-                        {
-                            StartCloudflaredTunnel();
+                            if (activeCloudflared == null || activeCloudflared.HasExited)
+                            {
+                                publicTunnelUrl = "";
+                                StartCloudflaredTunnel();
+                            }
+                            else if (string.IsNullOrEmpty(publicTunnelUrl))
+                            {
+                                StartCloudflaredTunnel();
+                            }
                         }
                     }
                     catch { }
@@ -240,7 +245,9 @@ namespace AnyPCApp
                 }
 
                 bool viaProxy = headers.ContainsKey("cf-connecting-ip") || headers.ContainsKey("x-forwarded-for") || headers.ContainsKey("cf-ray");
-                bool isLocal = (remoteIp == "127.0.0.1" || remoteIp == "::1") && !viaProxy;
+                string originHdr = headers.ContainsKey("Origin") ? headers["Origin"] : "";
+                bool originOk = IsAllowedLocalOrigin(originHdr, serverPort);
+                bool isLocal = (remoteIp == "127.0.0.1" || remoteIp == "::1") && !viaProxy && originOk;
                 if (headers.ContainsKey("cf-connecting-ip")) remoteIp = headers["cf-connecting-ip"];
 
                 if (headers.ContainsKey("Upgrade") && headers["Upgrade"].Equals("websocket", StringComparison.OrdinalIgnoreCase) && headers.ContainsKey("Sec-WebSocket-Key"))
@@ -260,7 +267,7 @@ namespace AnyPCApp
                 }
 
                 string bodyStr = ReadHttpBody(stream, leftover, headers);
-                HandleHttpRequest(stream, method, fullUrl, urlPath, headers, bodyStr, isLocal);
+                HandleHttpRequest(stream, method, fullUrl, urlPath, headers, bodyStr, isLocal, remoteIp);
                 try { tcp.Client.Shutdown(SocketShutdown.Send); } catch { }
                 tcp.Close();
             }
@@ -328,11 +335,12 @@ namespace AnyPCApp
             return data.ContainsKey(key) && data[key] != null ? data[key].ToString() : "";
         }
 
-        static void HandleHttpRequest(Stream stream, string method, string fullUrl, string urlPath, Dictionary<string, string> headers, string bodyStr, bool isLocal)
+        static void HandleHttpRequest(Stream stream, string method, string fullUrl, string urlPath, Dictionary<string, string> headers, string bodyStr, bool isLocal, string remoteIp)
         {
             if (urlPath == "/api/info" && method == "GET")
             {
                 Size sc = GetScreenBounds();
+                string normRelay = NormalizeRelayWsBase(relayUrl);
                 WriteJsonResponse(stream, 200, new Dictionary<string, object>
                 {
                     { "version", Program.AppVersion },
@@ -341,11 +349,18 @@ namespace AnyPCApp
                     { "platform", "win32" },
                     { "screen", new Dictionary<string, int> { { "width", sc.Width }, { "height", sc.Height } } },
                     { "isLocalHost", isLocal },
+                    { "localToken", isLocal ? localControlToken : null },
+                    { "e2eeSupported", true },
                     { "temporaryPin", isLocal ? temporaryPin : null },
                     { "hasMasterPassword", !string.IsNullOrEmpty(passwordHash) },
                     { "autostart", IsAutostartEnabled() },
                     { "serviceInstalled", IsWindowsServiceInstalled() },
                     { "serviceRunning", IsWindowsServiceRunning() },
+                    { "relayUrl", isLocal ? (relayUrl ?? "") : normRelay },
+                    { "relayHasKey", !string.IsNullOrEmpty(relayKey) },
+                    { "relayConnected", relayConnected },
+                    { "relayError", string.IsNullOrEmpty(lastRelayError) ? null : lastRelayError },
+                    { "disableCloudflared", disableCloudflared },
                     { "publicTunnelUrl", string.IsNullOrEmpty(publicTunnelUrl) ? null : publicTunnelUrl },
                     { "tunnelError", string.IsNullOrEmpty(lastTunnelError) ? null : lastTunnelError },
                     { "logPath", isLocal ? Path.Combine(Program.AppDataRoot, "anypc.log") : null },
@@ -355,9 +370,64 @@ namespace AnyPCApp
                 return;
             }
 
-            if (urlPath.StartsWith("/api/settings/") && !isLocal)
+            if (urlPath.StartsWith("/api/settings/"))
             {
-                WriteJsonResponse(stream, 403, new Dictionary<string, object> { { "error", "Solo permitido en la PC anfitriona." } });
+                bool isLocalUpgradeShutdown = urlPath == "/api/settings/shutdown" &&
+                    isLocal &&
+                    !headers.ContainsKey("Origin") &&
+                    headers.ContainsKey("x-anypc-control") &&
+                    headers["x-anypc-control"] == "local-upgrade";
+                string reqToken = headers.ContainsKey("x-anypc-token") ? headers["x-anypc-token"] : "";
+                if (!isLocalUpgradeShutdown && (!isLocal || !VerifyLocalControlToken(reqToken)))
+                {
+                    WriteJsonResponse(stream, 403, new Dictionary<string, object> { { "error", "Acceso denegado: token de control local o origen inválido." } });
+                    return;
+                }
+            }
+
+            if (urlPath == "/api/settings/network" && method == "POST")
+            {
+                Dictionary<string, object> data;
+                if (!TryParseJsonDict(stream, bodyStr, out data)) return;
+
+                string nextRelay = ReadDictString(data, "relayUrl").Trim();
+                if (!string.IsNullOrEmpty(nextRelay) &&
+                    !nextRelay.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) &&
+                    !nextRelay.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) &&
+                    !nextRelay.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                    !nextRelay.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteJsonResponse(stream, 400, new Dictionary<string, object> { { "error", "La URL del Relay debe iniciar con https:// o wss://." } });
+                    return;
+                }
+
+                relayUrl = nextRelay;
+                if (data.ContainsKey("relayKey"))
+                {
+                    string rk = ReadDictString(data, "relayKey").Trim();
+                    if (rk != "__UNCHANGED__") relayKey = rk;
+                }
+                if (data.ContainsKey("disableCloudflared") && data["disableCloudflared"] != null)
+                {
+                    try { disableCloudflared = Convert.ToBoolean(data["disableCloudflared"]); } catch { }
+                }
+                SaveConfig();
+                LogAudit("NETWORK_SETTINGS_UPDATED", remoteIp, "relay=" + (!string.IsNullOrEmpty(relayUrl)) + ",disableCf=" + disableCloudflared);
+
+                StartOrRestartRelayClient();
+                if (disableCloudflared) StopCloudflaredTunnel();
+                else StartCloudflaredTunnel();
+                PublishToCloud(false);
+
+                WriteJsonResponse(stream, 200, new Dictionary<string, object>
+                {
+                    { "success", true },
+                    { "relayUrl", relayUrl },
+                    { "relayHasKey", !string.IsNullOrEmpty(relayKey) },
+                    { "relayConnected", relayConnected },
+                    { "disableCloudflared", disableCloudflared },
+                    { "message", !string.IsNullOrEmpty(relayUrl) ? "Servidor Relay 443 guardado. Conectando por HTTPS/WSS..." : "Relay 443 desactivado." }
+                });
                 return;
             }
 
@@ -384,14 +454,24 @@ namespace AnyPCApp
                 Dictionary<string, object> data;
                 if (!TryParseJsonDict(stream, bodyStr, out data)) return;
 
+                string rateErr;
+                if (!CheckAuthRateLimit(remoteIp, out rateErr))
+                {
+                    WriteJsonResponse(stream, 429, new Dictionary<string, object> { { "error", rateErr } });
+                    return;
+                }
+
                 string curKey = ReadDictString(data, "currentKey").Trim();
                 string newPwd = ReadDictString(data, "newPassword").Trim();
 
                 if (!VerifyCurrentCredential(curKey))
                 {
+                    RecordAuthAttempt(remoteIp, false);
+                    LogAudit("PASSWORD_CHANGE_FAILED", remoteIp, "Invalid current credential");
                     WriteJsonResponse(stream, 401, new Dictionary<string, object> { { "error", "La clave actual ingresada es incorrecta." } });
                     return;
                 }
+                RecordAuthAttempt(remoteIp, true);
 
                 if (string.IsNullOrEmpty(newPwd) || newPwd.Length < 6)
                 {
@@ -546,6 +626,20 @@ namespace AnyPCApp
                                 string lUrl = "ws://" + ipObj.ToString() + ":" + cPort;
                                 if (!candidateUrls.Contains(lUrl)) candidateUrls.Add(lUrl);
                             }
+                        }
+                    }
+                    string rClientUrl = cloudPeer.ContainsKey("relayClientUrl") && cloudPeer["relayClientUrl"] != null ? cloudPeer["relayClientUrl"].ToString() : "";
+                    if (!string.IsNullOrEmpty(rClientUrl) && !candidateUrls.Contains(rClientUrl))
+                    {
+                        candidateUrls.Add(rClientUrl);
+                    }
+                    else
+                    {
+                        string rBase = cloudPeer.ContainsKey("relayUrl") && cloudPeer["relayUrl"] != null ? cloudPeer["relayUrl"].ToString() : "";
+                        if (!string.IsNullOrEmpty(rBase))
+                        {
+                            string wsRelay = NormalizeRelayWsBase(rBase) + "/relay?role=client&target=" + Uri.EscapeDataString(clean);
+                            if (!candidateUrls.Contains(wsRelay)) candidateUrls.Add(wsRelay);
                         }
                     }
                     string tUrl = cloudPeer.ContainsKey("tunnelUrl") && cloudPeer["tunnelUrl"] != null ? cloudPeer["tunnelUrl"].ToString() : "";

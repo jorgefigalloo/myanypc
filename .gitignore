@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Sensitive local runtime config, credentials & logs (NEVER commit)
+config.json
+audit.log
+*.log
+*.tmp
+*.old
+.env
+.env.*
+
+# Android signing keys & signature artifacts
+android/*.keystore
+android/*.jks
+android/*.p12
+*.idsig
+
+# Large external tunnel binaries
+cloudflared.exe
+cloudflared
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
