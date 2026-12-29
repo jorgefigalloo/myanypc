@@ -1,6 +1,6 @@
 {
   "name": "myanypc",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "description": "AnyPC - Control Remoto Web de Ultra Baja Latencia con E2EE y Relay WSS 443",
   "scripts": {
     "server": "node server.js",

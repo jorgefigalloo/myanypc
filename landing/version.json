@@ -1,14 +1,19 @@
 {
-  "version": "4.2.0",
-  "releasedAt": "2026-12-29",
-  "notes": "Rediseño completo minimalista 2 columnas estilo RustDesk (tema Claro por defecto + Aurora/Obsidian, barra superior compacta, tarjetas OS con menú ⋮, botón Conectar dividido) y actualización limpia empaquetada en AnyPC-Windows.zip.",
-  "downloads": {
-    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.2.0",
-    "windowsZip": "https://myanypc.vercel.app/downloads/AnyPC-Windows.zip?v=4.2.0",
-    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.2.0",
-    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.2.0",
-    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.2.0",
-    "linuxServiceScript": "https://myanypc.vercel.app/downloads/install-linux-service.sh?v=4.2.0",
-    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.2.0"
-  }
+    "version":  "4.3.0",
+    "releasedAt":  "2026-12-29",
+    "notes":  "Auto-actualizador Windows 1-clic con verificación SHA-256, hot-swap atómico con rollback automático, recarga limpia y fallback a AnyPC-Windows.zip.",
+    "sha256":  {
+                   "windowsExe":  "717936cb498444a9bec8617891c2cd43d5dc30e000f68fd0693cfd568850506b",
+                   "windowsWorkerExe":  "27af912b4d81d22c36afb0a92d38f1120198110d8155ab8e2e8087affe3e4cc1"
+               },
+    "downloads":  {
+                      "windowsExe":  "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.3.0",
+                      "windowsWorkerExe":  "https://myanypc.vercel.app/downloads/AnyPCDesktopWorker.exe?v=4.3.0",
+                      "windowsZip":  "https://myanypc.vercel.app/downloads/AnyPC-Windows.zip?v=4.3.0",
+                      "windowsService":  "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.3.0",
+                      "androidApk":  "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.3.0",
+                      "linuxScript":  "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.3.0",
+                      "linuxServiceScript":  "https://myanypc.vercel.app/downloads/install-linux-service.sh?v=4.3.0",
+                      "macosScript":  "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.3.0"
+                  }
 }

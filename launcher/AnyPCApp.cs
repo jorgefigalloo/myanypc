@@ -19,15 +19,15 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("4.2.0.0")]
-[assembly: AssemblyFileVersion("4.2.0.0")]
-[assembly: AssemblyInformationalVersion("4.2.0 Enterprise")]
+[assembly: AssemblyVersion("4.3.0.0")]
+[assembly: AssemblyFileVersion("4.3.0.0")]
+[assembly: AssemblyInformationalVersion("4.3.0 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "4.2.0";
+        public const string AppVersion = "4.3.0";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"
@@ -40,15 +40,23 @@ namespace AnyPCApp
 
         static void TryCleanupOldBinary()
         {
-            try
+            string[] candidates = new[]
             {
-                string oldExe = Path.Combine(
+                Assembly.GetExecutingAssembly().Location + ".old",
+                Assembly.GetExecutingAssembly().Location + ".new",
+                Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "Programs", "AnyPC", "AnyPC.exe.old"
-                );
-                if (File.Exists(oldExe)) File.Delete(oldExe);
+                )
+            };
+            foreach (string path in candidates)
+            {
+                try
+                {
+                    if (!string.IsNullOrEmpty(path) && File.Exists(path)) File.Delete(path);
+                }
+                catch { }
             }
-            catch { }
         }
 
         [STAThread]

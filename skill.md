@@ -190,3 +190,10 @@ compile-launcher.bat
 - **Modo Privacidad Físico (`NativePrivacy.cs`):** Verifica el retorno booleano de `SetWindowDisplayAffinity(..., 0x11)` (`WDA_EXCLUDEFROMCAPTURE`) para no bloquear nunca la captura GDI en versiones de Windows sin soporte, y se desactiva automáticamente al desconectar todos los clientes o al detener el servidor.
 
 - **Servicio Pre-Login Linux (`installers/install-linux-service.sh`, `core/platform/linux-agent.js`, `core/config.js`):** Config compartida en `/etc/anypc/config.json`, unidad `systemd` (`/etc/systemd/system/anypc.service` con `ANYPC_SYSTEM_SERVICE=1`), detección dinámica de `DISPLAY` y `XAUTHORITY` (GDM3/LightDM/SDDM) con transición automática login -> escritorio y opción `--enable-xorg-login`. Guardar siempre los `.sh` en formato LF (UTF-8 sin BOM).
+
+
+---
+
+## 18. Auto-Actualizador Windows 1-Clic con SHA-256 (`v4.3.0`)
+- **`launcher/modules/NativeUpdater.cs`:** Expuesto en `POST /api/settings/update` (requiere `X-AnyPC-Token` + loopback). Verifica dominio `https://myanypc.vercel.app`, cabecera PE `MZ` y `sha256.windowsExe` / `sha256.windowsWorkerExe` en `landing/version.json`.
+- **Reemplazo Seguro:** Renombra binario activo a `.old`, mueve `.new` al destino (rollback inmediato si falla), relanza con `--silent` (o sale para que `AnyPCService.exe` relance el worker) y `app.js` sondea `/api/info` hasta recargar la nueva versión. Si falla, hace fallback automático a `AnyPC-Windows.zip`.

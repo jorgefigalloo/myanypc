@@ -433,6 +433,24 @@ namespace AnyPCApp
                 return;
             }
 
+            if (urlPath == "/api/settings/update" && method == "POST")
+            {
+                string targetVer;
+                string errMsg;
+                bool fallbackZip;
+                bool ok = PerformWindowsSelfUpdate(out targetVer, out errMsg, out fallbackZip);
+                WriteJsonResponse(stream, ok ? 200 : 500, new Dictionary<string, object>
+                {
+                    { "success", ok },
+                    { "restarting", ok },
+                    { "version", targetVer },
+                    { "fallbackToZip", fallbackZip },
+                    { "message", ok ? ("Actualización v" + targetVer + " verificada (SHA-256 OK). Reiniciando AnyPC...") : null },
+                    { "error", ok ? null : errMsg }
+                });
+                return;
+            }
+
             if (urlPath == "/api/settings/shutdown" && method == "POST")
             {
                 string ctrl = headers.ContainsKey("x-anypc-control") ? headers["x-anypc-control"] : "";

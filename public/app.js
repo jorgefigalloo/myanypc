@@ -361,7 +361,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v4.2.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v4.3.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -417,36 +417,74 @@
       btnUpd.innerHTML = `<span>⬆️ Actualizar a v${escapeHtml(info.version)}</span>`;
       btnUpd.classList.remove('hidden');
       btnUpd.onclick = async () => {
-        const plat = String(platform || '').toLowerCase();
-        if (plat === 'linux' || plat === 'darwin') {
-          btnUpd.disabled = true;
-          btnUpd.innerHTML = '<span>⏳ Actualizando...</span>';
-          try {
-            const uRes = await localApiFetch('/api/settings/update', { method: 'POST' });
-            const uData = await uRes.json().catch(() => ({}));
-            if (uRes.ok && uData.success) {
-              showNoticeModal('Actualizando AnyPC', `Actualizando a v${info.version}. La página se recargará automáticamente en unos segundos...`, '⬆️');
-              setTimeout(() => window.location.reload(), 4500);
-              return;
+        const triggerZipFallback = (reason) => {
+          const zipUrl = (info.downloads && info.downloads.windowsZip) || 'https://myanypc.vercel.app/downloads/AnyPC-Windows.zip';
+          const a = document.createElement('a');
+          a.href = zipUrl;
+          a.download = 'AnyPC-Windows.zip';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          showNoticeModal(
+            'Descargando v' + info.version + ' (.zip)',
+            (reason ? reason + ' ' : '') + 'Descomprime AnyPC-Windows.zip y abre AnyPC.exe para reemplazar la versión actual conservando tu ID, contraseña y Relay 443.',
+            '⬆️'
+          );
+        };
+
+        const waitForServerAndReload = () => {
+          let tries = 0;
+          const poll = setInterval(async () => {
+            tries++;
+            try {
+              const r = await fetch('/api/info?t=' + Date.now(), { cache: 'no-store' });
+              if (r.ok) {
+                const d = await r.json();
+                if (d && d.version && !isNewerVersion(info.version, d.version)) {
+                  clearInterval(poll);
+                  window.location.href = '/index.html?v=' + encodeURIComponent(d.version) + '&t=' + Date.now();
+                  return;
+                }
+              }
+            } catch (_) {}
+            if (tries >= 18) {
+              clearInterval(poll);
+              window.location.reload();
             }
+          }, 900);
+        };
+
+        btnUpd.disabled = true;
+        btnUpd.innerHTML = '<span>⏳ Actualizando...</span>';
+        const plat = String(platform || '').toLowerCase();
+
+        try {
+          const uRes = await localApiFetch('/api/settings/update', { method: 'POST' });
+          const uData = await uRes.json().catch(() => ({}));
+          if (uRes.ok && uData.success) {
+            showNoticeModal(
+              'Actualizando a v' + info.version,
+              uData.message || `Actualización v${info.version} verificada. Reiniciando y recargando automáticamente...`,
+              '⬆️'
+            );
+            setTimeout(waitForServerAndReload, 1500);
+            return;
+          }
+
+          if (plat === 'win32') {
+            triggerZipFallback(uData.error || 'El antivirus o permisos locales impidieron el reemplazo automático.');
+          } else {
             showNoticeModal('No se pudo actualizar', uData.error || 'Ejecuta el comando de actualización en Terminal.', '⚠️');
-          } catch (_) {
+          }
+        } catch (_) {
+          if (plat === 'win32') {
+            triggerZipFallback('No se pudo completar la auto-actualización en caliente.');
+          } else {
             showNoticeModal('Error de conexión', 'No se pudo contactar al servidor local para actualizar.', '⚠️');
           }
-          btnUpd.disabled = false;
-          btnUpd.innerHTML = `<span>⬆️ Actualizar a v${escapeHtml(info.version)}</span>`;
-          return;
         }
-
-        // Windows clean .zip download (avoids Chrome raw .exe unverified download prompt)
-        const zipUrl = (info.downloads && info.downloads.windowsZip) || 'https://myanypc.vercel.app/downloads/AnyPC-Windows.zip';
-        const a = document.createElement('a');
-        a.href = zipUrl;
-        a.download = 'AnyPC-Windows.zip';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        showNoticeModal('Nueva Versión v' + info.version + ' Descargándose (.zip)', 'Descomprime AnyPC-Windows.zip y abre el nuevo AnyPC.exe para reemplazar la versión actual automáticamente conservando tu mismo ID y contraseña.', '⬆️');
+        btnUpd.disabled = false;
+        btnUpd.innerHTML = `<span>⬆️ Actualizar a v${escapeHtml(info.version)}</span>`;
       };
     } catch (_) {}
   }
@@ -460,7 +498,7 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '4.2.0';
+        const verStr = hostInfo.version || '4.3.0';
         localControlToken = hostInfo.localToken || localControlToken || '';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
@@ -639,7 +677,7 @@
 
   function updateGlobalStatusBanner(verOverride) {
     if (!globalStatusText) return;
-    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.2.0';
+    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.3.0';
     if (hostInfo && hostInfo.relayConnected) {
       globalStatusText.textContent = `Listo (v${verStr} • 🛡️ Relay 443 + E2EE Activo)`;
       globalStatusText.title = hostInfo.relayUrl || 'Relay 443 conectado';

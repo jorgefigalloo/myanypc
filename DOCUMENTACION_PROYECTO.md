@@ -475,3 +475,14 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - `core/config.js` incorpora `/etc/anypc/config.json` como configuración compartida de máquina en Linux.
    - `core/platform/linux-agent.js` añade `resolveActiveX11Env()` (inspeccionando `Xorg`/`X` `-auth` y rutas GDM3/LightDM/SDDM) con re-detección automática al pasar de la pantalla de login al escritorio del usuario.
    - Nuevos scripts con fin de línea LF en `installers/install-linux-service.sh` (soporta `--enable-xorg-login` para GDM3) y `installers/uninstall-linux-service.sh`, sincronizados a `landing/downloads/`.
+
+
+---
+
+### Y. Auto-Actualizador Windows en 1 Clic con Verificación SHA-256 y Rollback Seguro (v4.3.0)
+1. **Módulo Nativo (`launcher/modules/NativeUpdater.cs` + `POST /api/settings/update` en `NativeHttpServer.cs`):**
+   - Protegido por loopback + `Origin` + `X-AnyPC-Token`.
+   - Descarga `version.json`, valida dominio confiable (`https://myanypc.vercel.app`), descarga `AnyPC.exe` (o `AnyPCDesktopWorker.exe` si corre como servicio Windows), verifica cabecera PE (`MZ`) y **hash SHA-256 en tiempo constante**.
+   - Aplica **hot-swap atómico** (`AnyPC.exe` → `.old`, `.new` → `AnyPC.exe`) con **rollback automático** si Kaspersky o permisos bloquean el cambio, relanza `AnyPC.exe --silent` (o reinicia el worker bajo `AnyPCService.exe`) y limpia `.old`/`.new` al arrancar.
+2. **Cliente Web (`public/app.js`):**
+   - El botón **`⬆️ Actualizar a vX.Y.Z`** ahora funciona en 1 clic también en **Windows**, esperando a que el servidor reiniciado responda y recargando la interfaz automáticamente; si el hot-swap falla por antivirus/permisos, cae automáticamente a descargar `AnyPC-Windows.zip`.
