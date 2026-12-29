@@ -1,61 +1,74 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v4.0.0 - Control Remoto Web y Móvil</title>
-  <meta name="description" content="Controla tus PCs y laptops en tiempo real desde cualquier navegador web con AnyPC. Diseño estilo AnyDesk, autorización con un clic y velocidad nativa.">
+  <title>AnyPC Enterprise v4.2.0 - Escritorio Remoto Seguro</title>
+  <meta name="description" content="Controla tus PCs y laptops en tiempo real con cifrado E2EE y Relay 443. Diseño minimalista estilo RustDesk y acceso web sin instalación.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#070a12">
+  <meta name="theme-color" content="#f1f5f9">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=4.0.0">
+  <link rel="stylesheet" href="style.css?v=4.2.0">
   <link rel="apple-touch-icon" href="favicon.ico">
 </head>
-<body class="theme-aurora">
+<body class="theme-rustdesk">
 
-  <!-- ================= TOP NAVBAR ================= -->
-  <nav class="any-navbar">
-    <div class="nav-brand">
-      <div class="brand-icon" style="padding:0; overflow:hidden;"><img src="favicon.ico" alt="AnyPC" width="34" height="34" style="width:100%; height:100%; object-fit:cover; border-radius:7px;"></div>
-      <div class="brand-text">
-        <span class="brand-name">AnyPC</span>
-        <span class="brand-version" style="color: #34d399; font-weight: 700;">v4.0.0 Enterprise</span>
+  <!-- ================= RUSTDESK-STYLE WINDOW TOPBAR + SESSION TABS (v4.2.0) ================= -->
+  <header id="sessionTabsBar" class="session-tabs-bar rd-topbar">
+    <div class="rd-tabs-left">
+      <div class="rd-brand-mini" title="AnyPC Enterprise v4.2.0">
+        <img src="favicon.ico" alt="AnyPC" width="20" height="20" style="border-radius:5px;">
+        <span>AnyPC</span>
+        <small class="rd-ver-pill">v4.2.0</small>
+      </div>
+      <button type="button" id="tabHome" class="session-tab active" title="Panel principal">
+        <span class="stab-ico">🏠</span>
+        <span class="stab-label">Inicio</span>
+      </button>
+      <div id="tabActiveSession" class="session-tab session-tab-remote hidden" title="Volver a la sesión remota activa sin desconectar">
+        <span class="stab-live-dot"></span>
+        <span class="stab-label" id="tabActiveLabel">PC Remota</span>
+        <span class="stab-sec-pill e2ee" id="tabActiveSec">🔐 E2EE</span>
+        <button type="button" id="btnCloseSessionTab" class="stab-close-btn" title="Desconectar y cerrar pestaña">&times;</button>
+      </div>
+      <button type="button" id="btnAddSessionTab" class="session-tab-add" title="Nueva conexión remota">+</button>
+    </div>
+
+    <div class="rd-topbar-right">
+      <button type="button" id="btnUpdateAvailable" class="rd-top-btn rd-top-warn hidden" title="Actualizar AnyPC a la última versión">
+        <span>⬆️ Actualizar</span>
+      </button>
+      <button type="button" id="btnThemeSwitcher" class="rd-top-btn" title="Cambiar tema (RustDesk Claro / Aurora Oscuro / Obsidian)">
+        <span id="lblThemeSwitcher">☀️ Claro</span>
+      </button>
+      <button type="button" id="btnNavKeySettings" class="rd-top-btn" title="Seguridad, Claves y Servidor Relay 443">
+        <span>⚙️</span>
+        <span class="rd-hide-sm">Ajustes</span>
+      </button>
+      <div class="rd-more-wrap">
+        <button type="button" id="btnTopMoreMenu" class="rd-top-btn rd-icon-only" title="Más opciones (Instalar, Descargar, APK)">☰</button>
+        <div id="topMoreDropdown" class="rd-more-dropdown hidden">
+          <button type="button" id="btnInstallAnyPC" class="rd-more-item">
+            <span>⚡</span><span id="lblInstallAnyPC">Instalar en 2do Plano (Windows)</span>
+          </button>
+          <a href="/AnyPC-Windows.zip" id="btnDownloadWinZip" class="rd-more-item" download="AnyPC-Windows.zip">
+            <span>📦</span><span>Descargar para otra PC (.zip limpio)</span>
+          </a>
+          <a href="https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.2.0" id="btnDownloadAndroidApk" class="rd-more-item" download="AnyPC.apk">
+            <span>🤖</span><span>Descargar App Android (.apk)</span>
+          </a>
+          <button type="button" id="btnInstallMobilePwa" class="rd-more-item hidden">
+            <span>📱</span><span>Instalar App Web (PWA)</span>
+          </button>
+        </div>
       </div>
     </div>
-
-    <div class="nav-status">
-      <span class="status-indicator-dot online"></span>
-      <span class="status-indicator-text" id="globalStatusText">Listo para conectarse</span>
-    </div>
-
-    <div class="nav-actions">
-      <button type="button" id="btnUpdateAvailable" class="nav-btn hidden" title="Actualizar AnyPC a la última versión disponible" style="border-color: rgba(245, 158, 11, 0.65); background: rgba(245, 158, 11, 0.16); color: #fbbf24; font-weight: 600;"><span>⬆️ Actualizar</span></button>
-      <button type="button" id="btnInstallMobilePwa" class="nav-btn hidden" title="Instalar App AnyPC en tu Celular (Android / iPhone)" style="border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.16); color: #60a5fa;"><span>📱 Instalar App Web</span></button>
-      <a href="https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.0.0" id="btnDownloadAndroidApk" class="nav-btn" download="AnyPC.apk" title="Descargar instalador nativo AnyPC.apk para Android" style="text-decoration:none; border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.14); color: #34d399;"><span>🤖 Descargar APK</span></a>
-      <button type="button" id="btnThemeSwitcher" class="nav-btn" title="Cambiar Estilo Visual (Aurora Cyber / Ejecutivo Claro / Obsidian)"><span id="lblThemeSwitcher">🎨 Estilo: Aurora</span></button>
-      <button type="button" id="btnInstallAnyPC" class="nav-btn" title="Instalar acceso directo en Escritorio y Menú Inicio (Estilo AnyDesk)" style="border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); color: #34d399;"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v13"></path><polyline points="7 10 12 15 17 10"></polyline><rect x="3" y="17" width="18" height="4" rx="1"></rect></svg><span id="lblInstallAnyPC">⚡ Instalar AnyPC</span></button>
-      <a href="/AnyPC.exe" class="nav-btn" download="AnyPC.exe" title="Descargar ejecutable directo AnyPC.exe para otra Laptop" style="text-decoration:none; color:inherit;">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="7 10 12 15 17 10"></polyline>
-          <line x1="12" y1="15" x2="12" y2="3"></line>
-        </svg>
-        <span>📦 Descargar para otra Laptop</span>
-      </a>
-      <button type="button" id="btnNavKeySettings" class="nav-btn" title="Seguridad y Claves">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-        </svg>
-        <span>Seguridad</span>
-      </button>
-    </div>
-  </nav>
+  </header>
 
   <!-- ================= HOST ACTIVE SESSION BANNER ================= -->
   <aside id="hostActiveBanner" class="host-active-banner hidden">
@@ -131,9 +144,14 @@
             <span class="p-txt">Portapapeles</span>
             <span class="p-dot"></span>
           </button>
-          <button type="button" id="permBtnFiles" class="hsw-picon active" title="Activar o bloquear Transferencia de Archivos">
+          <button type="button" id="permBtnFiles" class="hsw-picon active" title="Activar o bloquear Gestor y Transferencia de Archivos">
             <span class="p-ico">📁</span>
             <span class="p-txt">Archivos</span>
+            <span class="p-dot"></span>
+          </button>
+          <button type="button" id="permBtnTerminal" class="hsw-picon active" title="Activar o bloquear Terminal Remota (CMD / PowerShell / Bash)">
+            <span class="p-ico">⌨️</span>
+            <span class="p-txt">Terminal</span>
             <span class="p-dot"></span>
           </button>
           <button type="button" id="permBtnShortcuts" class="hsw-picon active" title="Activar o bloquear Atajos de Windows">
@@ -141,9 +159,9 @@
             <span class="p-txt">Atajos Win</span>
             <span class="p-dot"></span>
           </button>
-          <button type="button" id="permBtnDisplay" class="hsw-picon hsw-picon-wide active" title="Pausar o reanudar la transmisión de tu pantalla por privacidad">
+          <button type="button" id="permBtnDisplay" class="hsw-picon active" title="Pausar o reanudar la transmisión de tu pantalla por privacidad">
             <span class="p-ico">👁️</span>
-            <span class="p-txt">Compartir Pantalla (Clic para Modo Privacidad)</span>
+            <span class="p-txt">Ver Pantalla</span>
             <span class="p-dot"></span>
           </button>
         </div>
@@ -203,228 +221,215 @@
     </div>
   </div>
 
-  <!-- ================= MAIN ANYDESK-STYLE DASHBOARD ================= -->
+  <!-- ================= MAIN RUSTDESK-STYLE 2-COLUMN DASHBOARD (v4.2.0) ================= -->
+  <main id="authPortal" class="rd-shell">
 
-  <main id="authPortal" class="portal-container">
-    <div class="glow-orb orb-1"></div>
-    <div class="glow-orb orb-2"></div>
+    <!-- LEFT SIDEBAR: "Tu escritorio" -->
+    <aside class="rd-sidebar this-desk-card">
+      <div class="rd-side-head header-titles">
+        <h2>Tu escritorio</h2>
+        <p>Puedes acceder a tu escritorio con esta ID y contraseña.</p>
+      </div>
 
-    <div class="anydesk-dashboard">
-
-      <!-- ================= CARD 1: ESTE PUESTO DE TRABAJO ================= -->
-      <section class="desk-card this-desk-card">
-        <div class="card-header">
-          <div class="header-icon-box blue">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
-              <line x1="8" y1="21" x2="16" y2="21"></line>
-              <line x1="12" y1="17" x2="12" y2="21"></line>
-            </svg>
-          </div>
-          <div class="header-titles">
-            <h2>Este Puesto de Trabajo</h2>
-            <p>Comparte este código para que se conecten a esta PC</p>
-          </div>
-        </div>
-
-        <div class="device-code-box">
-          <span class="code-label">TU CÓDIGO DE ACCESO:</span>
-          <div class="code-number-row">
-            <span class="code-digits" id="hostDeviceId">ANYPC-508-376</span>
-            <button type="button" id="btnCopyId" class="btn-copy-code" title="Copiar código">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+      <!-- ID Field with Blue Accent Bar -->
+      <div class="rd-accent-block">
+        <div class="rd-accent-label-row">
+          <span class="rd-field-cap code-label">ID</span>
+          <div class="rd-mini-icons">
+            <button type="button" id="btnCopyId" class="rd-icon-btn" title="Copiar ID">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
-              <span id="copyIdText">Copiar</span>
+              <span id="copyIdText" class="rd-copy-tiny">Copiar</span>
             </button>
-          </div>
-          <div class="code-actions-row">
-            <button type="button" id="btnShareLink" class="btn-share-link">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-              </svg>
-              <span>Copiar Enlace de Acceso Público</span>
-            </button>
+            <button type="button" id="btnShareLink" class="rd-icon-btn" title="Copiar enlace de acceso web">⋮</button>
           </div>
         </div>
+        <div class="rd-id-value code-digits" id="hostDeviceId">ANYPC-508-376</div>
+      </div>
 
-        <!-- Host Specs / Access Info -->
-        <div class="desk-meta-list">
-          <div class="meta-item">
-            <span class="meta-label">Dispositivo:</span>
-            <span class="meta-val" id="hostNameVal">DESKTOP-37BDKT7</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Resolución:</span>
-            <span class="meta-val" id="hostResVal">1366 x 768 px</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Modo de Acceso:</span>
-            <span class="meta-val text-green" id="accessSecurityVal">🛡️ Confirmación en Pantalla</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Acceso No Presencial:</span>
-            <span class="meta-val text-muted" id="unattendedAccessVal">⚪ Sin clave (Desactivado)</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label" id="autostartPlatformLabel">Segundo Plano (Windows):</span>
-            <span class="meta-val text-muted" id="autostartCardVal">⚪ Manual (Clic en Instalar)</span>
+      <!-- One-Time PIN / Password Field with Blue Accent Bar -->
+      <div class="rd-accent-block" id="rdPinBlock">
+        <div class="rd-accent-label-row">
+          <span class="rd-field-cap">Contraseña de un solo uso</span>
+        </div>
+        <div class="rd-pin-row">
+          <span class="rd-pin-value" id="thisDeskPinVal">------</span>
+          <div class="rd-mini-icons">
+            <button type="button" id="btnQuickRegenPin" class="rd-icon-btn" title="Generar nueva contraseña de un solo uso">🔄</button>
+            <button type="button" id="btnOpenKeyModalCard" class="rd-icon-btn" title="Configurar clave fija, seguridad y Relay 443">✏️</button>
           </div>
         </div>
-        <div class="desk-card-footer">
-          <button type="button" id="btnOpenKeyModalCard" class="btn-secondary-link">⚙️ Configurar Clave de Acceso No Presencial</button>
-        </div>
-      </section>
+      </div>
 
-      <!-- ================= CARD 2: OTRO PUESTO DE TRABAJO ================= -->
-      <section class="desk-card other-desk-card">
-        <div class="card-header">
-          <div class="header-icon-box green">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="4" width="18" height="12" rx="2"></rect>
-              <line x1="2" y1="20" x2="22" y2="20"></line>
-            </svg>
-          </div>
-          <div class="header-titles">
-            <h2>Otro Puesto de Trabajo</h2>
-            <p>Conéctate a otra PC, laptop o a este mismo equipo</p>
-          </div>
+      <!-- Compact Host Info Footer inside Sidebar -->
+      <div class="rd-side-meta">
+        <div class="rd-meta-line">
+          <span>Equipo</span>
+          <strong id="hostNameVal">DESKTOP</strong>
         </div>
+        <div class="rd-meta-line">
+          <span>Pantalla</span>
+          <strong id="hostResVal">1366 x 768 px</strong>
+        </div>
+        <div class="rd-meta-line">
+          <span>Acceso</span>
+          <strong id="accessSecurityVal">🛡️ Confirmación</strong>
+        </div>
+        <div class="rd-meta-line">
+          <span>Clave fija</span>
+          <strong id="unattendedAccessVal">⚪ Sin clave</strong>
+        </div>
+        <div class="rd-meta-line">
+          <span id="autostartPlatformLabel">2do plano</span>
+          <strong id="autostartCardVal">⚪ Manual</strong>
+        </div>
+      </div>
+    </aside>
 
-        <form id="connectForm" class="connect-form" autocomplete="off" onsubmit="return false;">
-          <!-- Target ID or URL -->
-          <div class="form-group">
-            <label for="remoteTargetInput" class="field-label">Código o Enlace de la PC Remota:</label>
-            <div class="input-with-icon">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="2" y1="12" x2="22" y2="12"></line>
-                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-              </svg>
-              <input 
-                type="text" 
-                id="remoteTargetInput" 
-                placeholder="ANYPC-508-376 o https://laptop.trycloudflare.com" 
+    <!-- RIGHT WORKSPACE: Connect Card + Tabs + Device Cards + Status Footer -->
+    <section class="rd-main">
+      <div class="rd-main-scroll">
+
+        <!-- TOP CARD: "Controlar escritorio remoto" -->
+        <div class="rd-connect-card other-desk-card">
+          <div class="rd-connect-header">
+            <h2>Controlar escritorio remoto</h2>
+            <span class="rd-help-dot" title="Escribe el código ANYPC-XXX-XXX de la otra PC, una IP LAN o un enlace.">?</span>
+          </div>
+
+          <form id="connectForm" class="rd-connect-form" autocomplete="off" onsubmit="return false;">
+            <div class="rd-input-wrap">
+              <input
+                type="text"
+                id="remoteTargetInput"
+                class="rd-big-input"
+                placeholder="Ingresa ID (ej: ANYPC-870-997) o enlace"
                 autocomplete="off"
               >
             </div>
-            <span class="field-hint">Ingresa el código que aparece en la pantalla de la otra Laptop (ej: <strong>ANYPC-870-997</strong>)</span>
-            <div id="savedPwdBadgeRow" class="hidden" style="margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span id="savedPwdBadgeText" style="font-size: 0.82rem; color: #34d399; font-weight: 600;">🔑 Contraseña guardada para este equipo (Conexión directa)</span>
-              <button type="button" id="btnClearSavedPwd" style="background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.35); color: #fca5a5; border-radius: 6px; padding: 3px 8px; font-size: 0.76rem; cursor: pointer;">Cambiar / Olvidar</button>
-            </div>
-            <div id="smartPeerSuggestions" class="smart-peer-suggestions hidden" style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;"></div>
-          </div>
 
-          <!-- Optional Unattended Password Toggle (AnyDesk style) -->
-          <div class="form-group unattended-pwd-group">
-            <button type="button" id="btnToggleUnattended" class="btn-link-toggle">
-              <span class="toggle-icon">🔒</span>
-              <span class="toggle-text">¿Ingresar con clave de acceso no presencial? (Opcional)</span>
-              <span class="toggle-arrow" id="toggleArrow">▾</span>
-            </button>
+            <div id="savedPwdBadgeRow" class="hidden rd-saved-pwd-pill">
+              <span id="savedPwdBadgeText">🔐 Contraseña cifrada guardada para este equipo</span>
+              <button type="button" id="btnClearSavedPwd" class="rd-link-danger">Olvidar</button>
+            </div>
+
+            <div id="smartPeerSuggestions" class="smart-peer-suggestions hidden" style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;"></div>
+
+            <!-- Collapsible Unattended Password Input -->
             <div id="unattendedPwdContainer" class="unattended-pwd-container hidden">
-              <div class="input-with-icon" style="margin-top: 8px;">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                </svg>
-                <input 
-                  type="password" 
-                  id="pinInput" 
-                  placeholder="Escribe la clave configurada en la otra PC" 
+              <div class="input-with-icon" style="margin-top:8px;">
+                <input
+                  type="password"
+                  id="pinInput"
+                  placeholder="Contraseña o PIN de la PC remota"
                   autocomplete="new-password"
                   readonly
                   onfocus="this.removeAttribute('readonly')"
                 >
                 <button type="button" id="btnTogglePin" class="btn-addon-eye" title="Mostrar/Ocultar clave">
-                  <svg id="eyeIcon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                  <svg id="eyeIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
                   </svg>
                 </button>
               </div>
-              <label style="display:flex; align-items:center; gap:8px; margin-top:8px; font-size:0.84rem; color:#cbd5e1; cursor:pointer;">
-                <input type="checkbox" id="rememberPwdMainChk" checked style="width:16px; height:16px; accent-color:#10b981; cursor:pointer;">
-                <span>Recordar contraseña para este equipo</span>
-              </label>
-              <span class="field-hint" style="margin-top: 6px; font-size: 0.78rem;">
-                Si la otra PC no tiene clave configurada, déjalo vacío y pulsa <strong>Conectar</strong> para solicitar confirmación o ingresar la clave en la siguiente ventana.
-              </span>
-            </div>
-          </div>
-
-          <!-- Session Mode (Full Control vs View Only) -->
-          <div class="form-group">
-            <span class="field-label">Permisos de la sesión:</span>
-            <div class="profile-chips">
-              <label class="profile-chip">
-                <input type="radio" name="permProfile" value="full" checked>
-                <span class="chip-box">
-                  <strong>🎮 Control Total</strong>
-                  <small>Ratón, teclado y pantalla</small>
-                </span>
-              </label>
-              <label class="profile-chip">
-                <input type="radio" name="permProfile" value="view_only">
-                <span class="chip-box">
-                  <strong>👁️ Solo Ver</strong>
-                  <small>Solo ver la pantalla</small>
-                </span>
+              <label class="rd-remember-row">
+                <input type="checkbox" id="rememberPwdMainChk" checked>
+                <span>Recordar contraseña cifrada (AES-256)</span>
               </label>
             </div>
-          </div>
 
-          <div id="authErrorMsg" class="auth-error-msg hidden"></div>
+            <div id="authErrorMsg" class="auth-error-msg hidden"></div>
 
-          <!-- Main Actions -->
-          <div class="connect-actions-grid" style="grid-template-columns: 1fr;">
-            <button type="button" id="btnConnect" class="btn-primary-connect" style="width:100%; justify-content:center;">
-              <span class="btn-text">🚀 Conectar</span>
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-                <polyline points="12 5 19 12 12 19"></polyline>
-              </svg>
+            <!-- Bottom Row: Compact options left + RustDesk Blue Split Connect Button right -->
+            <div class="rd-connect-actions">
+              <div class="rd-connect-opts">
+                <button type="button" id="btnToggleUnattended" class="rd-subtle-btn">
+                  <span>🔒 Clave</span>
+                  <span id="toggleArrow">▾</span>
+                </button>
+                <label class="rd-mode-radio" title="Control total de ratón y teclado">
+                  <input type="radio" name="permProfile" value="full" checked>
+                  <span>Control</span>
+                </label>
+                <label class="rd-mode-radio" title="Solo visualizar pantalla">
+                  <input type="radio" name="permProfile" value="view_only">
+                  <span>Solo ver</span>
+                </label>
+              </div>
+
+              <div class="rd-split-connect">
+                <button type="button" id="btnConnect" class="rd-btn-connect">
+                  <span class="btn-text">Conectar</span>
+                </button>
+                <button type="button" id="btnConnectModeToggle" class="rd-btn-connect-drop" title="Más modos de conexión (Archivos / Terminal)">▾</button>
+                <div id="connectModeDropdown" class="rd-connect-dropdown hidden">
+                  <button type="button" class="rd-cm-item" data-cmode="desktop">🖥️ Escritorio Remoto (Control)</button>
+                  <button type="button" class="rd-cm-item" data-cmode="view">👁️ Solo Ver Pantalla</button>
+                  <button type="button" class="rd-cm-item" data-cmode="files">📂 Transferencia de Archivos</button>
+                  <button type="button" class="rd-cm-item" data-cmode="terminal">⌨️ Terminal Remota (Shell)</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- ICON TABS BAR + SEARCH + VIEW TOGGLE (RustDesk exact bar) -->
+        <div class="rd-tabs-bar">
+          <div class="rd-tabs-icons recent-tabs-nav">
+            <button type="button" class="r-tab active" data-tab-idx="0" title="Sesiones Recientes">
+              <span>🕒</span><span class="rd-tab-txt">Recientes</span>
+            </button>
+            <button type="button" class="r-tab" data-tab-idx="1" title="Favoritos">
+              <span>★</span><span class="rd-tab-txt">Favoritos</span>
+            </button>
+            <button type="button" class="r-tab" data-tab-idx="2" title="Descubiertos en Wi-Fi / LAN">
+              <span>🧭</span><span class="rd-tab-txt">Wi-Fi LAN</span>
+            </button>
+            <button type="button" id="btnToggleAddressBook" class="rd-tab-extra" title="Libreta de equipos guardados">
+              <span>📇</span><span class="rd-tab-txt">Libreta</span>
             </button>
           </div>
 
-          <!-- Saved / Recent Devices (Address Book) -->
-          <div class="saved-devices-section">
-            <div class="saved-header">
-              <span class="saved-title">Libreta de Equipos Guardados:</span>
-            </div>
-            <div class="add-device-compact">
-              <input type="text" id="deviceNameInput" placeholder="Nombre (ej. Mi Laptop HP)">
-              <button type="button" id="btnSaveDevice" class="btn-save-device">💾 Guardar Actual</button>
-            </div>
-            <div id="savedDevicesList" class="saved-devices-list">
-              <!-- Dynamically populated -->
-            </div>
+          <div class="rd-tabs-tools">
+            <input type="search" id="recentSearchInput" class="rd-search-input" placeholder="🔍 Buscar equipo..." autocomplete="off">
+            <button type="button" id="btnToggleGridList" class="rd-tool-icon" title="Alternar vista Cuadrícula / Lista">⊞</button>
+            <button type="button" id="btnClearRecentSessions" class="rd-tool-icon" title="Limpiar lista de recientes">🗑️</button>
           </div>
-        </form>
-      </section>
-
-    
-      <!-- ================= ANYDESK SESIONES RECIENTES (FOTO 2) ================= -->
-      <section class="recent-sessions-panel">
-        <div class="recent-sessions-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-          <div class="recent-tabs-nav">
-            <span class="r-tab active">Sesiones Recientes</span>
-            <span class="r-tab">Favoritos</span>
-            <span class="r-tab">Descubierto por Wi-Fi</span>
-          </div>
-          <button type="button" id="btnClearRecentSessions" class="btn-secondary-link" style="font-size:0.8rem; padding:4px 10px; opacity:0.85;" title="Vaciar historial de equipos recientes">
-            🗑️ Limpiar lista
-          </button>
         </div>
 
-        <div class="recent-cards-grid" id="recentCardsGrid">
-          <!-- Dynamically populated cards with Green/Red status dots matching Foto 2 -->
+        <!-- Optional Collapsible Address Book Panel -->
+        <div id="addressBookDrawer" class="rd-address-book hidden">
+          <div class="add-device-compact">
+            <input type="text" id="deviceNameInput" placeholder="Guardar equipo actual (ej. PC Contabilidad)">
+            <button type="button" id="btnSaveDevice" class="rd-btn-save">💾 Guardar</button>
+          </div>
+          <div id="savedDevicesList" class="saved-devices-list"></div>
         </div>
-      </section>
-    </div>
+
+        <!-- RUSTDESK-STYLE DEVICE CARDS GRID -->
+        <div class="recent-cards-grid rd-cards-grid" id="recentCardsGrid">
+          <!-- Dynamically populated RustDesk-style cards -->
+        </div>
+
+      </div>
+
+      <!-- BOTTOM STATUS BAR (RustDesk exact footer!) -->
+      <footer class="rd-statusbar">
+        <div class="rd-status-left">
+          <span class="status-indicator-dot online"></span>
+          <span id="globalStatusText">Listo</span>
+          <span class="rd-status-sep">·</span>
+          <button type="button" id="btnStatusConfigureRelay" class="rd-status-link">Para pasar FortiGate, configura tu servidor Relay 443</button>
+        </div>
+        <div class="rd-status-right">
+          <span class="rd-e2ee-foot">🔐 E2EE Activo</span>
+        </div>
+      </footer>
+    </section>
+
   </main>
 
   <!-- ================= INCOMING CONNECTION REQUEST MODAL (ON HOST PC) ================= -->
@@ -581,11 +586,29 @@
         <!-- AnyDesk-style New Connection Button -->
         <button id="btnNewConnection" class="btn-tb" title="Abrir nueva conexión a otra PC o Favorito">
           <span>➕</span>
-          <span class="btn-lbl">Nueva Conexión</span>
+          <span class="btn-lbl">Nueva</span>
+        </button>
+
+        <!-- RustDesk-style Remote File Manager (Chunked up to 512 MB) -->
+        <button id="btnFileManager" class="btn-tb" title="Gestor de Archivos Remoto (Explorar, Subir y Descargar hasta 512 MB)">
+          <span>📂</span>
+          <span class="btn-lbl">Archivos</span>
+        </button>
+
+        <!-- RustDesk-style Interactive Remote Terminal -->
+        <button id="btnRemoteTerminal" class="btn-tb" title="Abrir Terminal Remota (CMD / PowerShell / Bash — consumo mínimo)">
+          <span>⌨️</span>
+          <span class="btn-lbl">Terminal</span>
+        </button>
+
+        <!-- RustDesk-style Physical Screen Privacy Mode -->
+        <button id="btnPrivacyBlackout" class="btn-tb" title="Oscurecer pantalla física de la PC remota (Modo Privacidad)">
+          <span>🕶️</span>
+          <span class="btn-lbl">Privacidad</span>
         </button>
 
         <!-- Quick Text Sender Modal Trigger -->
-        <button id="btnClientChatDrawer" class="btn-tb" title="Abrir Chat y Transferencia de Archivos con la otra PC"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg><span class="btn-lbl">Chat / Archivos</span><span id="clientChatBadge" class="chat-unread-badge hidden">0</span></button>
+        <button id="btnClientChatDrawer" class="btn-tb" title="Abrir Chat con la otra PC"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg><span class="btn-lbl">Chat</span><span id="clientChatBadge" class="chat-unread-badge hidden">0</span></button>
         <button id="btnTextModal" class="btn-tb" title="Enviar texto o portapapeles">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 7 4 4 20 4 20 7"></polyline>
@@ -679,6 +702,92 @@
       <div id="loadingOverlay" class="loading-overlay">
         <div class="spinner"></div>
         <p>Conectando al flujo AnyPC...</p>
+      </div>
+
+      <!-- RustDesk-style Interactive Remote Terminal Drawer -->
+      <aside id="remoteTerminalDrawer" class="remote-terminal-drawer hidden">
+        <div class="term-header">
+          <div class="term-header-left">
+            <span class="term-dot"></span>
+            <strong>⌨️ Terminal Remota</strong>
+            <select id="termShellSelect" class="term-shell-select" title="Elegir intérprete de comandos">
+              <option value="cmd">CMD / Shell</option>
+              <option value="powershell">PowerShell</option>
+            </select>
+          </div>
+          <div class="term-header-actions">
+            <button type="button" id="btnTermClear" class="term-hdr-btn" title="Limpiar consola">🧹 Limpiar</button>
+            <button type="button" id="btnTermRestart" class="term-hdr-btn" title="Reiniciar consola">🔄 Reiniciar</button>
+            <button type="button" id="btnCloseTerminal" class="term-hdr-btn term-close-btn" title="Cerrar terminal">&times;</button>
+          </div>
+        </div>
+        <div class="term-quick-bar">
+          <button type="button" class="term-quick-cmd" data-cmd="whoami">whoami</button>
+          <button type="button" class="term-quick-cmd" data-cmd="hostname">hostname</button>
+          <button type="button" class="term-quick-cmd" data-cmd="ipconfig">ipconfig</button>
+          <button type="button" class="term-quick-cmd" data-cmd="ping -n 3 8.8.8.8">ping 8.8.8.8</button>
+          <button type="button" class="term-quick-cmd" data-cmd="dir">dir / ls</button>
+        </div>
+        <pre id="termOutputEl" class="term-output"></pre>
+        <div class="term-input-row">
+          <span class="term-prompt">&gt;</span>
+          <input type="text" id="termCmdInput" placeholder="Escribe un comando y presiona Enter (↑/↓ historial)..." autocomplete="off" spellcheck="false">
+          <button type="button" id="btnTermSend" class="term-send-btn">Ejecutar</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- RustDesk-style Remote File Manager Modal -->
+    <div id="fileManagerModal" class="modal-backdrop hidden" style="z-index: 9600;">
+      <div class="fm-window animate-pop">
+        <div class="fm-header">
+          <div class="fm-header-title">
+            <span>📂</span>
+            <h3>Gestor de Archivos Remoto (Cifrado E2EE)</h3>
+          </div>
+          <button type="button" id="btnCloseFileManager" class="btn-close-modal">&times;</button>
+        </div>
+
+        <div class="fm-toolbar">
+          <button type="button" id="btnFmUp" class="fm-tool-btn" title="Subir un nivel">⬆️ Atrás</button>
+          <button type="button" id="btnFmRefresh" class="fm-tool-btn" title="Actualizar carpeta">🔄</button>
+          <input type="text" id="fmPathInput" class="fm-path-input" placeholder="Ruta remota..." autocomplete="off">
+          <button type="button" id="btnFmMkdir" class="fm-tool-btn" title="Crear nueva carpeta">📁+ Carpeta</button>
+          <input type="file" id="fmUploadInput" class="hidden">
+          <button type="button" id="btnFmUpload" class="fm-tool-btn fm-tool-primary" title="Subir archivo hasta 512 MB">📤 Subir Archivo</button>
+        </div>
+
+        <div id="fmTransferBar" class="fm-transfer-bar hidden">
+          <div class="fm-transfer-meta">
+            <span id="fmTransferText">Transfiriendo...</span>
+          </div>
+          <div class="fm-transfer-track">
+            <div id="fmTransferFill" class="fm-transfer-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="fm-body">
+          <nav id="fmSidebarList" class="fm-sidebar"></nav>
+          <div id="fmDropZone" class="fm-content">
+            <table class="fm-table">
+              <thead>
+                <tr>
+                  <th>Nombre</th>
+                  <th>Tamaño</th>
+                  <th>Modificado</th>
+                  <th style="text-align:right;">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="fmFileTableBody">
+                <tr><td colspan="4" class="fm-empty-row">Cargando archivos...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="fm-footer">
+          <span id="fmStatusLine">Listo • Arrastra cualquier archivo sobre la lista para subirlo a la carpeta abierta</span>
+        </div>
       </div>
     </div>
 
@@ -850,9 +959,10 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="js/e2ee-client.js?v=4.0.0"></script>
-  <script src="js/password-vault.js?v=4.0.0"></script>
-  <script src="js/mobile-touch.js?v=4.0.0"></script>
-  <script src="app.js?v=4.0.0"></script>
+  <script src="js/e2ee-client.js?v=4.2.0"></script>
+  <script src="js/password-vault.js?v=4.2.0"></script>
+  <script src="js/mobile-touch.js?v=4.2.0"></script>
+  <script src="js/remote-tools.js?v=4.2.0"></script>
+  <script src="app.js?v=4.2.0"></script>
 </body>
 </html>

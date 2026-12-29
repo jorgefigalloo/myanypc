@@ -1,13 +1,13 @@
 {
-  "version": "4.0.0",
+  "version": "4.2.0",
   "releasedAt": "2026-12-29",
-  "notes": "Endurecimiento total de seguridad (E2EE ECDH P-256 + AES-256-CBC/HMAC-SHA256, anti-CSWSH/Origin + token local, rate limit C#, bóveda AES-GCM, anti-spoofing de IDs) y Servidor Relay Corporativo WSS 443 Anti-FortiGate.",
+  "notes": "Rediseño completo minimalista 2 columnas estilo RustDesk (tema Claro por defecto + Aurora/Obsidian, barra superior compacta, tarjetas OS con menú ⋮, botón Conectar dividido) y actualización limpia empaquetada en AnyPC-Windows.zip.",
   "downloads": {
-    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.0.0",
-    "windowsZip": "https://myanypc.vercel.app/downloads/anypc-laptop.zip?v=4.0.0",
-    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.0.0",
-    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.0.0",
-    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.0.0",
-    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.0.0"
+    "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.2.0",
+    "windowsZip": "https://myanypc.vercel.app/downloads/AnyPC-Windows.zip?v=4.2.0",
+    "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.2.0",
+    "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.2.0",
+    "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.2.0",
+    "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.2.0"
   }
 }

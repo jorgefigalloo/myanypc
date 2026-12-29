@@ -98,8 +98,15 @@ namespace AnyPCApp
             {
                 WsClient removed;
                 clients.TryRemove(client.Id, out removed);
+                CleanupClientUploads(client.Id);
+                CloseClientTerminal(client.Id);
                 if (client.IsAuthenticated)
                 {
+                    if (!clients.Values.Any(c => c.IsAuthenticated && !c.IsHostMonitor))
+                    {
+                        string privErr;
+                        SetPhysicalPrivacyMode(false, out privErr);
+                    }
                     BroadcastToHostMonitors(new Dictionary<string, object> { { "type", "active_session_ended" }, { "clientName", client.ClientName } });
                 }
                 if (!string.IsNullOrEmpty(client.RequestId))
@@ -464,6 +471,11 @@ namespace AnyPCApp
                         if (perms.ContainsKey("input")) c.AllowInput = Convert.ToBoolean(perms["input"]);
                         if (perms.ContainsKey("clipboard")) c.AllowClipboard = Convert.ToBoolean(perms["clipboard"]);
                         if (perms.ContainsKey("files")) c.AllowFiles = Convert.ToBoolean(perms["files"]);
+                        if (perms.ContainsKey("terminal"))
+                        {
+                            c.AllowTerminal = Convert.ToBoolean(perms["terminal"]);
+                            if (!c.AllowTerminal) CloseClientTerminal(c.Id);
+                        }
                         if (perms.ContainsKey("shortcuts")) c.AllowShortcuts = Convert.ToBoolean(perms["shortcuts"]);
                         if (perms.ContainsKey("display")) c.AllowDisplay = Convert.ToBoolean(perms["display"]);
                         c.SendText(json.Serialize(new Dictionary<string, object>
@@ -475,6 +487,7 @@ namespace AnyPCApp
                                     { "input", c.AllowInput },
                                     { "clipboard", c.AllowClipboard },
                                     { "files", c.AllowFiles },
+                                    { "terminal", c.AllowTerminal },
                                     { "shortcuts", c.AllowShortcuts },
                                     { "display", c.AllowDisplay }
                                 }
@@ -518,7 +531,41 @@ namespace AnyPCApp
                 return;
             }
 
+            if (type == "privacy_mode" && ((ws.IsLocal && ws.IsHostMonitor) || (ws.IsAuthenticated && ws.PermissionProfile != "view_only" && ws.AllowInput)))
+            {
+                bool enablePriv = data.ContainsKey("enabled") && data["enabled"] != null && Convert.ToBoolean(data["enabled"]);
+                string privErr;
+                bool ok = SetPhysicalPrivacyMode(enablePriv, out privErr);
+                var resp = new Dictionary<string, object>
+                {
+                    { "type", "privacy_mode_status" },
+                    { "enabled", isPrivacyBlackoutActive },
+                    { "ok", ok },
+                    { "error", privErr }
+                };
+                string respStr = json.Serialize(resp);
+                ws.SendText(respStr);
+                foreach (var c in clients.Values)
+                {
+                    if (c.Id != ws.Id && (c.IsHostMonitor || c.IsAuthenticated)) c.SendText(respStr);
+                }
+                return;
+            }
+
             if (!ws.IsAuthenticated) return;
+
+            if (type == "fs_list" || type == "fs_mkdir" || type == "fs_delete" || type == "fs_download" ||
+                type == "fs_upload_start" || type == "fs_upload_chunk" || type == "fs_upload_end")
+            {
+                HandleFsMessage(ws, type, data);
+                return;
+            }
+
+            if (type == "term_open" || type == "term_input" || type == "term_close")
+            {
+                HandleTerminalMessage(ws, type, data);
+                return;
+            }
 
             if (type == "text" && data.ContainsKey("text"))
             {

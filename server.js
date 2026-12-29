@@ -19,6 +19,8 @@ const lanDiscovery = require('./core/lan-discovery');
 const peerRegistry = require('./core/peer-registry');
 const tunnelManager = require('./core/tunnel-manager');
 const relayClient = require('./core/relay-client');
+const fileManager = require('./core/file-manager');
+const remoteTerminal = require('./core/remote-terminal');
 const AgentManager = require('./core/agent-manager');
 const platformClipboard = require('./core/platform/clipboard');
 
@@ -575,18 +577,21 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Direct download of AnyPC.exe
-  if (urlPath === '/AnyPC.exe' && req.method === 'GET') {
-    const exePath = path.join(__dirname, 'AnyPC.exe');
-    fs.readFile(exePath, (err, content) => {
+  // Direct download of AnyPC.exe or AnyPC-Windows.zip
+  if ((urlPath === '/AnyPC.exe' || urlPath === '/AnyPC-Windows.zip') && req.method === 'GET') {
+    const targetName = urlPath === '/AnyPC-Windows.zip' ? 'AnyPC-Windows.zip' : 'AnyPC.exe';
+    const candidatePath = urlPath === '/AnyPC-Windows.zip'
+      ? path.join(__dirname, 'public', 'AnyPC-Windows.zip')
+      : path.join(__dirname, 'AnyPC.exe');
+    fs.readFile(candidatePath, (err, content) => {
       if (err) {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('404 Not Found');
         return;
       }
       res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': 'attachment; filename="AnyPC.exe"'
+        'Content-Type': urlPath.endsWith('.zip') ? 'application/zip' : 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${targetName}"`
       });
       res.end(content);
     });
@@ -646,11 +651,13 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
   allClients.add(ws);
   ws.isAuthenticated = false;
   ws.permissionProfile = 'full';
-  ws.permissions = { input: true, clipboard: true, files: true, shortcuts: true, display: true, cursor: true };
+  ws.permissions = { input: true, clipboard: true, files: true, terminal: true, shortcuts: true, display: true, cursor: true };
   ws.isHostMonitor = false;
   ws.isLocal = Boolean(isLocal);
   ws.transportMode = transportMode || 'direct';
   ws.e2ee = null;
+  ws.uploads = fileManager.createUploadTracker();
+  ws.terminal = null;
 
   ws.on('message', (message, isBinary) => {
     if (isBinary) return;
@@ -757,7 +764,7 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
           ws.isAuthenticated = true;
           ws.permissionProfile = data.profile || 'full';
           const isFull = ws.permissionProfile !== 'view_only';
-          ws.permissions = { input: isFull, clipboard: isFull, files: true, shortcuts: isFull, display: true, cursor: true };
+          ws.permissions = { input: isFull, clipboard: isFull, files: true, terminal: isFull, shortcuts: isFull, display: true, cursor: true };
           ws.clientName = data.clientName || 'Cliente Remoto';
           ws.clientDeviceId = data.clientDeviceId || 'ANYPC-REMOTE';
           ws.tunnelUrl = data.tunnelUrl || '';
@@ -879,7 +886,7 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
           clientSocket.isAuthenticated = true;
           clientSocket.permissionProfile = data.profile || reqItem.profile || 'full';
           const isFull = clientSocket.permissionProfile !== 'view_only';
-          clientSocket.permissions = { input: isFull, clipboard: isFull, files: true, shortcuts: isFull, display: true, cursor: true };
+          clientSocket.permissions = { input: isFull, clipboard: isFull, files: true, terminal: isFull, shortcuts: isFull, display: true, cursor: true };
 
           console.log(`✅ [CONEXIÓN ACEPTADA] El anfitrión aprobó la sesión de ${reqItem.clientIp}`);
           security.logAudit('CONSENT_ACCEPTED', reqItem.clientIp, {
@@ -972,10 +979,15 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
               input: newPerms.input !== undefined ? Boolean(newPerms.input) : true,
               clipboard: newPerms.clipboard !== undefined ? Boolean(newPerms.clipboard) : true,
               files: newPerms.files !== undefined ? Boolean(newPerms.files) : true,
+              terminal: newPerms.terminal !== undefined ? Boolean(newPerms.terminal) : true,
               shortcuts: newPerms.shortcuts !== undefined ? Boolean(newPerms.shortcuts) : true,
               display: newPerms.display !== undefined ? Boolean(newPerms.display) : true,
               cursor: newPerms.cursor !== undefined ? Boolean(newPerms.cursor) : true
             };
+            if (!c.permissions.terminal && c.terminal) {
+              c.terminal.close();
+              c.terminal = null;
+            }
             sendJson(c, {
               type: 'permissions_updated',
               profile: c.permissionProfile,
@@ -1020,9 +1032,81 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
         return;
       }
 
-      // 7. Remote Input Handling
+      // 7. Remote Input & Enterprise Tools Handling
       if (!ws.isAuthenticated) return;
-      const perms = ws.permissions || { input: ws.permissionProfile !== 'view_only', clipboard: true, shortcuts: true };
+      const perms = ws.permissions || { input: ws.permissionProfile !== 'view_only', clipboard: true, files: true, terminal: true, shortcuts: true };
+
+      // 7.1 Dual-Pane File Manager (Chunked 128 KB)
+      if (data.type === 'fs_list' || data.type === 'fs_mkdir' || data.type === 'fs_delete' ||
+          data.type === 'fs_download' || data.type === 'fs_upload_start' || data.type === 'fs_upload_chunk' || data.type === 'fs_upload_end') {
+        if (!perms.files) {
+          sendJson(ws, { type: 'fs_error', transferId: data.transferId || '', error: 'El anfitrión ha desactivado el acceso a archivos.' });
+          return;
+        }
+        try {
+          if (data.type === 'fs_list') {
+            const res = fileManager.listDirectory(data.path || '');
+            sendJson(ws, { type: 'fs_list_result', ...res });
+          } else if (data.type === 'fs_mkdir') {
+            if (ws.permissionProfile === 'view_only') throw new Error('Modo Solo Ver no permite crear carpetas.');
+            const created = fileManager.makeDirectory(data.path, data.name);
+            sendJson(ws, { type: 'fs_op_ok', op: 'mkdir', path: created });
+          } else if (data.type === 'fs_delete') {
+            if (ws.permissionProfile === 'view_only') throw new Error('Modo Solo Ver no permite eliminar archivos.');
+            const removed = fileManager.deleteEntry(data.path);
+            sendJson(ws, { type: 'fs_op_ok', op: 'delete', path: removed });
+          } else if (data.type === 'fs_download') {
+            fileManager.streamFileDownload(data.path, data.transferId || ('dl_' + Date.now()), (msgObj) => sendJson(ws, msgObj));
+          } else if (data.type === 'fs_upload_start') {
+            if (ws.permissionProfile === 'view_only') throw new Error('Modo Solo Ver no permite subir archivos.');
+            ws.uploads.start(data.transferId, data.destDir, data.fileName, Number(data.totalSize || 0));
+            sendJson(ws, { type: 'fs_upload_ready', transferId: data.transferId });
+          } else if (data.type === 'fs_upload_chunk') {
+            const received = ws.uploads.writeChunk(data.transferId, data.data);
+            sendJson(ws, { type: 'fs_upload_ack', transferId: data.transferId, received });
+          } else if (data.type === 'fs_upload_end') {
+            ws.uploads.finish(data.transferId)
+              .then((info) => sendJson(ws, { type: 'fs_upload_done', transferId: data.transferId, path: info.path, size: info.size }))
+              .catch((err) => sendJson(ws, { type: 'fs_error', transferId: data.transferId, error: err.message }));
+          }
+        } catch (fsErr) {
+          sendJson(ws, { type: 'fs_error', transferId: data.transferId || '', error: fsErr.message });
+        }
+        return;
+      }
+
+      // 7.2 Interactive Remote Terminal
+      if (data.type === 'term_open' || data.type === 'term_input' || data.type === 'term_close') {
+        if (!perms.terminal || ws.permissionProfile === 'view_only') {
+          sendJson(ws, { type: 'term_error', error: 'El anfitrión ha desactivado la Terminal Remota o estás en modo Solo Ver.' });
+          return;
+        }
+        if (data.type === 'term_open') {
+          if (ws.terminal) ws.terminal.close();
+          ws.terminal = remoteTerminal.createRemoteTerminal(
+            (chunk, stream) => sendJson(ws, { type: 'term_output', stream, data: chunk }),
+            (code) => sendJson(ws, { type: 'term_exit', code })
+          );
+          const info = ws.terminal.open(data.shell);
+          sendJson(ws, { type: 'term_ready', ...info });
+        } else if (data.type === 'term_input') {
+          if (ws.terminal) ws.terminal.write(data.data || '');
+        } else if (data.type === 'term_close') {
+          if (ws.terminal) { ws.terminal.close(); ws.terminal = null; }
+        }
+        return;
+      }
+
+      // 7.3 Physical Privacy Mode status (native blackout supported in AnyPC.exe Windows 10 2004+)
+      if (data.type === 'privacy_mode') {
+        sendJson(ws, {
+          type: 'privacy_mode_status',
+          enabled: false,
+          ok: false,
+          error: 'El oscurecimiento físico de pantalla requiere ejecutar AnyPC.exe nativo en Windows 10 (2004+) o Windows 11.'
+        });
+        return;
+      }
 
       // Text / Clipboard injection
       if (data.type === 'text') {
@@ -1231,6 +1315,8 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
 
   ws.on('close', () => {
     allClients.delete(ws);
+    try { if (ws.uploads) ws.uploads.abortAll(); } catch (_) {}
+    try { if (ws.terminal) { ws.terminal.close(); ws.terminal = null; } } catch (_) {}
     if (ws.isAuthenticated) {
       console.log(`[AnyPC] Sesión remota finalizada: ${clientIp}`);
       broadcastToHostMonitors({ type: 'active_session_ended', clientName: ws.clientName });

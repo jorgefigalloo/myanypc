@@ -179,3 +179,12 @@ compile-launcher.bat
 - **Anti-Spoofing de Peers (`api/peer.js`, `relay/relay-server.js`):** Vinculación de propiedad mediante `ownerKey` -> `ownerKeyHash` (nunca exponer `ownerKey` en `GET /api/peer` ni en `ntfy.sh`).
 - **Relay WSS 443 Anti-FortiGate (`relay/`, `core/relay-client.js`, `NativeRelayClient.cs`):** Canal saliente puro sobre TCP 443 (`wss://<relay>/relay`) con `relayKey` opcional y opción `disableCloudflared` en `POST /api/settings/network`. Cuando el Relay 443 está configurado, se omite `ntfy.sh` automáticamente.
 - **Bóveda Cifrada (`public/js/password-vault.js`):** Cifrado `AES-256-GCM` con `CryptoKey` no extraíble en `IndexedDB`, purgando automáticamente la clave legada `anypc_saved_passwords_v1`.
+
+
+---
+
+## 17. Interfaz y Herramientas estilo RustDesk (`v4.1.0`)
+- **Módulos Backend:** `core/file-manager.js` + `core/remote-terminal.js` (Node.js) y `launcher/modules/NativeFileManager.cs` + `NativeTerminal.cs` + `NativePrivacy.cs` (C# `.NET 4.0`, 100% Kaspersky-clean).
+- **Módulo Frontend:** `public/js/remote-tools.js` (embebido como recurso en `AnyPC.exe` y `AnyPCDesktopWorker.exe` y sincronizado en `landing/app/js/`).
+- **Permisos Granulares (6/6):** Incluye `terminal` (`#permBtnTerminal`) en el Centro de Control del anfitrión; al revocar `files` o `terminal`, los botones se ocultan/bloquean en tiempo real y se cierra cualquier terminal activa.
+- **Modo Privacidad Físico (`NativePrivacy.cs`):** Verifica el retorno booleano de `SetWindowDisplayAffinity(..., 0x11)` (`WDA_EXCLUDEFROMCAPTURE`) para no bloquear nunca la captura GDI en versiones de Windows sin soporte, y se desactiva automáticamente al desconectar todos los clientes o al detener el servidor.

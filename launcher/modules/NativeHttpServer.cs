@@ -25,6 +25,8 @@ namespace AnyPCApp
         public static void Stop()
         {
             isStopping = true;
+            string dummyErr;
+            try { SetPhysicalPrivacyMode(false, out dummyErr); } catch { }
             StopRelayClient();
             try { if (activeListener != null) activeListener.Stop(); } catch { }
             try
@@ -665,6 +667,18 @@ namespace AnyPCApp
 
                 WriteJsonResponse(stream, 200, new Dictionary<string, object> { { "found", false } });
                 return;
+            }
+
+            if (urlPath.Equals("/AnyPC-Windows.zip", StringComparison.OrdinalIgnoreCase))
+            {
+                string zipPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "public", "AnyPC-Windows.zip");
+                if (File.Exists(zipPath))
+                {
+                    byte[] zBytes = File.ReadAllBytes(zipPath);
+                    WriteHttpResponse(stream, 200, "application/zip", zBytes, "Content-Disposition: attachment; filename=\"AnyPC-Windows.zip\"\r\n");
+                    return;
+                }
+                urlPath = "/AnyPC.exe";
             }
 
             if (urlPath.Equals("/AnyPC.exe", StringComparison.OrdinalIgnoreCase))

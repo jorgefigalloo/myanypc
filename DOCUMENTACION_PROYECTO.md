@@ -443,3 +443,30 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - Handshake efímero **ECDH P-256** + derivación SHA-256/HMAC-SHA256 + **AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC)** interoperable byte a byte entre Navegador, Node.js y C# `.NET 4.0`. Cifra contraseñas, comandos de control, portapapeles, chat, archivos y frames binarios `NOVA` (paquetes `E2EE`) mostrando huella de verificación en la interfaz.
 7. **Servidor Relay Corporativo sobre WSS Puerto 443 (`relay/`, `core/relay-client.js`, `launcher/modules/NativeRelayClient.cs`):**
    - Nuevo servidor auto-hospedable (`relay/relay-server.js`, `Dockerfile`, `nginx-443.conf`) con clave opcional (`RELAY_KEY` estilo RustDesk) que opera 100% sobre **HTTPS/WSS saliente por TCP 443** sin requerir `cloudflared`, puerto `7844` ni `ntfy.sh`, evitando bloqueos de firewalls corporativos **FortiGate**. Configurable directamente desde `#securityModal` (`POST /api/settings/network`).
+
+
+---
+
+### W. Interfaz y Herramientas Profesionales estilo RustDesk (v4.1.0)
+1. **Barra Superior de Pestañas de Sesión (`#sessionTabsBar`, `public/js/remote-tools.js`):**
+   - Permite alternar entre **`🏠 Inicio`** y la sesión remota activa (con indicador de estado en vivo y sello `🔐 E2EE`) **sin cortar la conexión remota**, además de botón `+` para abrir nuevas conexiones y cierre rápido `×`.
+2. **Buscador Instantáneo y Acciones Rápidas por Tarjeta (`public/index.html`, `public/app.js`):**
+   - Filtro en vivo `#recentSearchInput` por nombre, sobrenombre o ID `ANYPC-XXX-XXX`.
+   - Cada tarjeta incluye botones de acceso directo: **`🖥️ Escritorio`**, **`📂 Archivos`** (conecta y abre automáticamente el Gestor de Archivos) y **`⌨️ Shell`** (conecta y abre automáticamente la Terminal Remota).
+3. **Gestor de Archivos Remoto por Chunks (`core/file-manager.js`, `launcher/modules/NativeFileManager.cs`, `#fileManagerModal`):**
+   - Explorador dual con accesos rápidos (Inicio, Escritorio, Documentos, Descargas, unidades `C:\`..`Z:\`), creación de carpetas, borrado con confirmación, **Drag & Drop** y transferencia bidireccional por chunks de **128 KB** (hasta **512 MB**) con barra de progreso en vivo, completamente cifrada por E2EE y sujeta al permiso `AllowFiles`.
+4. **Terminal Remota Interactiva (`core/remote-terminal.js`, `launcher/modules/NativeTerminal.cs`, `#remoteTerminalDrawer`):**
+   - Consola remota ligera (`CMD`/`PowerShell` en Windows, `Bash` en Linux/macOS) con chips de comandos rápidos, historial ↑/↓, consumo mínimo de red y permiso granular **`⌨️ Terminal`** (`#permBtnTerminal`) revocable en vivo desde el Centro de Control del anfitrión (estilo RustDesk 1.5.5 `#17442`).
+5. **Modo Privacidad Físico (`launcher/modules/NativePrivacy.cs`, `#btnPrivacyBlackout`):**
+   - En Windows 10 (2004+) y Windows 11, oscurece el monitor físico del anfitrión con una ventana click-through (`WS_EX_TRANSPARENT`) excluida de captura mediante `SetWindowDisplayAffinity(..., WDA_EXCLUDEFROMCAPTURE = 0x11)`, manteniendo el escritorio remoto 100% visible y controlable mientras el monitor físico se ve negro; se restaura automáticamente al cerrar sesión o detener `AnyPC.exe`.
+
+
+---
+
+### X. Rediseño Minimalista 2 Columnas estilo RustDesk y Actualización en `.zip` (v4.2.0)
+1. **Layout 2 Columnas estilo RustDesk (`public/index.html`, `public/style.css`, `public/app.js`):**
+   - **Barra superior unificada** (`.rd-topbar`): pestañas (`🏠 Inicio`, sesión remota activa con `🔐 E2EE`, `+`) a la izquierda y controles compactos (`⬆️ Actualizar`, `☀️ Claro / 🌌 Aurora / 🌑 Obsidian`, `⚙️ Ajustes`, `☰ Menú`) a la derecha.
+   - **Barra lateral izquierda (`Tu escritorio`):** bloques con barra vertical azul (`#1a73e8`) para `ID` (con copiar + enlace) y `Contraseña de un solo uso` (con `🔄` regenerar y `✏️` configurar clave fija), más metadatos compactos al pie.
+   - **Área derecha (`Controlar escritorio remoto`):** tarjeta limpia con input grande, botón azul **`Conectar`** dividido con menú `▾` (*Escritorio / Solo Ver / Archivos / Terminal*), barra de pestañas con iconos (`🕒 Recientes`, `★ Favoritos`, `🧭 Wi-Fi LAN`, `📇 Libreta`) + buscador + conmutador Cuadrícula/Lista (`⊞`/`☰`), tarjetas OS con cabecera índigo/azul y menú `⋮`, y barra inferior de estado con enlace directo a **Configurar servidor Relay 443**.
+2. **Distribución y Actualización Windows en `AnyPC-Windows.zip` (`landing/version.json`, `server.js`, `NativeHttpServer.cs`):**
+   - Se empaqueta `AnyPC.exe` dentro de `AnyPC-Windows.zip` para las descargas web y el botón `⬆️ Actualizar`, reduciendo alertas de navegador ante ejecutables `.exe` sin firma comercial EV.

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ANYPC ENTERPRISE CLIENT ENGINE
  * Ultra-Low Latency Canvas Streaming & Bidirectional Win32 Remote Controller
  * Full AnyDesk Dual-Card Workflow + Realtime Interactive Consent System
@@ -361,7 +361,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v4.0.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v4.2.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -438,15 +438,15 @@
           return;
         }
 
-        // Windows Kaspersky-clean 1-click download: running the downloaded exe auto-replaces active server cleanly
-        const exeUrl = (info.downloads && info.downloads.windowsExe) || 'https://myanypc.vercel.app/downloads/AnyPC.exe';
+        // Windows clean .zip download (avoids Chrome raw .exe unverified download prompt)
+        const zipUrl = (info.downloads && info.downloads.windowsZip) || 'https://myanypc.vercel.app/downloads/AnyPC-Windows.zip';
         const a = document.createElement('a');
-        a.href = exeUrl;
-        a.download = 'AnyPC.exe';
+        a.href = zipUrl;
+        a.download = 'AnyPC-Windows.zip';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        showNoticeModal('Nueva Versión v' + info.version + ' Descargándose', 'Abre el nuevo AnyPC.exe descargado para reemplazar la versión actual automáticamente conservando tu mismo ID y contraseña.', '⬆️');
+        showNoticeModal('Nueva Versión v' + info.version + ' Descargándose (.zip)', 'Descomprime AnyPC-Windows.zip y abre el nuevo AnyPC.exe para reemplazar la versión actual automáticamente conservando tu mismo ID y contraseña.', '⬆️');
       };
     } catch (_) {}
   }
@@ -460,7 +460,7 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '4.0.0';
+        const verStr = hostInfo.version || '4.2.0';
         localControlToken = hostInfo.localToken || localControlToken || '';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
@@ -639,7 +639,7 @@
 
   function updateGlobalStatusBanner(verOverride) {
     if (!globalStatusText) return;
-    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.0.0';
+    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.2.0';
     if (hostInfo && hostInfo.relayConnected) {
       globalStatusText.textContent = `Listo (v${verStr} • 🛡️ Relay 443 + E2EE Activo)`;
       globalStatusText.title = hostInfo.relayUrl || 'Relay 443 conectado';
@@ -1460,6 +1460,9 @@
 
   function dispatchClientJsonMessage(msg) {
     try {
+      if (window.AnyPCRemoteTools && window.AnyPCRemoteTools.handleServerMessage(msg)) {
+        return;
+      }
       if (msg.type === 'auth_ok') {
           waitingModal.classList.add('hidden');
           if (pendingPasswordToSave && pendingRememberFlag && window.AnyPCPasswordVault) {
@@ -1623,6 +1626,19 @@
     if (qualitySlider) qualitySlider.value = 52;
     if (qualityVal) qualityVal.textContent = '52%';
     clientWs.send(JSON.stringify({ type: 'set_quality', quality: 52 }));
+
+    if (window.AnyPCRemoteTools) {
+      window.AnyPCRemoteTools.onSessionConnected({
+        title: displayTitle,
+        e2ee: hasE2ee,
+        viaRelay: viaRelay
+      });
+      window.AnyPCRemoteTools.applyPermissions({
+        input: activeProfile !== 'view_only',
+        files: true,
+        terminal: activeProfile !== 'view_only'
+      });
+    }
   }
 
   function resetToolbarPosition() {
@@ -1676,6 +1692,7 @@
     authPortal.classList.remove('hidden');
     remoteWorkspace.classList.add('hidden');
     waitingModal.classList.add('hidden');
+    if (window.AnyPCRemoteTools) window.AnyPCRemoteTools.onSessionDisconnected();
     resetClientButtons();
   }
 
@@ -1744,7 +1761,11 @@
   });
 
   btnSwitchDevice.addEventListener('click', () => {
-    disconnectClientSession();
+    if (window.AnyPCRemoteTools && isConnected) {
+      window.AnyPCRemoteTools.showHomeView();
+    } else {
+      disconnectClientSession();
+    }
   });
 
   // =============================================================
@@ -2162,6 +2183,9 @@
 
   window.addEventListener('keydown', (e) => {
     if (!isConnected || activeProfile === 'view_only') return;
+    if (remoteWorkspace && remoteWorkspace.classList.contains('hidden')) return;
+    const fmModal = document.getElementById('fileManagerModal');
+    if (fmModal && !fmModal.classList.contains('hidden')) return;
     if (isTypingElement(document.activeElement)) return;
 
     const isMod = (e.ctrlKey || e.metaKey) && !e.altKey;
@@ -3033,32 +3057,120 @@
     });
   }
 
-  // Visual Style / Theme Switcher (Aurora Cyber / Ejecutivo Claro / Obsidian)
+  // Visual Style / Theme Switcher (RustDesk Claro / Aurora Oscuro / Obsidian)
   const btnThemeSwitcher = document.getElementById('btnThemeSwitcher');
   const lblThemeSwitcher = document.getElementById('lblThemeSwitcher');
   const THEMES = [
-    { cls: 'theme-aurora', label: '🎨 Estilo: Aurora' },
-    { cls: 'theme-light', label: '☀️ Estilo: Claro' },
-    { cls: 'theme-dark', label: '🌑 Estilo: Obsidian' }
+    { cls: 'theme-rustdesk', label: '☀️ Claro' },
+    { cls: 'theme-aurora', label: '🌌 Aurora' },
+    { cls: 'theme-dark', label: '🌑 Obsidian' }
   ];
 
   function applyThemeClass(cls) {
-    THEMES.forEach(t => document.body.classList.remove(t.cls));
-    const match = THEMES.find(t => t.cls === cls) || THEMES[0];
+    document.body.classList.remove('theme-rustdesk', 'theme-aurora', 'theme-light', 'theme-dark');
+    const normalized = cls === 'theme-light' ? 'theme-rustdesk' : cls;
+    const match = THEMES.find(t => t.cls === normalized) || THEMES[0];
     document.body.classList.add(match.cls);
     if (lblThemeSwitcher) lblThemeSwitcher.textContent = match.label;
-    localStorage.setItem('anypc_visual_theme', match.cls);
+    localStorage.setItem('anypc_visual_theme_v2', match.cls);
   }
 
-  const savedTheme = localStorage.getItem('anypc_visual_theme') || 'theme-aurora';
+  const savedTheme = localStorage.getItem('anypc_visual_theme_v2') || 'theme-rustdesk';
   applyThemeClass(savedTheme);
 
   if (btnThemeSwitcher) {
     btnThemeSwitcher.addEventListener('click', () => {
-      const cur = localStorage.getItem('anypc_visual_theme') || 'theme-aurora';
+      const cur = localStorage.getItem('anypc_visual_theme_v2') || 'theme-rustdesk';
       const idx = THEMES.findIndex(t => t.cls === cur);
       const next = THEMES[(idx + 1) % THEMES.length];
       applyThemeClass(next.cls);
+    });
+  }
+
+  // RustDesk-style Top Menu (☰), Split Connect Menu (▾), Address Book & Footer Relay Link
+  const btnTopMoreMenu = document.getElementById('btnTopMoreMenu');
+  const topMoreDropdown = document.getElementById('topMoreDropdown');
+  if (btnTopMoreMenu && topMoreDropdown) {
+    btnTopMoreMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      topMoreDropdown.classList.toggle('hidden');
+    });
+    document.addEventListener('click', (e) => {
+      if (!topMoreDropdown.contains(e.target) && e.target !== btnTopMoreMenu) {
+        topMoreDropdown.classList.add('hidden');
+      }
+    });
+  }
+
+  const btnQuickRegenPin = document.getElementById('btnQuickRegenPin');
+  if (btnQuickRegenPin) {
+    btnQuickRegenPin.addEventListener('click', () => {
+      if (btnRegeneratePin) btnRegeneratePin.click();
+    });
+  }
+
+  const btnConnectModeToggle = document.getElementById('btnConnectModeToggle');
+  const connectModeDropdown = document.getElementById('connectModeDropdown');
+  if (btnConnectModeToggle && connectModeDropdown) {
+    btnConnectModeToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      connectModeDropdown.classList.toggle('hidden');
+    });
+    document.addEventListener('click', (e) => {
+      if (!connectModeDropdown.contains(e.target) && e.target !== btnConnectModeToggle) {
+        connectModeDropdown.classList.add('hidden');
+      }
+    });
+    connectModeDropdown.querySelectorAll('.rd-cm-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-cmode');
+        connectModeDropdown.classList.add('hidden');
+        const fullRadio = document.querySelector('input[name="permProfile"][value="full"]');
+        const viewRadio = document.querySelector('input[name="permProfile"][value="view_only"]');
+        if (mode === 'view') {
+          if (viewRadio) viewRadio.checked = true;
+          if (window.AnyPCRemoteTools) window.AnyPCRemoteTools.setPendingAutoTool(null);
+        } else {
+          if (fullRadio) fullRadio.checked = true;
+          if (window.AnyPCRemoteTools) {
+            window.AnyPCRemoteTools.setPendingAutoTool(mode === 'files' ? 'files' : (mode === 'terminal' ? 'terminal' : null));
+          }
+        }
+        if (btnConnect) btnConnect.click();
+      });
+    });
+  }
+
+  const btnToggleAddressBook = document.getElementById('btnToggleAddressBook');
+  const addressBookDrawer = document.getElementById('addressBookDrawer');
+  if (btnToggleAddressBook && addressBookDrawer) {
+    btnToggleAddressBook.addEventListener('click', () => {
+      addressBookDrawer.classList.toggle('hidden');
+      btnToggleAddressBook.classList.toggle('active', !addressBookDrawer.classList.contains('hidden'));
+    });
+  }
+
+  const btnToggleGridList = document.getElementById('btnToggleGridList');
+  if (btnToggleGridList) {
+    btnToggleGridList.addEventListener('click', () => {
+      const g = document.getElementById('recentCardsGrid');
+      if (!g) return;
+      const isList = g.classList.toggle('list-mode');
+      btnToggleGridList.textContent = isList ? '☰' : '⊞';
+    });
+  }
+
+  const btnStatusConfigureRelay = document.getElementById('btnStatusConfigureRelay');
+  if (btnStatusConfigureRelay) {
+    btnStatusConfigureRelay.addEventListener('click', () => {
+      openSecModal();
+      setTimeout(() => {
+        const el = document.getElementById('secRelayUrl');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 120);
     });
   }
 
@@ -3097,6 +3209,7 @@
   const permBtnInput = document.getElementById('permBtnInput');
   const permBtnClipboard = document.getElementById('permBtnClipboard');
   const permBtnFiles = document.getElementById('permBtnFiles');
+  const permBtnTerminal = document.getElementById('permBtnTerminal');
   const permBtnShortcuts = document.getElementById('permBtnShortcuts');
   const permBtnDisplay = document.getElementById('permBtnDisplay');
 
@@ -3104,6 +3217,7 @@
     input: true,
     clipboard: true,
     files: true,
+    terminal: true,
     shortcuts: true,
     display: true
   };
@@ -3142,6 +3256,7 @@
     if (permBtnInput) permBtnInput.classList.toggle('active', hostPermissions.input);
     if (permBtnClipboard) permBtnClipboard.classList.toggle('active', hostPermissions.clipboard);
     if (permBtnFiles) permBtnFiles.classList.toggle('active', hostPermissions.files);
+    if (permBtnTerminal) permBtnTerminal.classList.toggle('active', hostPermissions.terminal);
     if (permBtnShortcuts) permBtnShortcuts.classList.toggle('active', hostPermissions.shortcuts);
     if (permBtnDisplay) permBtnDisplay.classList.toggle('active', hostPermissions.display);
 
@@ -3158,7 +3273,7 @@
         hswPermStatusHint.style.color = '#38bdf8';
       } else {
         const activeCount = Object.values(hostPermissions).filter(Boolean).length;
-        hswPermStatusHint.textContent = `✔ ${activeCount}/5 permisos habilitados`;
+        hswPermStatusHint.textContent = `✔ ${activeCount}/6 permisos habilitados`;
         hswPermStatusHint.style.color = '#34d399';
       }
     }
@@ -3191,7 +3306,13 @@
   if (permBtnFiles) {
     permBtnFiles.addEventListener('click', () => {
       hostPermissions.files = !hostPermissions.files;
-      pushHostPermissionsToServer(hostPermissions.files ? 'Transferencia de archivos activa' : 'Transferencia de archivos bloqueada');
+      pushHostPermissionsToServer(hostPermissions.files ? 'Gestor de archivos activo' : 'Gestor de archivos bloqueado');
+    });
+  }
+  if (permBtnTerminal) {
+    permBtnTerminal.addEventListener('click', () => {
+      hostPermissions.terminal = !hostPermissions.terminal;
+      pushHostPermissionsToServer(hostPermissions.terminal ? 'Terminal remota habilitada' : 'Terminal remota bloqueada');
     });
   }
   if (permBtnShortcuts) {
@@ -3212,6 +3333,7 @@
       const full = hswProfileSelect.value === 'full';
       hostPermissions.input = full;
       hostPermissions.clipboard = full;
+      hostPermissions.terminal = full;
       hostPermissions.shortcuts = full;
       pushHostPermissionsToServer(full ? 'Perfil cambiado a Control Total' : 'Perfil cambiado a Solo Ver');
     });
@@ -3288,6 +3410,7 @@
     }
     if (btnTextModal) btnTextModal.disabled = perms.clipboard === false;
     if (btnSpecialKeys) btnSpecialKeys.disabled = perms.shortcuts === false;
+    if (window.AnyPCRemoteTools) window.AnyPCRemoteTools.applyPermissions(perms);
   }
 
   function openAnyDeskHostSession(session) {
@@ -3306,6 +3429,7 @@
       input: isFull,
       clipboard: isFull,
       files: true,
+      terminal: isFull,
       shortcuts: isFull,
       display: true
     };
@@ -3849,6 +3973,11 @@
     } catch (e) {}
   }
 
+  const recentSearchInput = document.getElementById('recentSearchInput');
+  if (recentSearchInput) {
+    recentSearchInput.addEventListener('input', () => renderRecentSessions());
+  }
+
   function renderRecentSessions() {
     const grid = document.getElementById('recentCardsGrid');
     if (!grid) return;
@@ -3862,11 +3991,21 @@
       list = allList.filter(i => i.isLan);
     }
 
+    const filterQuery = recentSearchInput ? recentSearchInput.value.trim().toLowerCase() : '';
+    if (filterQuery) {
+      list = list.filter(i => {
+        const hay = `${i.id || ''} ${i.name || ''} ${i.alias || ''}`.toLowerCase();
+        return hay.includes(filterQuery);
+      });
+    }
+
     if (list.length === 0) {
       grid.innerHTML = `<div style="grid-column: 1 / -1; color: #94a3b8; font-size: 0.88rem; padding: 14px 4px;">${
-        activeRecentTab === 'lan'
-          ? 'Buscando otras PCs con AnyPC abierto en tu misma red Wi-Fi / Ethernet (Puerto UDP 5055)...'
-          : (activeRecentTab === 'favorites' ? 'Aún no has marcado equipos como favoritos (haz clic en ☆ en una tarjeta).' : 'No hay equipos recientes guardados. Al conectarte a una PC aparecerá aquí.')
+        filterQuery
+          ? 'No se encontraron equipos que coincidan con "' + escapeHtml(filterQuery) + '".'
+          : (activeRecentTab === 'lan'
+            ? 'Buscando otras PCs con AnyPC abierto en tu misma red Wi-Fi / Ethernet (Puerto UDP 5055)...'
+            : (activeRecentTab === 'favorites' ? 'Aún no has marcado equipos como favoritos (haz clic en ☆ en una tarjeta).' : 'No hay equipos recientes guardados. Al conectarte a una PC aparecerá aquí.'))
       }</div>`;
       return;
     }
@@ -3875,38 +4014,61 @@
       const card = document.createElement('div');
       card.className = 'recent-card';
       const label = getDisplayName(item);
-      const origHint = (item.alias && item.alias.trim() && item.name && item.alias.trim() !== item.name)
-        ? ` <small style="opacity:0.65;">(${escapeHtml(item.name)})</small>`
-        : '';
+      const subHost = item.name && item.name !== label ? `${item.name} • ${item.id}` : item.id;
       card.title = `Clic para seleccionar ${label} (${item.id}) — Doble clic para Conectar`;
 
       card.innerHTML = `
-        <div class="rc-screen-mockup">
-          <span class="rc-status-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea / Activa' : 'Desconectada / Inactiva'}"></span>
-          <span class="rc-star-icon" title="Marcar / Desmarcar Favorito">${item.isFavorite ? '★' : '☆'}</span>
-          <svg class="rc-monitor-svg" viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
-            <line x1="8" y1="21" x2="16" y2="21"></line>
-            <line x1="12" y1="17" x2="12" y2="21"></line>
+        <div class="rd-card-banner ${item.isLan ? 'banner-lan' : ''}">
+          <span class="rd-card-star ${item.isFavorite ? 'fav' : ''}" title="Marcar / Desmarcar Favorito">${item.isFavorite ? '★' : '☆'}</span>
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="currentColor" opacity="0.92">
+            <path d="M3 5.5L10.8 4.4v7.1H3V5.5zm8.8-1.2L21 3v8.5h-9.2V4.3zM3 12.5h7.8v7.1L3 18.5v-6zm8.8 0H21V21l-9.2-1.3v-7.2z"/>
           </svg>
+          <span class="rd-card-banner-sub">${escapeHtml(subHost)}</span>
         </div>
-        <div class="rc-card-footer">
-          <div class="rc-id-row">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="2" y="3" width="20" height="14" rx="2"></rect>
-              <line x1="8" y1="21" x2="16" y2="21"></line>
-            </svg>
-            <span>${escapeHtml(item.id)}</span>
+        <div class="rd-card-bottom">
+          <div class="rd-card-title-wrap">
+            <span class="rd-dot ${item.isOnline ? 'online' : 'offline'}" title="${item.isOnline ? 'En línea' : 'Desconectado'}"></span>
+            <span class="rd-card-label">${escapeHtml(label)}${item.isLan ? ' · Wi-Fi' : ''}</span>
           </div>
-          <div style="display:flex; gap:4px; align-items:center;">
-            <button type="button" class="rc-edit-btn" title="Cambiar nombre o poner sobrenombre" style="background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.3); color:#60a5fa; border-radius:6px; padding:2px 6px; font-size:0.74rem; cursor:pointer; line-height:1.2;">✏️</button>
-            <button type="button" class="rc-delete-btn" title="Eliminar este equipo de la lista" style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:6px; padding:2px 7px; font-size:0.78rem; cursor:pointer; line-height:1.2;">✕</button>
-          </div>
+          <button type="button" class="rd-kebab-btn" title="Opciones del equipo">⋮</button>
         </div>
-        <div class="rc-card-name">${escapeHtml(label)}${origHint}${item.isLan ? ' <small style="color:#22c55e;">(Wi-Fi)</small>' : ''}</div>
+        <div class="rd-card-menu hidden">
+          <button type="button" class="rc-qa-desk">🖥️ Conectar Escritorio</button>
+          <button type="button" class="rc-qa-files">📂 Transferir Archivos</button>
+          <button type="button" class="rc-qa-term">⌨️ Terminal Remota</button>
+          <button type="button" class="rc-edit-btn">✏️ Cambiar Nombre</button>
+          <button type="button" class="rc-delete-btn danger">🗑️ Eliminar</button>
+        </div>
       `;
 
-      const starBtn = card.querySelector('.rc-star-icon');
+      const menuEl = card.querySelector('.rd-card-menu');
+      const kebabBtn = card.querySelector('.rd-kebab-btn');
+      if (kebabBtn && menuEl) {
+        kebabBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          document.querySelectorAll('.rd-card-menu').forEach(m => { if (m !== menuEl) m.classList.add('hidden'); });
+          menuEl.classList.toggle('hidden');
+        });
+      }
+
+      const launchQuickMode = (toolMode) => {
+        if (menuEl) menuEl.classList.add('hidden');
+        if (window.AnyPCRemoteTools) window.AnyPCRemoteTools.setPendingAutoTool(toolMode || null);
+        if (remoteTargetInput) {
+          remoteTargetInput.value = item.id || item.url;
+          syncSavedPwdUI();
+        }
+        btnConnect.click();
+      };
+
+      const qaDesk = card.querySelector('.rc-qa-desk');
+      const qaFiles = card.querySelector('.rc-qa-files');
+      const qaTerm = card.querySelector('.rc-qa-term');
+      if (qaDesk) qaDesk.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode(null); });
+      if (qaFiles) qaFiles.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode('files'); });
+      if (qaTerm) qaTerm.addEventListener('click', (e) => { e.stopPropagation(); launchQuickMode('terminal'); });
+
+      const starBtn = card.querySelector('.rd-card-star');
       if (starBtn) {
         starBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -3923,6 +4085,7 @@
       if (editBtn) {
         editBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (menuEl) menuEl.classList.add('hidden');
           openRenameDeviceModal(item);
         });
       }
@@ -3931,6 +4094,7 @@
       if (delBtn) {
         delBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (menuEl) menuEl.classList.add('hidden');
           removeRecentSessionById(item.id);
         });
       }
@@ -3994,6 +4158,17 @@
 
   window.AnyPCShowNotice = showNoticeModal;
 
+  if (window.AnyPCRemoteTools) {
+    window.AnyPCRemoteTools.init({
+      getWs: () => clientWs,
+      isConnected: () => isConnected,
+      getProfile: () => activeProfile,
+      onDisconnect: () => disconnectClientSession(),
+      onNewConnection: () => openNewConnectionModal(),
+      showNotice: showNoticeModal
+    });
+  }
+
   let mobileTouchCtrl = null;
   if (window.AnyPCMobileTouch) {
     window.AnyPCMobileTouch.initPwaInstall();
@@ -4010,6 +4185,10 @@
       }
     });
   }
+
+  document.addEventListener('click', () => {
+    document.querySelectorAll('.rd-card-menu').forEach(m => m.classList.add('hidden'));
+  });
 
   renderRecentSessions();
   checkLanPeersOnlineStatus();

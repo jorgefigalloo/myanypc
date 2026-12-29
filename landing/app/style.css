@@ -2637,3 +2637,1421 @@ body.theme-light .d-val.highlight {
 }
 
 
+
+
+/* ==========================================================================
+   FASE 3 (v4.1.0) — INTERFAZ ESTILO RUSTDESK:
+   PESTAÑAS DE SESIÓN, FILTRO DE EQUIPOS, GESTOR DE ARCHIVOS Y TERMINAL
+   ========================================================================== */
+
+/* Top Session Tabs Bar */
+.session-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px 0 16px;
+  background: rgba(6, 10, 20, 0.94);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  overflow-x: auto;
+}
+.session-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 10px 10px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: rgba(30, 41, 59, 0.45);
+  color: #94a3b8;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+  white-space: nowrap;
+}
+.session-tab:hover {
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+}
+.session-tab.active {
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border-color: rgba(56, 189, 248, 0.35);
+  box-shadow: 0 -2px 12px rgba(6, 182, 212, 0.15);
+}
+.stab-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+}
+.stab-sec-pill {
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  font-family: var(--font-mono);
+}
+.stab-sec-pill.e2ee {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+.stab-close-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 3px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.stab-close-btn:hover {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+.session-tab-add {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.45);
+  color: #cbd5e1;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  margin-bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.session-tab-add:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #fff;
+}
+
+/* Search Input in Recent Sessions Header */
+.recent-search-input {
+  background: rgba(10, 15, 28, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: #f1f5f9;
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-size: 0.8rem;
+  min-width: 210px;
+  font-family: var(--font-sans);
+  outline: none;
+}
+.recent-search-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
+/* RustDesk-style Quick Action Pills on Device Cards */
+.rc-quick-actions {
+  display: flex;
+  gap: 5px;
+  padding: 0 10px 10px 10px;
+}
+.rc-qa-btn {
+  flex: 1;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+  text-align: center;
+  white-space: nowrap;
+}
+.rc-qa-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.16);
+  color: #f8fafc;
+}
+.rc-qa-btn.rc-qa-primary {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(6, 182, 212, 0.22));
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+.rc-qa-btn.rc-qa-primary:hover {
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  color: #fff;
+}
+
+/* Privacy Mode Active Button Glow */
+.btn-tb.privacy-active {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.35), rgba(236, 72, 153, 0.3)) !important;
+  border-color: rgba(167, 139, 250, 0.85) !important;
+  color: #e9d5ff !important;
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.45);
+}
+
+/* Remote File Manager Modal (Dual-Pane RustDesk Style) */
+.fm-window {
+  width: 920px;
+  max-width: 95vw;
+  height: 610px;
+  max-height: 88vh;
+  background: rgba(12, 18, 32, 0.97);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 16px;
+  box-shadow: 0 28px 65px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f1f5f9;
+}
+.fm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: rgba(18, 28, 48, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.fm-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fm-header-title h3 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.fm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(15, 23, 42, 0.82);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  flex-wrap: wrap;
+}
+.fm-path-input {
+  flex: 1;
+  min-width: 220px;
+  background: rgba(7, 11, 22, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 8px;
+  padding: 7px 11px;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.fm-tool-btn {
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fm-tool-btn:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+.fm-tool-primary {
+  background: linear-gradient(135deg, #06b6d4, #3b82f6);
+  border-color: transparent;
+  color: #fff;
+}
+.fm-transfer-bar {
+  padding: 8px 16px;
+  background: rgba(6, 182, 212, 0.12);
+  border-bottom: 1px solid rgba(6, 182, 212, 0.25);
+}
+.fm-transfer-meta {
+  font-size: 0.78rem;
+  color: #67e8f9;
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.fm-transfer-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  overflow: hidden;
+}
+.fm-transfer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #06b6d4, #10b981);
+  transition: width 0.15s ease;
+}
+.fm-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.fm-sidebar {
+  width: 205px;
+  background: rgba(9, 14, 26, 0.9);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fm-side-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 0.81rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fm-side-item:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: #fff;
+}
+.fm-side-item.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+  font-weight: 700;
+}
+.fm-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+  transition: background 0.15s ease;
+}
+.fm-content.drag-over {
+  background: rgba(6, 182, 212, 0.12);
+  outline: 2px dashed #38bdf8;
+  outline-offset: -6px;
+}
+.fm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.fm-table th {
+  text-align: left;
+  padding: 8px 8px;
+  color: #94a3b8;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  position: sticky;
+  top: 0;
+  background: rgba(12, 18, 32, 0.96);
+}
+.fm-table td {
+  padding: 8px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  vertical-align: middle;
+}
+.fm-row:hover {
+  background: rgba(56, 189, 248, 0.08);
+}
+.fm-col-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+}
+.fm-fname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.fm-col-size, .fm-col-date {
+  color: #94a3b8;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+.fm-col-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.fm-act-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: 4px;
+}
+.fm-act-btn:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+.fm-dl-btn {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+.fm-del-btn {
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+.fm-empty-row {
+  text-align: center;
+  color: #64748b;
+  padding: 36px 12px !important;
+}
+.fm-footer {
+  padding: 8px 16px;
+  background: rgba(9, 14, 26, 0.95);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.76rem;
+  color: #94a3b8;
+}
+
+/* Interactive Remote Terminal Drawer */
+.remote-terminal-drawer {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  height: 320px;
+  max-height: 55vh;
+  background: rgba(6, 10, 18, 0.96);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 14px;
+  box-shadow: 0 22px 55px rgba(0, 0, 0, 0.78);
+  z-index: 620;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.term-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: rgba(15, 23, 42, 0.95);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.84rem;
+}
+.term-header-left, .term-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.term-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+}
+.term-shell-select {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 0.76rem;
+}
+.term-hdr-btn {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.term-hdr-btn:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+.term-close-btn {
+  font-size: 1rem;
+  padding: 1px 8px;
+}
+.term-quick-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  background: rgba(10, 16, 28, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  overflow-x: auto;
+}
+.term-quick-cmd {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #7dd3fc;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.term-quick-cmd:hover {
+  background: rgba(56, 189, 248, 0.25);
+  color: #fff;
+}
+.term-output {
+  flex: 1;
+  margin: 0;
+  padding: 10px 14px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #d1fae5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.term-err-chunk {
+  color: #fca5a5;
+}
+.term-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(15, 23, 42, 0.95);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.term-prompt {
+  color: #34d399;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+.term-input-row input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  outline: none;
+}
+.term-send-btn {
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  border: none;
+  color: #fff;
+  padding: 6px 14px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Light theme overrides for Phase 3 elements */
+body.theme-light .session-tabs-bar {
+  background: #e2e8f0;
+  border-bottom-color: #cbd5e1;
+}
+body.theme-light .session-tab {
+  background: rgba(255, 255, 255, 0.65);
+  color: #475569;
+}
+body.theme-light .session-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+body.theme-light .recent-search-input {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+body.theme-light .rc-qa-btn {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+@media (max-width: 720px) {
+  .fm-sidebar { display: none; }
+  .fm-col-date { display: none; }
+}
+
+
+/* ==========================================================================
+   v4.2.0 — REDISEÑO LIMPIO ESTILO RUSTDESK (2 COLUMNAS + TEMA CLARO & OSCURO)
+   ========================================================================== */
+
+body.theme-rustdesk {
+  --rd-bg: #ffffff;
+  --rd-sidebar-bg: #f1f3f6;
+  --rd-topbar-bg: #e7ebf0;
+  --rd-card-bg: #ffffff;
+  --rd-border: #dce1e8;
+  --rd-text: #111827;
+  --rd-muted: #64748b;
+  --rd-accent: #1a73e8;
+  --rd-accent-hover: #155ec0;
+  --rd-input-bg: #ffffff;
+  --rd-chip-bg: #f1f5f9;
+  --rd-card-foot-bg: #f4f6f9;
+  background: var(--rd-bg);
+  color: var(--rd-text);
+}
+
+body.theme-aurora,
+body.theme-dark {
+  --rd-bg: #0b1120;
+  --rd-sidebar-bg: #0f172a;
+  --rd-topbar-bg: #070d19;
+  --rd-card-bg: rgba(15, 23, 42, 0.88);
+  --rd-border: rgba(148, 163, 184, 0.16);
+  --rd-text: #f1f5f9;
+  --rd-muted: #94a3b8;
+  --rd-accent: #2563eb;
+  --rd-accent-hover: #1d4ed8;
+  --rd-input-bg: #080e1c;
+  --rd-chip-bg: rgba(30, 41, 59, 0.85);
+  --rd-card-foot-bg: #162033;
+}
+
+/* Unified Minimalist RustDesk Topbar + Tabs */
+.rd-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px 0 12px;
+  background: var(--rd-topbar-bg) !important;
+  border-bottom: 1px solid var(--rd-border) !important;
+  min-height: 40px;
+}
+.rd-tabs-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+}
+.rd-brand-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--rd-text);
+  padding: 0 8px 5px 2px;
+}
+.rd-ver-pill {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(26, 115, 232, 0.14);
+  color: var(--rd-accent);
+  font-family: var(--font-mono);
+}
+.rd-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+}
+.rd-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--rd-border);
+  background: var(--rd-card-bg);
+  color: var(--rd-text);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.rd-top-btn:hover {
+  border-color: var(--rd-accent);
+  color: var(--rd-accent);
+}
+.rd-top-btn.rd-icon-only {
+  padding: 5px 9px;
+  font-size: 0.9rem;
+}
+.rd-top-btn.rd-top-warn {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.15);
+  color: #d97706;
+}
+body.theme-aurora .rd-top-btn.rd-top-warn,
+body.theme-dark .rd-top-btn.rd-top-warn {
+  color: #fbbf24;
+}
+.rd-more-wrap {
+  position: relative;
+}
+.rd-more-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 245px;
+  background: var(--rd-card-bg);
+  border: 1px solid var(--rd-border);
+  border-radius: 10px;
+  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.22);
+  padding: 6px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rd-more-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rd-text);
+  text-decoration: none;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+.rd-more-item:hover {
+  background: rgba(26, 115, 232, 0.1);
+  color: var(--rd-accent);
+}
+
+body.theme-rustdesk .session-tab {
+  background: rgba(255, 255, 255, 0.55);
+  color: #475569;
+}
+body.theme-rustdesk .session-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #dce1e8;
+  box-shadow: none;
+}
+
+/* 2-Column RustDesk Split Shell */
+.rd-shell {
+  display: flex;
+  flex: 1;
+  min-height: calc(100vh - 41px);
+  background: var(--rd-bg);
+  color: var(--rd-text);
+}
+.rd-shell.hidden {
+  display: none !important;
+}
+
+/* LEFT SIDEBAR: "Tu escritorio" */
+.rd-sidebar {
+  width: 286px;
+  min-width: 260px;
+  background: var(--rd-sidebar-bg);
+  border-right: 1px solid var(--rd-border);
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.rd-side-head h2 {
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--rd-text);
+  margin-bottom: 6px;
+  letter-spacing: -0.02em;
+}
+.rd-side-head p {
+  font-size: 0.83rem;
+  color: var(--rd-muted);
+  line-height: 1.45;
+}
+.rd-accent-block {
+  border-left: 3px solid var(--rd-accent);
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rd-accent-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.rd-field-cap {
+  font-size: 0.8rem;
+  color: var(--rd-muted);
+  font-weight: 500;
+}
+.rd-id-value {
+  font-size: 1.45rem !important;
+  font-weight: 600 !important;
+  font-family: var(--font-mono);
+  color: var(--rd-text) !important;
+  letter-spacing: 0.03em;
+  background: none !important;
+  -webkit-text-fill-color: var(--rd-text) !important;
+  user-select: text;
+}
+.rd-pin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rd-pin-value {
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--rd-text);
+  letter-spacing: 0.08em;
+  user-select: text;
+}
+.rd-mini-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rd-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--rd-muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.rd-icon-btn:hover {
+  background: rgba(26, 115, 232, 0.1);
+  color: var(--rd-accent);
+}
+.rd-copy-tiny {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.rd-side-meta {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--rd-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rd-meta-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.77rem;
+  color: var(--rd-muted);
+}
+.rd-meta-line strong {
+  color: var(--rd-text);
+  font-weight: 600;
+  text-align: right;
+  max-width: 165px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* RIGHT MAIN AREA */
+.rd-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--rd-bg);
+}
+.rd-main-scroll {
+  flex: 1;
+  padding: 22px 26px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Top Connect Card (RustDesk Exact) */
+.rd-connect-card {
+  max-width: 680px;
+  width: 100%;
+  background: var(--rd-card-bg);
+  border: 1px solid var(--rd-border);
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+.rd-connect-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.rd-connect-header h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--rd-text);
+  letter-spacing: -0.01em;
+}
+.rd-help-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--rd-border);
+  color: var(--rd-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+}
+.rd-big-input {
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 11px;
+  border: 1.5px solid var(--rd-border);
+  background: var(--rd-input-bg);
+  color: var(--rd-text);
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.rd-big-input:focus {
+  border-color: var(--rd-accent);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.14);
+}
+.rd-big-input::placeholder {
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  color: var(--rd-muted);
+  font-weight: 400;
+}
+.rd-saved-pwd-pill {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: #059669;
+  font-weight: 600;
+}
+body.theme-aurora .rd-saved-pwd-pill,
+body.theme-dark .rd-saved-pwd-pill {
+  color: #34d399;
+}
+.rd-link-danger {
+  background: transparent;
+  border: none;
+  color: #ef4444;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rd-remember-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 7px;
+  font-size: 0.8rem;
+  color: var(--rd-muted);
+  cursor: pointer;
+}
+.rd-connect-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.rd-connect-opts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rd-subtle-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--rd-border);
+  background: var(--rd-chip-bg);
+  color: var(--rd-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rd-subtle-btn:hover {
+  border-color: var(--rd-accent);
+}
+.rd-mode-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: var(--rd-muted);
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 7px;
+}
+.rd-mode-radio input {
+  accent-color: var(--rd-accent);
+}
+.rd-split-connect {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 5px;
+}
+.rd-btn-connect {
+  padding: 9px 24px;
+  border-radius: 9px;
+  border: none;
+  background: var(--rd-accent);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.rd-btn-connect:hover {
+  background: var(--rd-accent-hover);
+}
+.rd-btn-connect-drop {
+  width: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--rd-border);
+  background: var(--rd-card-bg);
+  color: var(--rd-text);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.rd-btn-connect-drop:hover {
+  border-color: var(--rd-accent);
+  color: var(--rd-accent);
+}
+.rd-connect-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 230px;
+  background: var(--rd-card-bg);
+  border: 1px solid var(--rd-border);
+  border-radius: 10px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.2);
+  padding: 6px;
+  z-index: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rd-cm-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--rd-text);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rd-cm-item:hover {
+  background: rgba(26, 115, 232, 0.1);
+  color: var(--rd-accent);
+}
+
+/* Minimalist RustDesk Icon Tab Bar */
+.rd-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--rd-border);
+  padding-bottom: 6px;
+  flex-wrap: wrap;
+}
+.rd-tabs-icons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rd-tabs-icons .r-tab,
+.rd-tab-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--rd-muted);
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: -7px;
+}
+.rd-tabs-icons .r-tab:hover,
+.rd-tab-extra:hover {
+  color: var(--rd-text);
+}
+.rd-tabs-icons .r-tab.active,
+.rd-tab-extra.active {
+  color: var(--rd-text);
+  border-bottom-color: var(--rd-text);
+}
+body.theme-aurora .rd-tabs-icons .r-tab.active,
+body.theme-dark .rd-tabs-icons .r-tab.active {
+  color: #38bdf8;
+  border-bottom-color: #38bdf8;
+}
+.rd-tabs-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rd-search-input {
+  background: var(--rd-input-bg);
+  border: 1px solid var(--rd-border);
+  color: var(--rd-text);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  min-width: 175px;
+  outline: none;
+}
+.rd-search-input:focus {
+  border-color: var(--rd-accent);
+}
+.rd-tool-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--rd-border);
+  background: var(--rd-card-bg);
+  color: var(--rd-muted);
+  cursor: pointer;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd-tool-icon:hover {
+  border-color: var(--rd-accent);
+  color: var(--rd-accent);
+}
+
+.rd-address-book {
+  background: var(--rd-chip-bg);
+  border: 1px solid var(--rd-border);
+  border-radius: 12px;
+  padding: 12px;
+}
+.rd-btn-save {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  background: var(--rd-accent);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* RustDesk Vibrant Pastel OS Device Cards */
+.rd-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 16px;
+}
+.rd-cards-grid.list-mode {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.rd-cards-grid .recent-card {
+  background: var(--rd-card-bg);
+  border: 1px solid var(--rd-border);
+  border-radius: 14px;
+  overflow: visible;
+  position: relative;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+.rd-cards-grid .recent-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--rd-accent);
+  box-shadow: 0 10px 24px rgba(26, 115, 232, 0.14);
+}
+.rd-card-banner {
+  height: 112px;
+  border-radius: 13px 13px 0 0;
+  background: linear-gradient(135deg, #7f91f8, #6c7ee8);
+  color: #ffffff;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+}
+.rd-card-banner.banner-lan {
+  background: linear-gradient(135deg, #4f8ef7, #3b6fd8);
+}
+.rd-card-banner-sub {
+  font-size: 0.74rem;
+  font-family: var(--font-mono);
+  color: rgba(255, 255, 255, 0.9);
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-card-star {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+.rd-card-star.fav {
+  color: #fde047;
+}
+.rd-card-bottom {
+  padding: 9px 12px;
+  background: var(--rd-card-foot-bg);
+  border-radius: 0 0 13px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rd-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.rd-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.rd-dot.online {
+  background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.7);
+}
+.rd-dot.offline {
+  background: #94a3b8;
+}
+.rd-card-label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--rd-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rd-kebab-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--rd-muted);
+  font-size: 1.05rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rd-kebab-btn:hover {
+  background: rgba(26, 115, 232, 0.12);
+  color: var(--rd-accent);
+}
+.rd-card-menu {
+  position: absolute;
+  right: 8px;
+  bottom: 38px;
+  min-width: 175px;
+  background: var(--rd-card-bg);
+  border: 1px solid var(--rd-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  padding: 5px;
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rd-card-menu button {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rd-text);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rd-card-menu button:hover {
+  background: rgba(26, 115, 232, 0.1);
+  color: var(--rd-accent);
+}
+.rd-card-menu button.danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+/* List mode layout */
+.rd-cards-grid.list-mode .recent-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.rd-cards-grid.list-mode .rd-card-banner {
+  width: 58px;
+  height: 46px;
+  border-radius: 12px 0 0 12px;
+  padding: 4px;
+}
+.rd-cards-grid.list-mode .rd-card-banner svg {
+  width: 22px;
+  height: 22px;
+}
+.rd-cards-grid.list-mode .rd-card-banner-sub,
+.rd-cards-grid.list-mode .rd-card-star {
+  display: none;
+}
+.rd-cards-grid.list-mode .rd-card-bottom {
+  flex: 1;
+  border-radius: 0 12px 12px 0;
+  background: var(--rd-card-bg);
+}
+
+/* RustDesk Exact Bottom Status Footer */
+.rd-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--rd-border);
+  background: var(--rd-bg);
+  font-size: 0.78rem;
+  color: var(--rd-muted);
+  flex-wrap: wrap;
+}
+.rd-status-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rd-status-link {
+  background: none;
+  border: none;
+  color: var(--rd-text);
+  text-decoration: underline;
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 0;
+}
+.rd-status-link:hover {
+  color: var(--rd-accent);
+}
+.rd-e2ee-foot {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #10b981;
+}
+
+/* Modals light theme readability when theme-rustdesk is active */
+body.theme-rustdesk .modal-card {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #dce1e8;
+}
+body.theme-rustdesk .modal-card h3,
+body.theme-rustdesk .modal-card h4,
+body.theme-rustdesk .modal-card label {
+  color: #0f172a;
+}
+body.theme-rustdesk .modal-card .modal-desc,
+body.theme-rustdesk .modal-card .small-text {
+  color: #475569;
+}
+body.theme-rustdesk .modal-card input[type="text"],
+body.theme-rustdesk .modal-card input[type="password"],
+body.theme-rustdesk .modal-card textarea {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+body.theme-rustdesk .btn-secondary {
+  background: #f1f5f9;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+
+@media (max-width: 820px) {
+  .rd-shell {
+    flex-direction: column;
+  }
+  .rd-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--rd-border);
+    padding: 16px;
+  }
+  .rd-main-scroll {
+    padding: 14px;
+  }
+  .rd-hide-sm {
+    display: none;
+  }
+}
