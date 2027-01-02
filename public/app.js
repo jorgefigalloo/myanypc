@@ -12,7 +12,18 @@
   // =============================================================
   // Navbar & Global Status
   const globalStatusText = document.getElementById('globalStatusText');
+  const globalStatusDot = document.getElementById('globalStatusDot');
+  const stationLivePill = document.getElementById('stationLivePill');
+  const stationLiveText = document.getElementById('stationLiveText');
+  const statusConnectedChip = document.getElementById('statusConnectedChip');
+  const sideActiveVisitorBox = document.getElementById('sideActiveVisitorBox');
+  const avcVisitorName = document.getElementById('avcVisitorName');
+  const avcVisitorMeta = document.getElementById('avcVisitorMeta');
+  const avcE2eeTag = document.getElementById('avcE2eeTag');
+  const btnSideOpenHostPanel = document.getElementById('btnSideOpenHostPanel');
+  const btnSideKickVisitor = document.getElementById('btnSideKickVisitor');
   const btnNavKeySettings = document.getElementById('btnNavKeySettings');
+  let activeHostVisitorSession = null;
 
   // Host Active Session Banner
   const hostActiveBanner = document.getElementById('hostActiveBanner');
@@ -361,7 +372,12 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v4.4.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v4.4.1 • App Móvil / Web Cloud)';
+    }
+    if (globalStatusDot) globalStatusDot.className = 'status-indicator-dot online';
+    if (stationLivePill && stationLiveText) {
+      stationLivePill.className = 'anypc-station-pill state-online';
+      stationLiveText.textContent = 'LISTO • WEB CLOUD';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -498,7 +514,7 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '4.4.0';
+        const verStr = hostInfo.version || '4.4.1';
         localControlToken = hostInfo.localToken || localControlToken || '';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
@@ -675,25 +691,45 @@
     });
   }
 
+  function setStationStateBadge(mode, text, tooltip) {
+    if (globalStatusDot) {
+      globalStatusDot.className = `status-indicator-dot ${mode === 'offline' ? 'offline' : (mode === 'connecting' ? 'connecting' : 'online')}`;
+    }
+    if (stationLivePill && stationLiveText) {
+      const pillState = activeHostVisitorSession
+        ? 'state-session'
+        : (mode === 'offline' ? 'state-offline' : (mode === 'connecting' ? 'state-connecting' : 'state-online'));
+      stationLivePill.className = `anypc-station-pill ${pillState}`;
+      stationLiveText.textContent = activeHostVisitorSession ? 'EN SESIÓN ACTIVA' : text;
+      if (tooltip) stationLivePill.title = tooltip;
+    }
+  }
+
   function updateGlobalStatusBanner(verOverride) {
     if (!globalStatusText) return;
-    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.4.0';
+    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.4.1';
     if (hostInfo && hostInfo.relayConnected) {
       globalStatusText.textContent = `Listo (v${verStr} • 🛡️ Relay 443 + E2EE Activo)`;
       globalStatusText.title = hostInfo.relayUrl || 'Relay 443 conectado';
+      setStationStateBadge('online', 'LISTO • RELAY 443', hostInfo.relayUrl || 'Relay 443 conectado');
     } else if (hostInfo && hostInfo.publicTunnelUrl) {
       globalStatusText.textContent = `Listo (v${verStr} • Cloud + Wi-Fi + E2EE)`;
       globalStatusText.title = hostInfo.publicTunnelUrl;
+      setStationStateBadge('online', 'LISTO • CLOUD + WI-FI', hostInfo.publicTunnelUrl);
     } else if (hostInfo && hostInfo.relayError) {
       globalStatusText.textContent = `Wi-Fi Activo (Relay 443 reconectando • v${verStr})`;
       globalStatusText.title = hostInfo.relayError;
+      setStationStateBadge('connecting', 'WI-FI • RECONECTANDO RELAY', hostInfo.relayError);
     } else if (hostInfo && hostInfo.tunnelError) {
       globalStatusText.textContent = `Wi-Fi Activo (Sin túnel Internet • v${verStr})`;
       globalStatusText.title = hostInfo.tunnelError;
+      setStationStateBadge('online', 'LISTO • SOLO WI-FI LAN', hostInfo.tunnelError);
     } else if (hostInfo && hostInfo.disableCloudflared && !hostInfo.relayUrl) {
       globalStatusText.textContent = `Solo Wi-Fi LAN (v${verStr} • E2EE)`;
+      setStationStateBadge('online', 'LISTO • WI-FI LAN', 'Modo Red Local activo');
     } else {
       globalStatusText.textContent = `Conectando Internet... (Wi-Fi Activo • v${verStr})`;
+      setStationStateBadge('connecting', 'CONECTANDO INTERNET...', 'Iniciando túnel seguro hacia la nube');
     }
   }
 
@@ -755,11 +791,13 @@
 
       hostWs.onclose = () => {
         globalStatusText.textContent = 'Reconectando monitor...';
+        setStationStateBadge('offline', 'RECONECTANDO...', 'Reconectando con el servicio local AnyPC');
         setTimeout(initHostMonitor, 3000);
       };
 
       hostWs.onerror = () => {
         globalStatusText.textContent = 'Sin conexión al agente';
+        setStationStateBadge('offline', 'SIN CONEXIÓN', 'No se pudo conectar al agente local');
       };
     } catch (e) {
       console.warn('Host monitor error:', e);
@@ -852,17 +890,59 @@
     hideIncomingRequestModal();
   });
 
-  // Host Active Session Banner
+  // Host Active Session Banner + Left Sidebar Live Visitor Indicator
   function showHostActiveBanner(session) {
-    hostActiveDesc.textContent = `Conexión activa desde ${session.visitorIp || 'Remoto'} (${session.profile || 'full'})`;
+    activeHostVisitorSession = session || { visitorName: 'Remoto' };
+    const rawName = session.clientName || session.visitorName || 'Dispositivo Remoto';
+    const cName = rawName.replace(/\s*\(ANYPC-[0-9A-Z-]+\)\s*$/i, '').trim() || rawName;
+    const cId = session.clientDeviceId || session.visitorId || '';
+    const rawIp = session.clientIp || session.visitorIp || '';
+    const cleanIp = rawIp && rawIp !== '127.0.0.1' && rawIp !== '::1' ? rawIp : '';
+    const modeTxt = session.profile === 'view_only' ? 'Solo Ver' : 'Control Total';
+    const secTxt = session.e2ee ? '🔐 E2EE' : (session.transportMode === 'relay' ? '🔒 Relay 443' : 'LAN');
+
+    const idPart = cId && cId !== 'ANYPC-REMOTE' ? ` (${cId})` : '';
+    const ipPart = cleanIp ? ` • ${cleanIp}` : '';
+    hostActiveDesc.textContent = `${cName}${idPart}${ipPart} • ${modeTxt} • ${secTxt}`;
     hostActiveBanner.classList.remove('hidden');
+
+    if (sideActiveVisitorBox) {
+      if (avcVisitorName) avcVisitorName.textContent = cName;
+      if (avcVisitorMeta) {
+        const metaPieces = [cId || cleanIp || 'Remoto', modeTxt];
+        if (cleanIp && cId) metaPieces.push(cleanIp);
+        avcVisitorMeta.textContent = metaPieces.join(' · ');
+      }
+      if (avcE2eeTag) {
+        avcE2eeTag.textContent = session.e2ee
+          ? (session.e2eeFingerprint ? `🔐 #${session.e2eeFingerprint}` : '🔐 E2EE')
+          : secTxt;
+      }
+      sideActiveVisitorBox.classList.remove('hidden');
+    }
+    if (statusConnectedChip) {
+      statusConnectedChip.textContent = `🔴 Conectado: ${cName}`;
+      statusConnectedChip.title = `${cName}${idPart}${ipPart} (${modeTxt}) — Clic para abrir el panel`;
+      statusConnectedChip.classList.remove('hidden');
+    }
+    updateGlobalStatusBanner();
   }
 
   function hideHostActiveBanner() {
+    activeHostVisitorSession = null;
     hostActiveBanner.classList.add('hidden');
+    if (sideActiveVisitorBox) sideActiveVisitorBox.classList.add('hidden');
+    if (statusConnectedChip) statusConnectedChip.classList.add('hidden');
+    updateGlobalStatusBanner();
   }
 
-  btnHostTerminateSession.addEventListener('click', () => {
+  function openOrRestoreHostControlPanel() {
+    if (!anydeskHostSessionModal) return;
+    anydeskHostSessionModal.classList.remove('hidden');
+    anydeskHostSessionModal.classList.remove('minimized');
+  }
+
+  function terminateActiveHostSession() {
     if (hostWs && hostWs.readyState === WebSocket.OPEN) {
       hostWs.send(JSON.stringify({ type: 'terminate_sessions' }));
     }
@@ -870,7 +950,12 @@
     if (typeof closeAnyDeskHostSession === 'function') {
       closeAnyDeskHostSession();
     }
-  });
+  }
+
+  btnHostTerminateSession.addEventListener('click', terminateActiveHostSession);
+  if (btnSideKickVisitor) btnSideKickVisitor.addEventListener('click', terminateActiveHostSession);
+  if (btnSideOpenHostPanel) btnSideOpenHostPanel.addEventListener('click', openOrRestoreHostControlPanel);
+  if (statusConnectedChip) statusConnectedChip.addEventListener('click', openOrRestoreHostControlPanel);
 
   // =============================================================
   // 3. Client Connection Workflow (AnyDesk-style LAN + Internet ID)
@@ -2373,18 +2458,26 @@
     const accessSecurityVal = document.getElementById('accessSecurityVal');
     const unattendedAccessVal = document.getElementById('unattendedAccessVal');
     if (hasPassword) {
-      if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Confirmación o Clave Privada';
+      if (accessSecurityVal) {
+        accessSecurityVal.textContent = '🛡️ Clave o Confirm.';
+        accessSecurityVal.title = 'Confirmación en pantalla o Clave Privada';
+      }
       if (unattendedAccessVal) {
-        unattendedAccessVal.textContent = '🟢 Activado con Clave Privada';
+        unattendedAccessVal.textContent = '🟢 Clave activa';
+        unattendedAccessVal.title = 'Acceso no presencial activado con Clave Privada';
         unattendedAccessVal.className = 'meta-val text-green';
       }
       if (btnOpenKeyModalCard) {
         btnOpenKeyModalCard.title = 'Cambiar o quitar clave fija de acceso no presencial';
       }
     } else {
-      if (accessSecurityVal) accessSecurityVal.textContent = '🛡️ Requiere Confirmación en Pantalla';
+      if (accessSecurityVal) {
+        accessSecurityVal.textContent = '🛡️ Confirmación';
+        accessSecurityVal.title = 'Requiere confirmación en pantalla';
+      }
       if (unattendedAccessVal) {
-        unattendedAccessVal.textContent = '⚪ Sin clave (Desactivado)';
+        unattendedAccessVal.textContent = '⚪ Sin clave';
+        unattendedAccessVal.title = 'Acceso no presencial desactivado';
         unattendedAccessVal.className = 'meta-val text-muted';
       }
       if (btnOpenKeyModalCard) {
@@ -2426,15 +2519,20 @@
       ? 'macOS'
       : (hostInfo && hostInfo.platform === 'linux' ? 'Linux' : 'Windows');
     const platformLbl = document.getElementById('autostartPlatformLabel');
-    if (platformLbl) platformLbl.textContent = `Segundo Plano (${platName}):`;
+    if (platformLbl) {
+      platformLbl.textContent = '2do plano';
+      platformLbl.title = `Inicio automático en segundo plano (${platName})`;
+    }
 
     const autostartCardVal = document.getElementById('autostartCardVal');
     if (autostartCardVal) {
       if (enabled) {
-        autostartCardVal.textContent = '🟢 Activo en 2do Plano (Al encender PC)';
+        autostartCardVal.textContent = '🟢 Al iniciar PC';
+        autostartCardVal.title = `Activo en 2do plano al encender ${platName}`;
         autostartCardVal.className = 'meta-val text-green';
       } else {
-        autostartCardVal.textContent = '⚪ Manual (Clic en Instalar)';
+        autostartCardVal.textContent = '⚪ Manual';
+        autostartCardVal.title = 'Inicio manual (usa Menú ☰ → Instalar en 2do Plano)';
         autostartCardVal.className = 'meta-val text-muted';
       }
     }

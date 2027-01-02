@@ -19,15 +19,15 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("AnyPC Enterprise")]
 [assembly: AssemblyProduct("AnyPC Enterprise")]
 [assembly: AssemblyCopyright("Copyright © 2026 AnyPC Enterprise")]
-[assembly: AssemblyVersion("4.4.0.0")]
-[assembly: AssemblyFileVersion("4.4.0.0")]
-[assembly: AssemblyInformationalVersion("4.4.0 Enterprise")]
+[assembly: AssemblyVersion("4.4.1.0")]
+[assembly: AssemblyFileVersion("4.4.1.0")]
+[assembly: AssemblyInformationalVersion("4.4.1 Enterprise")]
 
 namespace AnyPCApp
 {
     static class Program
     {
-        public const string AppVersion = "4.4.0";
+        public const string AppVersion = "4.4.1";
         public static readonly string AppDataRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AnyPC"

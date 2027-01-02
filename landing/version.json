@@ -1,19 +1,19 @@
 {
-    "version":  "4.4.0",
-    "releasedAt":  "2027-01-02",
-    "notes":  "Soporte Multi-Monitor real (Pantalla 1 / 2 / Todas), barra flotante compactable/plegable sin recortes, Pantalla Completa real sin barra superior y 3 modos de ajuste de pantalla.",
-    "sha256":  {
-                   "windowsExe":  "7344a6f5987d8578e40bf1138a244ea15edf1fd4d296c9a8d4eb450d7d7b6299",
-                   "windowsWorkerExe":  "dd99e8b804477a2e19a83e7f27d73d3f225a51e7f65b2a85ffddcb3ab5911595"
-               },
-    "downloads":  {
-                      "windowsExe":  "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.4.0",
-                      "windowsWorkerExe":  "https://myanypc.vercel.app/downloads/AnyPCDesktopWorker.exe?v=4.4.0",
-                      "windowsZip":  "https://myanypc.vercel.app/downloads/AnyPC-Windows.zip?v=4.4.0",
-                      "windowsService":  "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.4.0",
-                      "androidApk":  "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.4.0",
-                      "linuxScript":  "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.4.0",
-                      "linuxServiceScript":  "https://myanypc.vercel.app/downloads/install-linux-service.sh?v=4.4.0",
-                      "macosScript":  "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.4.0"
-                  }
+    "version": "4.4.1",
+    "releasedAt": "2027-01-02",
+    "notes": "Ventana fija tipo app de escritorio (100vh) con barra de estado y panel izquierdo siempre visibles, indicador en vivo del estado de conexión y tarjeta/chip en tiempo real mostrando quién está conectado a tu PC.",
+    "sha256": {
+        "windowsExe": "27b638f0c7fd32ffb93fb6c4529c2a76ce3d8e10268b6c5cf1e531abdb14f23f",
+        "windowsWorkerExe": "be434fe4d86cc6194974dfc73bb61e47a43fa6bce704fa6a62c2d008e63b2bf0"
+    },
+    "downloads": {
+        "windowsExe": "https://myanypc.vercel.app/downloads/AnyPC.exe?v=4.4.1",
+        "windowsWorkerExe": "https://myanypc.vercel.app/downloads/AnyPCDesktopWorker.exe?v=4.4.1",
+        "windowsZip": "https://myanypc.vercel.app/downloads/AnyPC-Windows.zip?v=4.4.1",
+        "windowsService": "https://myanypc.vercel.app/downloads/AnyPC-Servicio-Windows.zip?v=4.4.1",
+        "androidApk": "https://myanypc.vercel.app/downloads/AnyPC.apk?v=4.4.1",
+        "linuxScript": "https://myanypc.vercel.app/downloads/install-linux.sh?v=4.4.1",
+        "linuxServiceScript": "https://myanypc.vercel.app/downloads/install-linux-service.sh?v=4.4.1",
+        "macosScript": "https://myanypc.vercel.app/downloads/install-macos.sh?v=4.4.1"
+    }
 }

@@ -220,6 +220,9 @@ namespace AnyPCApp
                         { "visitorId", activeClient.ClientDeviceId },
                         { "clientIp", activeClient.Ip },
                         { "visitorIp", activeClient.Ip },
+                        { "e2ee", activeClient.E2ee != null },
+                        { "e2eeFingerprint", activeClient.E2ee != null ? activeClient.E2ee.Fingerprint : null },
+                        { "transportMode", activeClient.TransportMode },
                         { "profile", activeClient.PermissionProfile }
                     }));
                 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v4.4.0 - Escritorio Remoto Seguro</title>
+  <title>AnyPC Enterprise v4.4.1 - Escritorio Remoto Seguro</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real con cifrado E2EE y Relay 443. Diseño minimalista estilo RustDesk y acceso web sin instalación.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#f1f5f9">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=4.4.0">
+  <link rel="stylesheet" href="style.css?v=4.4.1">
   <link rel="apple-touch-icon" href="favicon.ico">
 </head>
 <body class="theme-rustdesk">
@@ -21,10 +21,10 @@
   <!-- ================= RUSTDESK-STYLE WINDOW TOPBAR + SESSION TABS (v4.2.0) ================= -->
   <header id="sessionTabsBar" class="session-tabs-bar rd-topbar">
     <div class="rd-tabs-left">
-      <div class="rd-brand-mini" title="AnyPC Enterprise v4.4.0">
+      <div class="rd-brand-mini" title="AnyPC Enterprise v4.4.1">
         <img src="favicon.ico" alt="AnyPC" width="20" height="20" style="border-radius:5px;">
         <span>AnyPC</span>
-        <small class="rd-ver-pill">v4.4.0</small>
+        <small class="rd-ver-pill">v4.4.1</small>
       </div>
       <button type="button" id="tabHome" class="session-tab active" title="Panel principal">
         <span class="stab-ico">🏠</span>
@@ -227,7 +227,10 @@
     <!-- LEFT SIDEBAR: AnyPC Station Identity -->
     <aside class="rd-sidebar this-desk-card">
       <div class="rd-side-head header-titles">
-        <span class="anypc-station-pill"><span class="anypc-live-pulse"></span> ESTA ESTACIÓN</span>
+        <span id="stationLivePill" class="anypc-station-pill state-connecting" title="Estado de conexión de este equipo">
+          <span id="stationLiveDot" class="anypc-live-pulse"></span>
+          <span id="stationLiveText">CONECTANDO...</span>
+        </span>
         <h2>Mi Equipo</h2>
         <p>Comparte tu código o enlace cifrado E2EE para recibir soporte.</p>
       </div>
@@ -262,6 +265,22 @@
         <div class="rd-pin-row">
           <span class="rd-pin-value" id="thisDeskPinVal">------</span>
           <span class="anypc-e2ee-mini" title="Cifrado extremo a extremo activo">E2EE</span>
+        </div>
+      </div>
+
+      <!-- Live Connected Remote Visitor Card (Visible when someone is connected to THIS PC) -->
+      <div id="sideActiveVisitorBox" class="anypc-active-visitor-card hidden">
+        <div class="avc-header">
+          <span class="avc-live-tag"><span class="avc-pulse"></span> CONECTADO A ESTA PC</span>
+          <span id="avcE2eeTag" class="avc-e2ee">🔐 E2EE</span>
+        </div>
+        <div class="avc-who">
+          <strong id="avcVisitorName">Equipo Remoto</strong>
+          <span id="avcVisitorMeta" class="avc-meta">ANYPC-REMOTE · Control Total</span>
+        </div>
+        <div class="avc-actions">
+          <button type="button" id="btnSideOpenHostPanel" class="avc-btn-panel" title="Abrir Panel de Permisos, Chat y Archivos">⚙️ Panel</button>
+          <button type="button" id="btnSideKickVisitor" class="avc-btn-kick" title="Expulsar conexión ahora">🛑 Expulsar</button>
         </div>
       </div>
 
@@ -418,15 +437,16 @@
 
       </div>
 
-      <!-- BOTTOM STATUS BAR (RustDesk exact footer!) -->
+      <!-- BOTTOM STATUS BAR (Always pinned at bottom of desktop shell) -->
       <footer class="rd-statusbar">
         <div class="rd-status-left">
-          <span class="status-indicator-dot online"></span>
-          <span id="globalStatusText">Listo</span>
+          <span id="globalStatusDot" class="status-indicator-dot connecting"></span>
+          <span id="globalStatusText">Conectando...</span>
           <span class="rd-status-sep">·</span>
           <button type="button" id="btnStatusConfigureRelay" class="rd-status-link">Para pasar FortiGate, configura tu servidor Relay 443</button>
         </div>
         <div class="rd-status-right">
+          <button type="button" id="statusConnectedChip" class="rd-connected-chip hidden" title="Clic para abrir el panel de la persona conectada a esta PC">🔴 Conectado: Remoto</button>
           <span class="rd-e2ee-foot">🔐 E2EE Activo</span>
         </div>
       </footer>
@@ -987,10 +1007,10 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="js/e2ee-client.js?v=4.4.0"></script>
-  <script src="js/password-vault.js?v=4.4.0"></script>
-  <script src="js/mobile-touch.js?v=4.4.0"></script>
-  <script src="js/remote-tools.js?v=4.4.0"></script>
-  <script src="app.js?v=4.4.0"></script>
+  <script src="js/e2ee-client.js?v=4.4.1"></script>
+  <script src="js/password-vault.js?v=4.4.1"></script>
+  <script src="js/mobile-touch.js?v=4.4.1"></script>
+  <script src="js/remote-tools.js?v=4.4.1"></script>
+  <script src="app.js?v=4.4.1"></script>
 </body>
 </html>

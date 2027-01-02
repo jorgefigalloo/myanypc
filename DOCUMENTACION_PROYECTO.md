@@ -504,3 +504,13 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
 3. **Pantalla Completa Real y 3 Modos de Ajuste (`public/app.js`, `public/style.css`):**
    - Al entrar en Pantalla Completa (`body.is-remote-fullscreen`), oculta la barra superior de pestañas (`#sessionTabsBar`), pliega automáticamente la barra flotante a la mini-lengüeta superior y restaura el estado previo al salir.
    - `#fitModeSelect` incorpora **`Llenar pantalla (Sin bordes negros)` (`fill`)** junto con `Ajustar a ventana (Auto-Fit)` (`contain`) y `Tamaño original 1:1 con scroll` (`original`).
+
+### 32. Interfaz Fija `100vh`, Estado de Conexión Visible y Monitor de Visitante Activo (`v4.4.1`)
+1. **Ventana Fija Tipo App Nativa (`public/style.css`):**
+   - En escritorio (`>= 821 px`), el contenedor raíz usa `height: 100dvh; overflow: hidden;` y `.rd-shell` (`flex: 1; min-height: 0; overflow: hidden;`) fija permanentemente la cabecera superior, el panel izquierdo (`Mi Equipo` + metadatos) y la barra inferior `.rd-statusbar` (`🟢 Listo... · 🔐 E2EE Activo`), de modo que **solo la grilla de equipos (`.rd-main-scroll`)** desplaza con scroll independiente. En móvil (`<= 820 px`), `.rd-statusbar` permanece fija abajo con `position: sticky; bottom: 0;`.
+2. **Indicador de Estado en Vivo y Metadatos Limpios (`public/index.html`, `public/app.js`):**
+   - La píldora superior izquierda `#stationLivePill` + `#globalStatusDot` reflejan en vivo el estado real (`LISTO • CLOUD + WI-FI`, `LISTO • RELAY 443`, `CONECTANDO INTERNET...`, `SIN CONEXIÓN` o `EN SESIÓN ACTIVA`).
+   - Los textos de `.rd-side-meta` (`Acceso`, `Clave fija`, `2do plano`) son concisos para evitar recortes con puntos suspensivos, conservando el detalle completo en tooltips (`title`).
+3. **Visibilidad Clara de Quién Está Conectado a Tu PC (`public/app.js`, `launcher/modules/NativeWsServer.cs`, `server.js`):**
+   - Cuando un equipo remoto está conectado a esta PC, se muestra su identidad completa (**Nombre + ID `ANYPC-XXX-XXX` + IP real + Modo + huella `🔐 E2EE`**) simultáneamente en: el banner superior `#hostActiveBanner`, la nueva tarjeta fija `#sideActiveVisitorBox` en el panel izquierdo (con botones **⚙️ Panel** y **🛑 Expulsar**), el chip `#statusConnectedChip` en la barra inferior y el Centro de Control `#hostSessionWidget`.
+   - `register_host_monitor` en C# y Node.js reenvía también `e2ee`, `e2eeFingerprint`, `transportMode` y `clientIp` si la interfaz local se abre o recarga con una sesión ya en curso.

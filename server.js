@@ -654,6 +654,7 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
   ws.permissions = { input: true, clipboard: true, files: true, terminal: true, shortcuts: true, display: true, cursor: true };
   ws.isHostMonitor = false;
   ws.isLocal = Boolean(isLocal);
+  ws.clientIp = clientIp || '';
   ws.transportMode = transportMode || 'direct';
   ws.e2ee = null;
   ws.uploads = fileManager.createUploadTracker();
@@ -727,8 +728,8 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
               visitorName: c.clientName || 'Cliente Remoto',
               clientDeviceId: c.clientDeviceId || 'ANYPC-REMOTE',
               visitorId: c.clientDeviceId || 'ANYPC-REMOTE',
-              clientIp: '',
-              visitorIp: '',
+              clientIp: c.clientIp || '',
+              visitorIp: c.clientIp || '',
               tunnelUrl: c.tunnelUrl || '',
               e2ee: Boolean(c.e2ee),
               e2eeFingerprint: c.e2ee ? c.e2ee.fingerprint : null,

@@ -205,3 +205,10 @@ compile-launcher.bat
 - **Captura e Input Multi-Monitor (`NativeInput.cs`, `ServiceDesktopInput.cs`, `NativeWsServer.cs`):** `activeMonitorIndex` (`0..N-1` o `-1` para `VirtualScreen`), `GetOrderedScreens()`, `GetActiveMonitorBounds()`, `GetMonitorList()` y `MoveCursorOnActiveMonitor(relX, relY)` aplicando offset `(bounds.X, bounds.Y)` a `SetCursorPos`. Protocolo `select_monitor` → `monitor_changed`.
 - **Barra Flotante Adaptativa (`public/js/remote-tools.js`, `public/style.css`):** `#btnToolbarCompact` (`tb-compact`, auto-activo en `<= 1520 px`), `#btnToolbarCollapse` + `#toolbarCollapsedPill` (lengüeta superior con FPS en vivo) y `#monitorSelectorGroup` (`🖥️ 1 | 2 | Todas`).
 - **Pantalla Completa Real (`public/app.js`):** `body.is-remote-fullscreen` oculta `#sessionTabsBar` y pliega la barra a la mini-lengüeta; `updateCanvasLayout()` soporta `contain`, `fill` y `original` (con `.viewport-scroll`).
+
+
+---
+
+## 20. Interfaz Fija `100vh`, Estado en Vivo y Visibilidad de Visitante Activo (`v4.4.1`)
+- **Shell Fijo de Escritorio (`public/style.css`):** En `>= 821 px`, `html, body { height: 100dvh; overflow: hidden; }` con `.rd-shell { flex: 1; min-height: 0; overflow: hidden; }` para mantener fijos `#sessionTabsBar`, `.rd-sidebar` y `.rd-statusbar`, dejando el scroll exclusivamente en `.rd-main-scroll`.
+- **Estado Vivo y Visitante Conectado (`public/index.html`, `public/app.js`, `NativeWsServer.cs`, `server.js`):** `#stationLivePill` + `#globalStatusDot` muestran el estado real de conexión al instante; `#sideActiveVisitorBox`, `#hostActiveBanner` y `#statusConnectedChip` muestran nombre, ID, IP y huella E2EE de quien está conectado a esta PC (incluso tras recargar el navegador, gracias al replay completo en `register_host_monitor`).
