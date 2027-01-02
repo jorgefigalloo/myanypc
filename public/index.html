@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AnyPC Enterprise v4.3.0 - Escritorio Remoto Seguro</title>
+  <title>AnyPC Enterprise v4.4.0 - Escritorio Remoto Seguro</title>
   <meta name="description" content="Controla tus PCs y laptops en tiempo real con cifrado E2EE y Relay 443. Diseño minimalista estilo RustDesk y acceso web sin instalación.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,7 @@
   <meta name="theme-color" content="#f1f5f9">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=4.3.0">
+  <link rel="stylesheet" href="style.css?v=4.4.0">
   <link rel="apple-touch-icon" href="favicon.ico">
 </head>
 <body class="theme-rustdesk">
@@ -21,10 +21,10 @@
   <!-- ================= RUSTDESK-STYLE WINDOW TOPBAR + SESSION TABS (v4.2.0) ================= -->
   <header id="sessionTabsBar" class="session-tabs-bar rd-topbar">
     <div class="rd-tabs-left">
-      <div class="rd-brand-mini" title="AnyPC Enterprise v4.3.0">
+      <div class="rd-brand-mini" title="AnyPC Enterprise v4.4.0">
         <img src="favicon.ico" alt="AnyPC" width="20" height="20" style="border-radius:5px;">
         <span>AnyPC</span>
-        <small class="rd-ver-pill">v4.3.0</small>
+        <small class="rd-ver-pill">v4.4.0</small>
       </div>
       <button type="button" id="tabHome" class="session-tab active" title="Panel principal">
         <span class="stab-ico">🏠</span>
@@ -544,10 +544,19 @@
 
   <!-- ================= REMOTE SESSION VIEWPORT ================= -->
   <section id="remoteWorkspace" class="workspace-container hidden">
+
+    <!-- Collapsed Mini-Tab Pill (when toolbar is folded or in Fullscreen) -->
+    <button type="button" id="toolbarCollapsedPill" class="toolbar-collapsed-pill hidden" title="Clic para desplegar la barra de herramientas">
+      <span class="pulse-dot"></span>
+      <span id="tbCollapsedHost">PC Remota</span>
+      <span class="tb-pill-sep">·</span>
+      <span id="tbCollapsedFps">-- FPS</span>
+      <span class="tb-pill-arrow">▼</span>
+    </button>
     
-    <!-- Top HUD & Floating Toolbar -->
+    <!-- Top HUD & Floating Toolbar (Smart Compact + Collapsible + Multi-Monitor) -->
     <header id="floatingToolbar" class="glass-toolbar">
-      <div class="toolbar-drag-handle" title="Barra de herramientas">
+      <div class="toolbar-drag-handle" title="Arrastrar barra (doble clic para centrar)">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
           <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
         </svg>
@@ -559,6 +568,9 @@
         <span class="profile-badge" id="tbProfileBadge">CONTROL</span>
       </div>
 
+      <!-- Multi-Monitor Switcher (auto-shown when remote PC has 2+ screens) -->
+      <div id="monitorSelectorGroup" class="monitor-selector-group hidden" title="Cambiar pantalla remota"></div>
+
       <!-- Performance HUD -->
       <div class="perf-hud">
         <div class="hud-item" title="Latencia Round-Trip (Ping)">
@@ -569,7 +581,7 @@
           <span class="hud-label">FPS</span>
           <span class="hud-val text-blue" id="hudFps">--</span>
         </div>
-        <div class="hud-item" title="Tasa de transferencia">
+        <div class="hud-item hud-hide-compact" title="Tasa de transferencia">
           <span class="hud-label">RED</span>
           <span class="hud-val" id="hudBitrate">-- KB/s</span>
         </div>
@@ -668,11 +680,22 @@
               <label for="fitModeSelect">Ajuste de Pantalla:</label>
               <select id="fitModeSelect">
                 <option value="contain" selected>Ajustar a ventana (Auto-Fit)</option>
-                <option value="original">Tamaño original (1:1)</option>
+                <option value="fill">Llenar pantalla (Sin bordes negros)</option>
+                <option value="original">Tamaño original (1:1 con scroll)</option>
               </select>
             </div>
           </div>
         </div>
+
+        <!-- Compact / Expand Toolbar Size Toggle -->
+        <button type="button" id="btnToolbarCompact" class="btn-tb" title="Achicar o alargar barra de herramientas (Compacta / Expandida)">
+          <span>↔</span>
+        </button>
+
+        <!-- Collapse Toolbar to Mini Top Pill -->
+        <button type="button" id="btnToolbarCollapse" class="btn-tb" title="Plegar barra a mini-lengüeta superior">
+          <span>▲</span>
+        </button>
 
         <!-- Fullscreen Button -->
         <button id="btnFullscreen" class="btn-tb" title="Pantalla completa">
@@ -964,10 +987,10 @@
       <button type="button" id="btnCloseNoticeModal" class="btn-primary" style="width: 100%; padding: 11px;">Aceptar</button>
     </div>
   </div>
-  <script src="js/e2ee-client.js?v=4.3.0"></script>
-  <script src="js/password-vault.js?v=4.3.0"></script>
-  <script src="js/mobile-touch.js?v=4.3.0"></script>
-  <script src="js/remote-tools.js?v=4.3.0"></script>
-  <script src="app.js?v=4.3.0"></script>
+  <script src="js/e2ee-client.js?v=4.4.0"></script>
+  <script src="js/password-vault.js?v=4.4.0"></script>
+  <script src="js/mobile-touch.js?v=4.4.0"></script>
+  <script src="js/remote-tools.js?v=4.4.0"></script>
+  <script src="app.js?v=4.4.0"></script>
 </body>
 </html>

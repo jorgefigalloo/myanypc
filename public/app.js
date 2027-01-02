@@ -361,7 +361,7 @@
     hostNameVal.textContent = `${myDeviceName} (Este Dispositivo)`;
     hostResVal.textContent = `${window.screen.width} x ${window.screen.height} px`;
     if (globalStatusText) {
-      globalStatusText.textContent = 'Listo (v4.3.0 • App Móvil / Web Cloud)';
+      globalStatusText.textContent = 'Listo (v4.4.0 • App Móvil / Web Cloud)';
     }
     const thisDeskHeader = document.querySelector('.this-desk-card .header-titles');
     if (thisDeskHeader) {
@@ -498,7 +498,7 @@
       }
       if (res.ok) {
         hostInfo = await res.json();
-        const verStr = hostInfo.version || '4.3.0';
+        const verStr = hostInfo.version || '4.4.0';
         localControlToken = hostInfo.localToken || localControlToken || '';
         isHostMachine = hostInfo.isLocalHost === true || 
                         window.location.hostname === 'localhost' || 
@@ -677,7 +677,7 @@
 
   function updateGlobalStatusBanner(verOverride) {
     if (!globalStatusText) return;
-    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.3.0';
+    const verStr = verOverride || (hostInfo && hostInfo.version) || '4.4.0';
     if (hostInfo && hostInfo.relayConnected) {
       globalStatusText.textContent = `Listo (v${verStr} • 🛡️ Relay 443 + E2EE Activo)`;
       globalStatusText.title = hostInfo.relayUrl || 'Relay 443 conectado';
@@ -1669,7 +1669,9 @@
       window.AnyPCRemoteTools.onSessionConnected({
         title: displayTitle,
         e2ee: hasE2ee,
-        viaRelay: viaRelay
+        viaRelay: viaRelay,
+        monitors: Array.isArray(msg.monitors) ? msg.monitors : [],
+        activeMonitor: msg.activeMonitor !== undefined ? msg.activeMonitor : 0
       });
       window.AnyPCRemoteTools.applyPermissions({
         input: activeProfile !== 'view_only',
@@ -1727,6 +1729,7 @@
     resetToolbarPosition();
     if (mobileTouchCtrl && typeof mobileTouchCtrl.resetView === 'function') mobileTouchCtrl.resetView();
     if (btnFullscreen) btnFullscreen.classList.remove('is-active');
+    document.body.classList.remove('is-remote-fullscreen');
     authPortal.classList.remove('hidden');
     remoteWorkspace.classList.add('hidden');
     waitingModal.classList.add('hidden');
@@ -1941,6 +1944,7 @@
       const kbps = Math.round((totalBytesReceived * 8) / (elapsed * 1024));
       hudFps.textContent = fps;
       hudBitrate.textContent = `${kbps} KB/s`;
+      if (window.AnyPCRemoteTools) window.AnyPCRemoteTools.updateCollapsedFps(`${fps} FPS`);
 
       frameCount = 0;
       totalBytesReceived = 0;
@@ -1952,12 +1956,19 @@
     const containerW = viewportContainer.clientWidth;
     const containerH = viewportContainer.clientHeight;
 
+    if (viewportContainer) {
+      viewportContainer.classList.toggle('viewport-scroll', fitMode === 'original');
+    }
+
     if (fitMode === 'contain') {
       const scale = Math.min(containerW / hostScreenWidth, containerH / hostScreenHeight);
       const w = Math.round(hostScreenWidth * scale);
       const h = Math.round(hostScreenHeight * scale);
       remoteCanvas.style.width = `${w}px`;
       remoteCanvas.style.height = `${h}px`;
+    } else if (fitMode === 'fill') {
+      remoteCanvas.style.width = `${containerW}px`;
+      remoteCanvas.style.height = `${containerH}px`;
     } else {
       remoteCanvas.style.width = `${hostScreenWidth}px`;
       remoteCanvas.style.height = `${hostScreenHeight}px`;
@@ -2982,10 +2993,15 @@
 
   function syncFullscreenButtonState() {
     const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    document.body.classList.toggle('is-remote-fullscreen', isFs && isConnected);
     if (btnFullscreen) {
       btnFullscreen.classList.toggle('is-active', isFs);
       btnFullscreen.title = isFs ? 'Salir de pantalla completa' : 'Pantalla completa';
     }
+    if (window.AnyPCRemoteTools) {
+      window.AnyPCRemoteTools.onFullscreenChanged(isFs);
+    }
+    setTimeout(updateCanvasLayout, 60);
   }
 
   btnFullscreen.addEventListener('click', () => {
@@ -4241,6 +4257,15 @@
       getProfile: () => activeProfile,
       onDisconnect: () => disconnectClientSession(),
       onNewConnection: () => openNewConnectionModal(),
+      onMonitorChanged: (msg) => {
+        if (msg && msg.screen && msg.screen.width > 0 && msg.screen.height > 0) {
+          hostScreenWidth = msg.screen.width;
+          hostScreenHeight = msg.screen.height;
+          remoteCanvas.width = hostScreenWidth;
+          remoteCanvas.height = hostScreenHeight;
+          updateCanvasLayout();
+        }
+      },
       showNotice: showNoticeModal
     });
   }

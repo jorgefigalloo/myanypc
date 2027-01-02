@@ -783,6 +783,8 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
             deviceId: config.deviceId,
             deviceName: config.deviceName,
             screen: dim,
+            monitors: [{ index: 0, label: 'Pantalla 1', width: dim.width, height: dim.height, x: 0, y: 0, primary: true }],
+            activeMonitor: 0,
             profile: ws.permissionProfile,
             e2ee: Boolean(ws.e2ee),
             e2eeFingerprint: ws.e2ee ? ws.e2ee.fingerprint : null,
@@ -902,6 +904,8 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
             deviceId: config.deviceId,
             deviceName: config.deviceName,
             screen: dim,
+            monitors: [{ index: 0, label: 'Pantalla 1', width: dim.width, height: dim.height, x: 0, y: 0, primary: true }],
+            activeMonitor: 0,
             profile: clientSocket.permissionProfile,
             e2ee: Boolean(clientSocket.e2ee),
             e2eeFingerprint: clientSocket.e2ee ? clientSocket.e2ee.fingerprint : null,
@@ -1035,6 +1039,17 @@ function attachClientSocket(ws, clientIp, isLocal, transportMode) {
       // 7. Remote Input & Enterprise Tools Handling
       if (!ws.isAuthenticated) return;
       const perms = ws.permissions || { input: ws.permissionProfile !== 'view_only', clipboard: true, files: true, terminal: true, shortcuts: true };
+
+      if (data.type === 'select_monitor') {
+        const dim = agent.getScreenDim();
+        sendJson(ws, {
+          type: 'monitor_changed',
+          activeMonitor: 0,
+          monitors: [{ index: 0, label: 'Pantalla 1', width: dim.width, height: dim.height, x: 0, y: 0, primary: true }],
+          screen: dim
+        });
+        return;
+      }
 
       // 7.1 Dual-Pane File Manager (Chunked 128 KB)
       if (data.type === 'fs_list' || data.type === 'fs_mkdir' || data.type === 'fs_delete' ||

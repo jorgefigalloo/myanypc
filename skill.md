@@ -197,3 +197,11 @@ compile-launcher.bat
 ## 18. Auto-Actualizador Windows 1-Clic con SHA-256 (`v4.3.0`)
 - **`launcher/modules/NativeUpdater.cs`:** Expuesto en `POST /api/settings/update` (requiere `X-AnyPC-Token` + loopback). Verifica dominio `https://myanypc.vercel.app`, cabecera PE `MZ` y `sha256.windowsExe` / `sha256.windowsWorkerExe` en `landing/version.json`.
 - **Reemplazo Seguro:** Renombra binario activo a `.old`, mueve `.new` al destino (rollback inmediato si falla), relanza con `--silent` (o sale para que `AnyPCService.exe` relance el worker) y `app.js` sondea `/api/info` hasta recargar la nueva versión. Si falla, hace fallback automático a `AnyPC-Windows.zip`.
+
+
+---
+
+## 19. Soporte Multi-Monitor, Barra Plegable/Compactable y Pantalla Completa Real (`v4.4.0`)
+- **Captura e Input Multi-Monitor (`NativeInput.cs`, `ServiceDesktopInput.cs`, `NativeWsServer.cs`):** `activeMonitorIndex` (`0..N-1` o `-1` para `VirtualScreen`), `GetOrderedScreens()`, `GetActiveMonitorBounds()`, `GetMonitorList()` y `MoveCursorOnActiveMonitor(relX, relY)` aplicando offset `(bounds.X, bounds.Y)` a `SetCursorPos`. Protocolo `select_monitor` → `monitor_changed`.
+- **Barra Flotante Adaptativa (`public/js/remote-tools.js`, `public/style.css`):** `#btnToolbarCompact` (`tb-compact`, auto-activo en `<= 1520 px`), `#btnToolbarCollapse` + `#toolbarCollapsedPill` (lengüeta superior con FPS en vivo) y `#monitorSelectorGroup` (`🖥️ 1 | 2 | Todas`).
+- **Pantalla Completa Real (`public/app.js`):** `body.is-remote-fullscreen` oculta `#sessionTabsBar` y pliega la barra a la mini-lengüeta; `updateCanvasLayout()` soporta `contain`, `fill` y `original` (con `.viewport-scroll`).

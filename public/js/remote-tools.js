@@ -16,6 +16,7 @@
     getProfile: () => 'full',
     onDisconnect: () => {},
     onNewConnection: () => {},
+    onMonitorChanged: () => {},
     showNotice: () => {}
   };
 
@@ -28,10 +29,16 @@
   let termHistory = [];
   let termHistoryIdx = -1;
   let privacyActive = false;
+  let remoteMonitors = [];
+  let currentMonitorIndex = 0;
+  let isToolbarCollapsed = false;
+  let wasCollapsedBeforeFs = false;
 
   // DOM refs (resolved on init)
   let tabsBar, tabHome, tabActiveSession, tabActiveLabel, tabActiveSec, tabCloseBtn, tabAddBtn;
   let authPortal, remoteWorkspace, btnSwitchDevice;
+  let floatingToolbar, toolbarCollapsedPill, tbCollapsedHost, tbCollapsedFps;
+  let btnToolbarCompact, btnToolbarCollapse, monitorSelectorGroup;
   let btnFileManager, fileManagerModal, btnCloseFileManager, fmSidebarList, fmPathInput;
   let btnFmUp, btnFmRefresh, btnFmMkdir, btnFmUpload, fmUploadInput, fmFileTableBody;
   let fmTransferBar, fmTransferText, fmTransferFill, fmStatusLine;
@@ -99,6 +106,10 @@
     }
     showSessionView();
     setPrivacyButtonState(false);
+    if (tbCollapsedHost) tbCollapsedHost.textContent = meta.title || 'PC Remota';
+    applyAutoToolbarSizing();
+    setToolbarCollapsed(false);
+    setMonitors(meta.monitors || [], meta.activeMonitor !== undefined ? meta.activeMonitor : 0);
 
     if (pendingAutoTool === 'files') {
       pendingAutoTool = null;
@@ -117,8 +128,104 @@
     isTerminalOpen = false;
     activeDownloads.clear();
     activeUploadState = null;
+    remoteMonitors = [];
+    currentMonitorIndex = 0;
+    if (monitorSelectorGroup) {
+      monitorSelectorGroup.innerHTML = '';
+      monitorSelectorGroup.classList.add('hidden');
+    }
+    setToolbarCollapsed(false);
     setPrivacyButtonState(false);
     hideFmTransferProgress();
+  }
+
+  // =========================================================================
+  // 1B. Smart Floating Toolbar (Compact / Expand / Collapse) & Multi-Monitor
+  // =========================================================================
+  function setToolbarCompact(compact, persist = true) {
+    if (!floatingToolbar) return;
+    floatingToolbar.classList.toggle('tb-compact', Boolean(compact));
+    if (btnToolbarCompact) {
+      btnToolbarCompact.title = compact
+        ? 'Alargar barra (mostrar nombres de botones)'
+        : 'Achicar barra (modo compacto solo íconos)';
+      btnToolbarCompact.classList.toggle('is-active', Boolean(compact));
+    }
+    if (persist) {
+      try { localStorage.setItem('anypc_tb_compact', compact ? '1' : '0'); } catch (_) {}
+    }
+  }
+
+  function applyAutoToolbarSizing() {
+    let saved = null;
+    try { saved = localStorage.getItem('anypc_tb_compact'); } catch (_) {}
+    if (saved === '1') {
+      setToolbarCompact(true, false);
+    } else if (saved === '0') {
+      setToolbarCompact(window.innerWidth < 1180, false);
+    } else {
+      // Auto-compact on typical laptops (<= 1520px) so Calidad/Fullscreen/Desconectar NEVER clip!
+      setToolbarCompact(window.innerWidth <= 1520, false);
+    }
+  }
+
+  function setToolbarCollapsed(collapsed) {
+    isToolbarCollapsed = Boolean(collapsed);
+    if (floatingToolbar) floatingToolbar.classList.toggle('hidden', isToolbarCollapsed);
+    if (toolbarCollapsedPill) toolbarCollapsedPill.classList.toggle('hidden', !isToolbarCollapsed);
+  }
+
+  function updateCollapsedFps(fpsText) {
+    if (tbCollapsedFps && fpsText) tbCollapsedFps.textContent = fpsText;
+  }
+
+  function onFullscreenChanged(isFs) {
+    if (!deps.isConnected()) return;
+    if (isFs) {
+      wasCollapsedBeforeFs = isToolbarCollapsed;
+      setToolbarCollapsed(true);
+    } else {
+      setToolbarCollapsed(wasCollapsedBeforeFs);
+      applyAutoToolbarSizing();
+    }
+  }
+
+  function setMonitors(monitors, activeIdx) {
+    remoteMonitors = Array.isArray(monitors) ? monitors : [];
+    currentMonitorIndex = (activeIdx !== undefined && activeIdx !== null) ? Number(activeIdx) : 0;
+    if (!monitorSelectorGroup) return;
+
+    if (remoteMonitors.length <= 1) {
+      monitorSelectorGroup.innerHTML = '';
+      monitorSelectorGroup.classList.add('hidden');
+      return;
+    }
+
+    monitorSelectorGroup.innerHTML = '';
+    monitorSelectorGroup.classList.remove('hidden');
+
+    remoteMonitors.forEach((m, i) => {
+      const idx = m.index !== undefined ? Number(m.index) : i;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mon-pill-btn' + (currentMonitorIndex === idx ? ' active' : '');
+      btn.textContent = (i === 0 ? '🖥️ ' : '') + String(i + 1);
+      btn.title = `${m.label || ('Pantalla ' + (i + 1))} (${m.width}x${m.height})${m.primary ? ' • Principal' : ''}`;
+      btn.addEventListener('click', () => {
+        sendJson({ type: 'select_monitor', monitorIndex: idx });
+      });
+      monitorSelectorGroup.appendChild(btn);
+    });
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'mon-pill-btn' + (currentMonitorIndex === -1 ? ' active' : '');
+    allBtn.textContent = 'Todas';
+    allBtn.title = 'Ver todas las pantallas juntas';
+    allBtn.addEventListener('click', () => {
+      sendJson({ type: 'select_monitor', monitorIndex: -1 });
+    });
+    monitorSelectorGroup.appendChild(allBtn);
   }
 
   function setPendingAutoTool(tool) {
@@ -488,6 +595,14 @@
       return true;
     }
 
+    if (msg.type === 'monitor_changed') {
+      setMonitors(msg.monitors || remoteMonitors, msg.activeMonitor);
+      if (typeof deps.onMonitorChanged === 'function') {
+        deps.onMonitorChanged(msg);
+      }
+      return true;
+    }
+
     if (msg.type === 'privacy_mode_status') {
       setPrivacyButtonState(Boolean(msg.enabled));
       if (!msg.ok && msg.error) {
@@ -530,6 +645,34 @@
     authPortal = document.getElementById('authPortal');
     remoteWorkspace = document.getElementById('remoteWorkspace');
     btnSwitchDevice = document.getElementById('btnSwitchDevice');
+    floatingToolbar = document.getElementById('floatingToolbar');
+    toolbarCollapsedPill = document.getElementById('toolbarCollapsedPill');
+    tbCollapsedHost = document.getElementById('tbCollapsedHost');
+    tbCollapsedFps = document.getElementById('tbCollapsedFps');
+    btnToolbarCompact = document.getElementById('btnToolbarCompact');
+    btnToolbarCollapse = document.getElementById('btnToolbarCollapse');
+    monitorSelectorGroup = document.getElementById('monitorSelectorGroup');
+
+    if (btnToolbarCompact) {
+      btnToolbarCompact.addEventListener('click', () => {
+        if (!floatingToolbar) return;
+        const next = !floatingToolbar.classList.contains('tb-compact');
+        setToolbarCompact(next, true);
+      });
+    }
+    if (btnToolbarCollapse) {
+      btnToolbarCollapse.addEventListener('click', () => setToolbarCollapsed(true));
+    }
+    if (toolbarCollapsedPill) {
+      toolbarCollapsedPill.addEventListener('click', () => setToolbarCollapsed(false));
+    }
+    window.addEventListener('resize', () => {
+      if (deps.isConnected() && !isToolbarCollapsed) {
+        let saved = null;
+        try { saved = localStorage.getItem('anypc_tb_compact'); } catch (_) {}
+        if (saved === null) applyAutoToolbarSizing();
+      }
+    });
 
     btnFileManager = document.getElementById('btnFileManager');
     fileManagerModal = document.getElementById('fileManagerModal');
@@ -711,6 +854,11 @@
     showHomeView,
     showSessionView,
     setPendingAutoTool,
+    setMonitors,
+    setToolbarCompact,
+    setToolbarCollapsed,
+    updateCollapsedFps,
+    onFullscreenChanged,
     openFileManager,
     openRemoteTerminal,
     handleServerMessage,

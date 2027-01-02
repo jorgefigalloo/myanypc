@@ -261,12 +261,15 @@ namespace AnyPCApp
                     LogAudit("AUTH_SUCCESS_DIRECT", ws.Ip, (validMaster ? "MASTER" : "PIN") + " e2ee=" + (ws.E2ee != null) + " transport=" + ws.TransportMode);
 
                     Size scAuth = GetScreenBounds();
+                    var monListAuth = GetMonitorList();
                     ws.SendText(json.Serialize(new Dictionary<string, object>
                     {
                         { "type", "auth_ok" },
                         { "deviceId", deviceId },
                         { "deviceName", deviceName },
                         { "screen", new Dictionary<string, int> { { "width", scAuth.Width }, { "height", scAuth.Height } } },
+                        { "monitors", monListAuth },
+                        { "activeMonitor", activeMonitorIndex },
                         { "profile", ws.PermissionProfile },
                         { "e2ee", ws.E2ee != null },
                         { "e2eeFingerprint", ws.E2ee != null ? ws.E2ee.Fingerprint : null },
@@ -368,12 +371,15 @@ namespace AnyPCApp
                 {
                     cr.Client.IsAuthenticated = true;
                     Size scConsent = GetScreenBounds();
+                    var monListConsent = GetMonitorList();
                     cr.Client.SendText(json.Serialize(new Dictionary<string, object>
                     {
                         { "type", "auth_ok" },
                         { "deviceId", deviceId },
                         { "deviceName", deviceName },
                         { "screen", new Dictionary<string, int> { { "width", scConsent.Width }, { "height", scConsent.Height } } },
+                        { "monitors", monListConsent },
+                        { "activeMonitor", activeMonitorIndex },
                         { "profile", cr.Client.PermissionProfile },
                         { "e2ee", cr.Client.E2ee != null },
                         { "e2eeFingerprint", cr.Client.E2ee != null ? cr.Client.E2ee.Fingerprint : null },
@@ -554,6 +560,32 @@ namespace AnyPCApp
 
             if (!ws.IsAuthenticated) return;
 
+            if (type == "select_monitor")
+            {
+                int reqIdx = 0;
+                if (data.ContainsKey("monitorIndex") && data["monitorIndex"] != null)
+                {
+                    try { reqIdx = Convert.ToInt32(data["monitorIndex"]); } catch { reqIdx = 0; }
+                }
+                var monList = GetMonitorList();
+                if (reqIdx < -1 || reqIdx >= monList.Count) reqIdx = 0;
+                if (reqIdx == -1 && monList.Count <= 1) reqIdx = 0;
+                activeMonitorIndex = reqIdx;
+                Rectangle newBounds = GetActiveMonitorBounds();
+                string monPayload = json.Serialize(new Dictionary<string, object>
+                {
+                    { "type", "monitor_changed" },
+                    { "activeMonitor", activeMonitorIndex },
+                    { "monitors", monList },
+                    { "screen", new Dictionary<string, int> { { "width", newBounds.Width }, { "height", newBounds.Height } } }
+                });
+                foreach (var c in clients.Values)
+                {
+                    if (c.IsAuthenticated && !c.IsHostMonitor) c.SendText(monPayload);
+                }
+                return;
+            }
+
             if (type == "fs_list" || type == "fs_mkdir" || type == "fs_delete" || type == "fs_download" ||
                 type == "fs_upload_start" || type == "fs_upload_chunk" || type == "fs_upload_end")
             {
@@ -681,12 +713,12 @@ namespace AnyPCApp
 
             if (type == "move" || type == "mouse_move")
             {
-                SetCursorPos(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
+                MoveCursorOnActiveMonitor(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
             }
             else if (type == "mouse")
             {
                 if (data.ContainsKey("x") && data.ContainsKey("y"))
-                    SetCursorPos(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
+                    MoveCursorOnActiveMonitor(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
                 int btn = data.ContainsKey("btn") ? Convert.ToInt32(data["btn"]) : 0;
                 string act = data.ContainsKey("action") ? data["action"].ToString() : "";
                 if (act == "down")
@@ -713,7 +745,7 @@ namespace AnyPCApp
             else if (type == "wheel")
             {
                 if (data.ContainsKey("x") && data.ContainsKey("y"))
-                    SetCursorPos(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
+                    MoveCursorOnActiveMonitor(Convert.ToInt32(data["x"]), Convert.ToInt32(data["y"]));
                 double dy = 0;
                 if (data.ContainsKey("deltaY") && data["deltaY"] != null)
                     dy = Convert.ToDouble(data["deltaY"]);

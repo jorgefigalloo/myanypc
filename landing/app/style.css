@@ -4490,3 +4490,150 @@ body.theme-rustdesk .aqr-id {
 .modal-card::-webkit-scrollbar-thumb:hover {
   background: rgba(16, 185, 129, 0.6);
 }
+
+
+/* ==========================================================================
+   v4.4.0 — BARRA FLOTANTE INTELIGENTE (COMPACTABLE / PLEGABLE), MULTI-MONITOR
+   Y PANTALLA COMPLETA REAL SIN RECORTES
+   ========================================================================== */
+
+/* Zero-overflow smart floating toolbar */
+.glass-toolbar {
+  flex-wrap: nowrap;
+  max-width: calc(100vw - 16px) !important;
+  gap: 6px !important;
+  padding: 5px 10px !important;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.glass-toolbar .toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.glass-toolbar .host-pill {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glass-toolbar .profile-badge {
+  max-width: 195px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact Mode (icons + tooltips — fits cleanly on 1280px/1366px laptops with ZERO clipping!) */
+.glass-toolbar.tb-compact .btn-tb {
+  padding: 6px 8px;
+}
+.glass-toolbar.tb-compact .btn-tb .btn-lbl {
+  display: none !important;
+}
+.glass-toolbar.tb-compact .hud-hide-compact {
+  display: none !important;
+}
+.glass-toolbar.tb-compact .host-pill {
+  max-width: 110px;
+}
+.glass-toolbar.tb-compact .profile-badge {
+  max-width: 130px;
+}
+
+/* Collapsed Mini-Tab Pill docked cleanly at top center */
+.toolbar-collapsed-pill {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 250;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 5px 14px;
+  border-radius: 0 0 12px 12px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-top: none;
+  background: rgba(10, 16, 30, 0.82);
+  backdrop-filter: blur(14px);
+  color: #e2e8f0;
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: background 0.16s ease, padding 0.16s ease;
+}
+.toolbar-collapsed-pill:hover {
+  background: rgba(15, 23, 42, 0.96);
+  padding-top: 6px;
+  border-color: #10b981;
+}
+.toolbar-collapsed-pill.hidden {
+  display: none !important;
+}
+.tb-pill-sep {
+  opacity: 0.45;
+}
+.tb-pill-arrow {
+  font-size: 0.68rem;
+  color: #38bdf8;
+}
+
+/* Multi-Monitor Selector Pills on Floating Toolbar */
+.monitor-selector-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  flex-shrink: 0;
+}
+.monitor-selector-group.hidden {
+  display: none !important;
+}
+.mon-pill-btn {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition);
+}
+.mon-pill-btn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.08);
+}
+.mon-pill-btn.active {
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);
+}
+
+/* True Fullscreen Remote Mode: hides top tabs bar so 100% of screen is remote desktop */
+body.is-remote-fullscreen #sessionTabsBar {
+  display: none !important;
+}
+body.is-remote-fullscreen #remoteWorkspace {
+  height: 100vh !important;
+  min-height: 100vh !important;
+}
+body.is-remote-fullscreen #viewportContainer {
+  height: 100vh !important;
+}
+
+/* Scrollable viewport when viewing 1:1 original resolution or dual monitors */
+#viewportContainer.viewport-scroll {
+  overflow: auto !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+}

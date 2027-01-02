@@ -486,3 +486,21 @@ Una de las mayores ventajas arquitectónicas de AnyPC frente a AnyDesk o TeamVie
    - Aplica **hot-swap atómico** (`AnyPC.exe` → `.old`, `.new` → `AnyPC.exe`) con **rollback automático** si Kaspersky o permisos bloquean el cambio, relanza `AnyPC.exe --silent` (o reinicia el worker bajo `AnyPCService.exe`) y limpia `.old`/`.new` al arrancar.
 2. **Cliente Web (`public/app.js`):**
    - El botón **`⬆️ Actualizar a vX.Y.Z`** ahora funciona en 1 clic también en **Windows**, esperando a que el servidor reiniciado responda y recargando la interfaz automáticamente; si el hot-swap falla por antivirus/permisos, cae automáticamente a descargar `AnyPC-Windows.zip`.
+
+
+---
+
+### Z. Soporte Multi-Monitor Real, Barra Flotante Plegable/Compactable y Pantalla Completa Real (v4.4.0)
+1. **Soporte Multi-Monitor Real (`launcher/modules/NativeInput.cs`, `service/modules/ServiceDesktopInput.cs`, `NativeWsServer.cs`, `server.js`):**
+   - Detecta todas las pantallas conectadas (`Screen.AllScreens`, ordenando la principal primero) y envía `monitors` + `activeMonitor` en `auth_ok`.
+   - Nuevo evento WebSocket `select_monitor` (`0..N-1` para pantalla individual o `-1` para `SystemInformation.VirtualScreen` mostrando todas juntas) con respuesta `monitor_changed` que redimensiona el canvas del cliente en vivo.
+   - `MoveCursorOnActiveMonitor(relX, relY)` aplica el desplazamiento exacto `(bounds.X, bounds.Y)` del monitor seleccionado, permitiendo control preciso incluso si el Monitor 2 está a la izquierda o arriba (coordenadas negativas).
+   - `CaptureScreenJpeg` escala hasta `1920 px` en modo *Todas las pantallas* para mantener nitidez en configuraciones duales.
+2. **Barra Flotante Inteligente sin Recortes (`public/index.html`, `public/style.css`, `public/js/remote-tools.js`):**
+   - **Auto-compactado en laptops (`<= 1520 px`):** oculta etiquetas largas (`.btn-lbl`) manteniendo íconos + tooltips para que `Calidad`, `Pantalla Completa` y `Desconectar` nunca queden recortados en pantallas de 1280–1366 px.
+   - **Botón `↔` Compactar / Alargar (`#btnToolbarCompact`):** permite achicar o alargar la barra manualmente (preferencia persistida en `anypc_tb_compact`).
+   - **Botón `▲` Plegar (`#btnToolbarCollapse`) + Mini-Lengüeta Superior (`#toolbarCollapsedPill`):** reduce toda la barra a una pestaña compacta en el borde superior (`● PC Remota · XX FPS · ▼`), liberando 100% los íconos superiores del escritorio remoto.
+   - **Selector Multi-Monitor (`#monitorSelectorGroup`):** aparece automáticamente cuando la PC remota tiene 2+ pantallas con botones `🖥️ 1 | 2 | Todas`.
+3. **Pantalla Completa Real y 3 Modos de Ajuste (`public/app.js`, `public/style.css`):**
+   - Al entrar en Pantalla Completa (`body.is-remote-fullscreen`), oculta la barra superior de pestañas (`#sessionTabsBar`), pliega automáticamente la barra flotante a la mini-lengüeta superior y restaura el estado previo al salir.
+   - `#fitModeSelect` incorpora **`Llenar pantalla (Sin bordes negros)` (`fill`)** junto con `Ajustar a ventana (Auto-Fit)` (`contain`) y `Tamaño original 1:1 con scroll` (`original`).

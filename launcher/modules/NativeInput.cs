@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -145,17 +146,91 @@ namespace AnyPCApp
             }
         }
 
-        static Size GetScreenBounds()
+        // Multi-Monitor state: 0..N-1 = specific monitor (primary first), -1 = all monitors combined
+        static volatile int activeMonitorIndex = 0;
+
+        static Screen[] GetOrderedScreens()
         {
             try
             {
-                Rectangle b = Screen.PrimaryScreen.Bounds;
-                return new Size(b.Width, b.Height);
+                Screen[] all = Screen.AllScreens;
+                if (all == null || all.Length == 0) return new Screen[0];
+                return all.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X).ThenBy(s => s.Bounds.Y).ToArray();
             }
             catch
             {
-                return new Size(1366, 768);
+                return new Screen[0];
             }
+        }
+
+        static Rectangle GetActiveMonitorBounds()
+        {
+            try
+            {
+                Screen[] screens = GetOrderedScreens();
+                if (activeMonitorIndex == -1 && screens.Length > 1)
+                {
+                    Rectangle virt = SystemInformation.VirtualScreen;
+                    if (virt.Width > 0 && virt.Height > 0) return virt;
+                }
+                if (screens.Length > 0)
+                {
+                    int idx = activeMonitorIndex;
+                    if (idx < 0 || idx >= screens.Length) idx = 0;
+                    return screens[idx].Bounds;
+                }
+                Rectangle p = Screen.PrimaryScreen.Bounds;
+                if (p.Width > 0 && p.Height > 0) return p;
+            }
+            catch { }
+            return new Rectangle(0, 0, 1366, 768);
+        }
+
+        static List<Dictionary<string, object>> GetMonitorList()
+        {
+            var list = new List<Dictionary<string, object>>();
+            Screen[] screens = GetOrderedScreens();
+            for (int i = 0; i < screens.Length; i++)
+            {
+                Rectangle b = screens[i].Bounds;
+                list.Add(new Dictionary<string, object>
+                {
+                    { "index", i },
+                    { "label", "Pantalla " + (i + 1) },
+                    { "width", b.Width },
+                    { "height", b.Height },
+                    { "x", b.X },
+                    { "y", b.Y },
+                    { "primary", screens[i].Primary }
+                });
+            }
+            if (list.Count == 0)
+            {
+                Rectangle fb = GetActiveMonitorBounds();
+                list.Add(new Dictionary<string, object>
+                {
+                    { "index", 0 },
+                    { "label", "Pantalla 1" },
+                    { "width", fb.Width },
+                    { "height", fb.Height },
+                    { "x", fb.X },
+                    { "y", fb.Y },
+                    { "primary", true }
+                });
+            }
+            return list;
+        }
+
+        static void MoveCursorOnActiveMonitor(int relX, int relY)
+        {
+            Rectangle b = GetActiveMonitorBounds();
+            SetCursorPos(b.X + relX, b.Y + relY);
+        }
+
+        static Size GetScreenBounds()
+        {
+            Rectangle b = GetActiveMonitorBounds();
+            return new Size(b.Width, b.Height);
         }
 
         static Bitmap reusableScreenBmp = null;
@@ -196,12 +271,13 @@ namespace AnyPCApp
 
         static byte[] CaptureScreenJpeg(int quality)
         {
-            Size sc = GetScreenBounds();
-            int w = sc.Width;
-            int h = sc.Height;
+            Rectangle bounds = GetActiveMonitorBounds();
+            int w = bounds.Width;
+            int h = bounds.Height;
             if (w <= 0 || h <= 0) return null;
 
-            int maxW = quality >= 80 ? w : 1280;
+            int baseCapW = (activeMonitorIndex == -1) ? 1920 : 1280;
+            int maxW = quality >= 80 ? w : baseCapW;
             int outW = w > maxW ? maxW : w;
             int outH = w > maxW ? (int)Math.Round((double)h * maxW / w) : h;
 
@@ -217,7 +293,7 @@ namespace AnyPCApp
                     cachedH = h;
                 }
 
-                reusableScreenGfx.CopyFromScreen(0, 0, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+                reusableScreenGfx.CopyFromScreen(bounds.X, bounds.Y, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
 
                 Bitmap targetBmp = reusableScreenBmp;
                 if (outW != w || outH != h)
